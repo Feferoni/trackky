@@ -13,23 +13,38 @@ services:
   caddy:
     <<: *hardened
     image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
-    # Runs as root inside the container (so the CA volume is writable) but with every
-    # capability dropped except the one needed to bind 443/80.
-    cap_add: [NET_BIND_SERVICE]
+    # Unprivileged uid, unprivileged in-container ports (8443/8080); no capabilities at all.
+    user: "10001:10001"
     ports:
-      - "${BIND_ADDR:-0.0.0.0}:${HTTPS_PORT:-443}:443"
-      - "${BIND_ADDR:-0.0.0.0}:${HTTP_PORT:-80}:80"
+      - "${BIND_ADDR:-0.0.0.0}:${HTTPS_PORT:-443}:8443"
+      - "${BIND_ADDR:-0.0.0.0}:${HTTP_PORT:-80}:8080"
     environment:
-      TRACKKY_HOST: ${TRACKKY_HOST:-}
+      TRACKKY_HOST: ${TRACKKY_HOST:?set TRACKKY_HOST in deploy/.env}
       TRACKKY_HTTPS_SUFFIX: ${TRACKKY_HTTPS_SUFFIX:-}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data # internal CA and certificates; must persist
     tmpfs:
-      - /config
+      - /config:uid=10001,gid=10001,mode=0700
     depends_on:
+      caddy-init: { condition: service_completed_successfully }
       trackky-server: { condition: service_healthy }
       grafana: { condition: service_started }
+
+  # One-shot: a fresh caddy-data volume is root-owned, so hand it to Caddy's uid and exit.
+  # Runs as root with only CHOWN; the long-running caddy service never has root.
+  caddy-init:
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    user: "0:0"
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    restart: "no"
+    entrypoint: ["chown", "-R", "10001:10001", "/data"]
+    command: []
+    volumes:
+      - caddy-data:/data
 
   trackky-server:
     <<: *hardened
@@ -42,7 +57,7 @@ services:
     image: ${TRACKKY_SERVER_IMAGE:-trackky-server:local}
     expose: ["8080"]
     environment:
-      API_TOKEN: ${API_TOKEN:-}
+      API_TOKEN: ${API_TOKEN:?set API_TOKEN in deploy/.env}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       LISTEN_ADDR: ":8080"
       DB_PATH: /data/trackky.db
@@ -62,8 +77,8 @@ services:
     user: "472:472"
     expose: ["3000"]
     environment:
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
-      GF_SERVER_DOMAIN: ${TRACKKY_HOST:-}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in deploy/.env}
+      GF_SERVER_DOMAIN: ${TRACKKY_HOST:?set TRACKKY_HOST in deploy/.env}
       GF_PATHS_DATA: /var/lib/grafana
       GF_PATHS_LOGS: /tmp/grafana-logs
       GF_LOG_MODE: console

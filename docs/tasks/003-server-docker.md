@@ -12,9 +12,10 @@ HTTPS on the LAN.
 ## Acceptance criteria
 - Multi-stage Dockerfile: Go build with `CGO_ENABLED=0`, version/commit via build args,
   final image distroless `nonroot`, builds for `linux/arm64` and `linux/amd64`.
-- Compose: services `caddy`, `trackky-server`, `grafana`; all base images pinned by digest;
+- Compose: services `caddy`, `trackky-server`, `grafana` (plus a one-shot `caddy-init` that
+  chowns Caddy's data volume so Caddy itself runs non-root); all base images pinned by digest;
   every service `read_only: true` (with tmpfs where needed), `security_opt:
-  [no-new-privileges:true]`, `cap_drop: [ALL]` (Caddy may add `NET_BIND_SERVICE`),
+  [no-new-privileges:true]`, `cap_drop: [ALL]` (only `caddy-init` adds `CHOWN`),
   `restart: unless-stopped`, json-file logging with `max-size`/`max-file`.
 - Only Caddy publishes ports (443, and 80 only to redirect). Caddy serves `/api/*` to the
   server and everything else to Grafana, using `tls internal` for the host IP from `.env`.

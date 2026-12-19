@@ -60,6 +60,16 @@ TRACKKY_HTTPS_SUFFIX=:$HTTPS_PORT
 TRACKKY_SERVER_IMAGE=$IMAGE
 EOT
 )
+# Required variables: config must fail with a clear message when one is missing.
+for var in GRAFANA_ADMIN_PASSWORD API_TOKEN TRACKKY_HOST; do
+  grep -v "^$var=" "$ENV_FILE" > "$TMP/missing.env"
+  out="$(docker compose -p "$PROJECT" --env-file "$TMP/missing.env" -f "$COMPOSE_FILE" config -q 2>&1 || true)"
+  case "$out" in *"set $var in deploy/.env"*) pass "config fails without $var" ;; *) fail "config fails without $var (got: $out)" ;; esac
+  sed "s/^$var=.*/$var=/" "$ENV_FILE" > "$TMP/empty.env"
+  out="$(docker compose -p "$PROJECT" --env-file "$TMP/empty.env" -f "$COMPOSE_FILE" config -q 2>&1 || true)"
+  case "$out" in *"set $var in deploy/.env"*) pass "config fails with empty $var" ;; *) fail "config fails with empty $var" ;; esac
+done
+check "config passes with all variables set" dc config -q
 BASE="https://127.0.0.1:$HTTPS_PORT"
 echo "smoke: project=$PROJECT https=$HTTPS_PORT http=$HTTP_PORT"
 
@@ -120,15 +130,15 @@ for svc in caddy trackky-server grafana; do
   case "$(docker inspect -f '{{.HostConfig.SecurityOpt}}' "$id")" in *no-new-privileges*) pass "$svc: no-new-privileges" ;; *) fail "$svc: no-new-privileges" ;; esac
   case "$(docker inspect -f '{{.HostConfig.CapDrop}}' "$id")" in *ALL*) pass "$svc: cap_drop ALL" ;; *) fail "$svc: cap_drop ALL" ;; esac
   if [ "$svc" = caddy ]; then
+    [ "$(docker inspect -f '{{len .HostConfig.CapAdd}}' "$id")" = 0 ] && pass "caddy: no cap_add" || fail "caddy: no cap_add"
     [ -n "$(docker inspect -f '{{json .HostConfig.PortBindings}}' "$id" | grep -v '^{}$')" ] && pass "caddy publishes ports" || fail "caddy publishes ports"
   else
     [ "$(docker inspect -f '{{json .HostConfig.PortBindings}}' "$id")" = '{}' ] && pass "$svc publishes no ports" || fail "$svc publishes no ports"
   fi
 done
 
-# Non-root: every process in the server and Grafana containers runs with a non-zero uid.
-# (Caddy runs as root with all capabilities but NET_BIND_SERVICE dropped; see compose file.)
-for svc in trackky-server grafana; do
+# Non-root: every process in every long-running container runs with a non-zero uid.
+for svc in caddy trackky-server grafana; do
   uids="$(docker top "$(cid "$svc")" -eo pid,uid 2>/dev/null | tail -n +2 | awk "{print \$2}" | sort -u | tr '\n' ' ' || true)"
   case "$uids" in
     ''|*' 0 '*|'0 '*) fail "$svc runs as non-root (uids: ${uids:-none})" ;;

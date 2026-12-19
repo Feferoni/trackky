@@ -1,4 +1,7 @@
 {
+	# Unprivileged listen ports; compose publishes them as the external 443/80.
+	http_port 8080
+	https_port 8443
 	# Plain-HTTP port only redirects to HTTPS.
 	auto_https disable_redirects
 	# Clients connecting to an IP send no SNI; behind Docker NAT the local address is the
@@ -7,7 +10,7 @@
 }
 
 # TRACKKY_HOST is the LAN IP (or hostname) clients use, e.g. 192.168.1.50.
-https://{$TRACKKY_HOST} {
+https://{$TRACKKY_HOST}:8443 {
 	tls internal
 
 	handle /api/* {
@@ -18,6 +21,6 @@ https://{$TRACKKY_HOST} {
 	}
 }
 
-http://{$TRACKKY_HOST} {
+http://{$TRACKKY_HOST}:8080 {
 	redir https://{$TRACKKY_HOST}{$TRACKKY_HTTPS_SUFFIX:}{uri} permanent
 }
