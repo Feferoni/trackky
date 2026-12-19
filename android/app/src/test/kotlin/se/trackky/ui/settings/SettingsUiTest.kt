@@ -23,8 +23,6 @@ import org.robolectric.RobolectricTestRunner
 import se.trackky.sync.ErrorKind
 import se.trackky.sync.Fingerprint
 import se.trackky.sync.PinCandidate
-import se.trackky.ui.nav.Routes
-import se.trackky.ui.nav.overflowEntries
 import se.trackky.ui.theme.TrackkyTheme
 
 @RunWith(RobolectricTestRunner::class)
@@ -50,11 +48,6 @@ class SettingsUiTest {
     fun permissionGranted_hidesTheRationale() {
         show(SettingsState())
         compose.onNodeWithTag("permission_denied").assertDoesNotExist()
-    }
-
-    @Test
-    fun settingsIsReachableFromTheOverflowMenu() {
-        assertTrue(overflowEntries.any { it.route == Routes.SETTINGS })
     }
 
     @Test

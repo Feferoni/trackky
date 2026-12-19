@@ -17,10 +17,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -29,14 +25,11 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,7 +44,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -61,7 +53,6 @@ import se.trackky.R
 import se.trackky.data.Tracker
 import se.trackky.data.TrackkyData
 import se.trackky.icons.TrackerIcon
-import se.trackky.ui.nav.OverflowEntry
 import se.trackky.ui.nav.Routes
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -70,17 +61,15 @@ import java.time.format.FormatStyle
 @Composable
 fun MainRoute(
     data: TrackkyData,
-    overflowEntries: List<OverflowEntry>,
     onNavigate: (String) -> Unit,
 ) {
     val vm: MainViewModel = viewModel(factory = MainViewModel.factory(data))
-    MainRoute(vm, overflowEntries, onNavigate)
+    MainRoute(vm, onNavigate)
 }
 
 @Composable
 fun MainRoute(
     viewModel: MainViewModel,
-    overflowEntries: List<OverflowEntry>,
     onNavigate: (String) -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -111,36 +100,25 @@ fun MainRoute(
     MainScreen(
         state = state,
         snackbarHostState = snackbarHostState,
-        overflowEntries = overflowEntries,
         onTap = viewModel::onTap,
         onEditTracker = { onNavigate(Routes.editTracker(it)) },
         onRequestDelete = viewModel::requestDelete,
         onConfirmDelete = viewModel::confirmDelete,
         onDismissDelete = viewModel::dismissDelete,
-        onNavigate = onNavigate,
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(
     state: MainUiState,
     snackbarHostState: SnackbarHostState,
-    overflowEntries: List<OverflowEntry>,
     onTap: (Tracker) -> Unit,
     onEditTracker: (String) -> Unit,
     onRequestDelete: (String) -> Unit,
     onConfirmDelete: () -> Unit,
     onDismissDelete: () -> Unit,
-    onNavigate: (String) -> Unit,
 ) {
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.app_name)) },
-                actions = { OverflowMenu(overflowEntries, onNavigate) },
-            )
-        },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         LazyVerticalGrid(
@@ -174,31 +152,6 @@ fun MainScreen(
 
 private fun androidx.compose.foundation.lazy.grid.LazyGridScope.fullSpan(content: @Composable () -> Unit) {
     item(span = { GridItemSpan(maxLineSpan) }) { content() }
-}
-
-@Composable
-private fun OverflowMenu(
-    entries: List<OverflowEntry>,
-    onNavigate: (String) -> Unit,
-) {
-    // No entries, no menu: there must never be a dead overflow button.
-    if (entries.isEmpty()) return
-    var expanded by remember { mutableStateOf(false) }
-    IconButton(onClick = { expanded = true }) {
-        val label = stringResource(R.string.main_more_options)
-        Text("⋮", modifier = Modifier.semantics { contentDescription = label })
-    }
-    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-        entries.forEach { entry ->
-            DropdownMenuItem(
-                text = { Text(stringResource(entry.label)) },
-                onClick = {
-                    expanded = false
-                    onNavigate(entry.route)
-                },
-            )
-        }
-    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -252,7 +205,7 @@ private fun TrackerButton(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun EventListRow(
+internal fun EventListRow(
     row: EventRow,
     onRequestDelete: (String) -> Unit,
 ) {
@@ -282,7 +235,7 @@ private fun EventListRow(
 }
 
 @Composable
-private fun DeleteDialog(
+internal fun DeleteDialog(
     row: EventRow,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
@@ -296,8 +249,8 @@ private fun DeleteDialog(
     )
 }
 
-private val timeFormatter: DateTimeFormatter = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
+internal val timeFormatter: DateTimeFormatter = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
 
-private fun formatTime(time: LocalTime): String = timeFormatter.format(time)
+internal fun formatTime(time: LocalTime): String = timeFormatter.format(time)
 
 private const val LUMINANCE_SPLIT = 0.5f

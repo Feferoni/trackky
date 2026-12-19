@@ -20,8 +20,6 @@ import se.trackky.diagnostics.DbCounts
 import se.trackky.diagnostics.DiagnosticsSnapshot
 import se.trackky.diagnostics.SyncOutcome
 import se.trackky.diagnostics.SyncRecord
-import se.trackky.ui.nav.Routes
-import se.trackky.ui.nav.overflowEntries
 import se.trackky.ui.theme.TrackkyTheme
 import java.time.Instant
 
@@ -50,7 +48,7 @@ class DiagnosticsUiTest {
 
     @Test
     fun showsInfoCountsLastSyncAndLog() {
-        compose.setContent { TrackkyTheme { DiagnosticsScreen(state, {}, {}, {}) } }
+        compose.setContent { TrackkyTheme { DiagnosticsScreen(state, {}, {}) } }
         compose.onNodeWithText("Version 0.1.0 (1) (debug)").assertIsDisplayed()
         compose.onNodeWithText("Device id dev-1").assertIsDisplayed()
         compose.onNodeWithText("Trackers 2, entries 10, not yet synced 1").assertIsDisplayed()
@@ -62,19 +60,14 @@ class DiagnosticsUiTest {
     @Test
     fun shareButton_reportsClick_andIsDisabledWhileBuilding() {
         var shared = 0
-        compose.setContent { TrackkyTheme { DiagnosticsScreen(state, {}, {}, { shared++ }) } }
+        compose.setContent { TrackkyTheme { DiagnosticsScreen(state, {}, { shared++ }) } }
         compose.onNodeWithTag("share_logs").performClick()
         assertEquals(1, shared)
     }
 
     @Test
     fun shareButton_disabledWhileSharing() {
-        compose.setContent { TrackkyTheme { DiagnosticsScreen(state.copy(sharing = true), {}, {}, {}) } }
+        compose.setContent { TrackkyTheme { DiagnosticsScreen(state.copy(sharing = true), {}, {}) } }
         compose.onNodeWithTag("share_logs").assertIsNotEnabled()
-    }
-
-    @Test
-    fun diagnosticsIsReachableFromOverflow() {
-        assertEquals(true, overflowEntries.any { it.route == Routes.DIAGNOSTICS })
     }
 }

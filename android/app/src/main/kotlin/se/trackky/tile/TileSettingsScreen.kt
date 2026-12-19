@@ -15,15 +15,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,7 +28,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -47,7 +41,6 @@ import timber.log.Timber
 fun TileSettingsRoute(
     data: TrackkyData,
     slots: TileSlotStore,
-    onBack: () -> Unit,
     onChanged: () -> Unit = {},
 ) {
     val vm: TileSettingsViewModel = viewModel(factory = TileSettingsViewModel.factory(data, slots, onChanged))
@@ -60,37 +53,22 @@ fun TileSettingsRoute(
         } else {
             null
         }
-    TileSettingsScreen(state, onBack, vm::assign, onAdd)
+    TileSettingsScreen(state, vm::assign, onAdd)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TileSettingsScreen(
     state: TileSettingsState,
-    onBack: () -> Unit,
     onAssign: (Int, String?) -> Unit,
     onAddTile: ((Int) -> Unit)?,
 ) {
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.tiles_title)) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(painterResource(R.drawable.ic_ui_arrow_back), stringResource(R.string.trackers_back))
-                    }
-                },
-            )
-        },
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier.padding(padding).padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item { Text(stringResource(R.string.tiles_explanation), style = MaterialTheme.typography.bodyMedium) }
-            items(state.rows, key = { it.slot }) { row ->
-                SlotRow(row, state, onAssign, onAddTile)
-            }
+    LazyColumn(
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item { Text(stringResource(R.string.tiles_explanation), style = MaterialTheme.typography.bodyMedium) }
+        items(state.rows, key = { it.slot }) { row ->
+            SlotRow(row, state, onAssign, onAddTile)
         }
     }
 }

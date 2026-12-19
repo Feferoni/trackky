@@ -27,15 +27,15 @@ class TileSettingsUiTest {
 
     @Test
     fun showsExplanation_andAddButtonsOnlyWhenOffered() {
-        compose.setContent { TrackkyTheme { TileSettingsScreen(state, {}, { _, _ -> }, null) } }
-        compose.onNodeWithText("Quick Settings tiles").assertIsDisplayed()
+        compose.setContent { TrackkyTheme { TileSettingsScreen(state, { _, _ -> }, null) } }
+        compose.onNodeWithText("Pick a tracker for each tile", substring = true).assertIsDisplayed()
         compose.onNodeWithTag("add_tile_0").assertDoesNotExist()
     }
 
     @Test
     fun addButtonAppearsPerSlotAndReportsSlot() {
         var added = -1
-        compose.setContent { TrackkyTheme { TileSettingsScreen(state, {}, { _, _ -> }, { added = it }) } }
+        compose.setContent { TrackkyTheme { TileSettingsScreen(state, { _, _ -> }, { added = it }) } }
         compose.onNodeWithTag("add_tile_2").performClick()
         assertEquals(2, added)
     }
@@ -43,7 +43,7 @@ class TileSettingsUiTest {
     @Test
     fun choosingTracker_assignsSlot() {
         var assigned: Pair<Int, String?>? = null
-        compose.setContent { TrackkyTheme { TileSettingsScreen(state, {}, { s, t -> assigned = s to t }, null) } }
+        compose.setContent { TrackkyTheme { TileSettingsScreen(state, { s, t -> assigned = s to t }, null) } }
         compose.onNodeWithTag("slot_1").performClick()
         compose.onNodeWithText("Tea").performClick()
         assertEquals(1 to "b", assigned)

@@ -17,18 +17,13 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SecureTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,7 +32,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
@@ -54,10 +48,7 @@ import se.trackky.sync.ErrorKind
 import se.trackky.sync.SyncServices
 
 @Composable
-fun SettingsRoute(
-    sync: SyncServices,
-    onBack: () -> Unit,
-) {
+fun SettingsRoute(sync: SyncServices) {
     val vm: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(sync))
     val state by vm.state.collectAsStateWithLifecycle()
     val token by vm.tokenDraft.collectAsStateWithLifecycle()
@@ -76,7 +67,6 @@ fun SettingsRoute(
         token = token,
         actions =
             SettingsActions(
-                onBack = onBack,
                 onAddress = vm::onAddress,
                 onAllowPlainHttp = vm::onAllowPlainHttp,
                 onToken = vm::onToken,
@@ -101,7 +91,6 @@ fun SettingsRoute(
 }
 
 class SettingsActions(
-    val onBack: () -> Unit = {},
     val onAddress: (String) -> Unit = {},
     val onAllowPlainHttp: (Boolean) -> Unit = {},
     val onToken: (String) -> Unit = {},
@@ -116,104 +105,89 @@ class SettingsActions(
     val onOpenAppSettings: () -> Unit = {},
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     state: SettingsState,
     token: String,
     actions: SettingsActions,
 ) {
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.settings_title)) },
-                navigationIcon = {
-                    IconButton(onClick = actions.onBack) {
-                        Icon(painterResource(R.drawable.ic_ui_arrow_back), stringResource(R.string.trackers_back))
-                    }
-                },
-            )
-        },
-    ) { padding ->
-        Column(
-            modifier =
-                Modifier
-                    .padding(padding)
-                    .padding(horizontal = 16.dp)
-                    .verticalScroll(rememberScrollState())
-                    .testTag("settings_list"),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            OutlinedTextField(
-                value = state.address,
-                onValueChange = actions.onAddress,
-                label = { Text(stringResource(R.string.settings_address)) },
-                placeholder = { Text("https://192.168.1.50") },
-                singleLine = true,
-                isError = state.addressProblem != null,
-                supportingText = { state.addressProblem?.let { Text(stringResource(problemText(it))) } },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                modifier = Modifier.fillMaxWidth().testTag("address"),
-            )
-            SwitchRow(R.string.settings_allow_plain, state.allowPlainHttp, actions.onAllowPlainHttp, "allow_plain")
-            // Masked by SecureTextField (no copy, no suggestions); the text lives only in this state and the VM draft.
-            val tokenState = rememberTextFieldState()
-            LaunchedEffect(tokenState) { snapshotFlow { tokenState.text.toString() }.collect(actions.onToken) }
-            LaunchedEffect(token) { if (token.isEmpty() && tokenState.text.isNotEmpty()) tokenState.clearText() }
-            SecureTextField(
-                state = tokenState,
-                label = { Text(stringResource(R.string.settings_token)) },
-                supportingText = { if (state.tokenSet) Text(stringResource(R.string.settings_token_saved)) },
-                modifier = Modifier.fillMaxWidth().testTag("token"),
-            )
-            if (state.tokenSet) {
-                TextButton(onClick = actions.onClearToken, modifier = Modifier.testTag("clear_token")) {
-                    Text(stringResource(R.string.settings_token_clear))
-                }
+    Column(
+        modifier =
+            Modifier
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .verticalScroll(rememberScrollState())
+                .testTag("settings_list"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        OutlinedTextField(
+            value = state.address,
+            onValueChange = actions.onAddress,
+            label = { Text(stringResource(R.string.settings_address)) },
+            placeholder = { Text("https://192.168.1.50") },
+            singleLine = true,
+            isError = state.addressProblem != null,
+            supportingText = { state.addressProblem?.let { Text(stringResource(problemText(it))) } },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            modifier = Modifier.fillMaxWidth().testTag("address"),
+        )
+        SwitchRow(R.string.settings_allow_plain, state.allowPlainHttp, actions.onAllowPlainHttp, "allow_plain")
+        // Masked by SecureTextField (no copy, no suggestions); the text lives only in this state and the VM draft.
+        val tokenState = rememberTextFieldState()
+        LaunchedEffect(tokenState) { snapshotFlow { tokenState.text.toString() }.collect(actions.onToken) }
+        LaunchedEffect(token) { if (token.isEmpty() && tokenState.text.isNotEmpty()) tokenState.clearText() }
+        SecureTextField(
+            state = tokenState,
+            label = { Text(stringResource(R.string.settings_token)) },
+            supportingText = { if (state.tokenSet) Text(stringResource(R.string.settings_token_saved)) },
+            modifier = Modifier.fillMaxWidth().testTag("token"),
+        )
+        if (state.tokenSet) {
+            TextButton(onClick = actions.onClearToken, modifier = Modifier.testTag("clear_token")) {
+                Text(stringResource(R.string.settings_token_clear))
             }
-            SwitchRow(R.string.settings_sync_on, state.enabled, actions.onEnabled, "sync_on")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = actions.onSave, enabled = !state.busy, modifier = Modifier.testTag("save")) {
-                    Text(stringResource(R.string.settings_save))
-                }
-                OutlinedButton(onClick = actions.onTest, enabled = !state.busy, modifier = Modifier.testTag("test")) {
-                    Text(stringResource(R.string.settings_test))
-                }
-                OutlinedButton(
-                    onClick = actions.onSyncNow,
-                    enabled = !state.busy && state.enabled,
-                    modifier = Modifier.testTag("sync_now"),
-                ) { Text(stringResource(R.string.settings_sync_now)) }
+        }
+        SwitchRow(R.string.settings_sync_on, state.enabled, actions.onEnabled, "sync_on")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = actions.onSave, enabled = !state.busy, modifier = Modifier.testTag("save")) {
+                Text(stringResource(R.string.settings_save))
             }
-            if (state.permissionDenied) PermissionDenied(actions.onOpenAppSettings)
-            state.notice?.let { NoticeText(it, actions.onRepin) }
-            Text(stringResource(R.string.settings_status), style = MaterialTheme.typography.titleMedium)
-            Text(
-                stringResource(
-                    R.string.settings_last_success,
-                    state.lastSuccess ?: stringResource(R.string.settings_never),
-                ),
-                modifier = Modifier.testTag("last_success"),
-            )
-            val error = state.lastError
-            if (error == null) {
-                Text(stringResource(R.string.settings_no_error), modifier = Modifier.testTag("last_error"))
-            } else {
-                Column(modifier = Modifier.testTag("last_error")) {
-                    Text(stringResource(R.string.settings_last_error, error.at, error.errorClass))
-                    error.message?.let { Text(it, fontSize = 12.sp) }
-                    Text(
-                        stringResource(R.string.settings_request_id, error.requestId ?: "-"),
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 12.sp,
-                    )
-                }
+            OutlinedButton(onClick = actions.onTest, enabled = !state.busy, modifier = Modifier.testTag("test")) {
+                Text(stringResource(R.string.settings_test))
             }
-            if (state.blocked) Text(stringResource(R.string.settings_blocked), color = MaterialTheme.colorScheme.error)
-            state.pinnedFingerprint?.let {
-                Text(stringResource(R.string.settings_pinned), style = MaterialTheme.typography.titleMedium)
-                Text(it, fontFamily = FontFamily.Monospace, fontSize = 12.sp, modifier = Modifier.testTag("pinned"))
+            OutlinedButton(
+                onClick = actions.onSyncNow,
+                enabled = !state.busy && state.enabled,
+                modifier = Modifier.testTag("sync_now"),
+            ) { Text(stringResource(R.string.settings_sync_now)) }
+        }
+        if (state.permissionDenied) PermissionDenied(actions.onOpenAppSettings)
+        state.notice?.let { NoticeText(it, actions.onRepin) }
+        Text(stringResource(R.string.settings_status), style = MaterialTheme.typography.titleMedium)
+        Text(
+            stringResource(
+                R.string.settings_last_success,
+                state.lastSuccess ?: stringResource(R.string.settings_never),
+            ),
+            modifier = Modifier.testTag("last_success"),
+        )
+        val error = state.lastError
+        if (error == null) {
+            Text(stringResource(R.string.settings_no_error), modifier = Modifier.testTag("last_error"))
+        } else {
+            Column(modifier = Modifier.testTag("last_error")) {
+                Text(stringResource(R.string.settings_last_error, error.at, error.errorClass))
+                error.message?.let { Text(it, fontSize = 12.sp) }
+                Text(
+                    stringResource(R.string.settings_request_id, error.requestId ?: "-"),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.sp,
+                )
             }
+        }
+        if (state.blocked) Text(stringResource(R.string.settings_blocked), color = MaterialTheme.colorScheme.error)
+        state.pinnedFingerprint?.let {
+            Text(stringResource(R.string.settings_pinned), style = MaterialTheme.typography.titleMedium)
+            Text(it, fontFamily = FontFamily.Monospace, fontSize = 12.sp, modifier = Modifier.testTag("pinned"))
         }
     }
     state.pinPrompt?.let { PinDialog(it, actions) }

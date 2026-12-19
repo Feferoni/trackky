@@ -47,8 +47,7 @@ class TrackerUiTest {
     }
 
     private fun openTrackers() {
-        compose.onNodeWithContentDescription("More options").performClick()
-        compose.onNodeWithText("Trackers").performClick()
+        compose.onNodeWithTag("nav_settings").performClick()
     }
 
     @Test
@@ -65,7 +64,7 @@ class TrackerUiTest {
 
         // Back on the list, then the main screen.
         compose.onNodeWithText("Coffee").assertExists()
-        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithTag("nav_main").performClick()
         compose.waitForIdle()
         val created = data.trackerList.value.single { it.name == "Coffee" }
         assertEquals(listOf("coffee", TrackerColors.palette[3]), listOf(created.icon, created.color))
@@ -121,9 +120,9 @@ class TrackerUiTest {
         show()
         openTrackers()
         compose.onNodeWithTag("archive_a").performClick()
-        compose.onNodeWithText("Archived").assertExists()
+        compose.onNodeWithText("Hidden").assertExists()
         compose.onNodeWithTag("restore_a").performClick()
-        compose.onNodeWithText("Archived").assertDoesNotExist()
+        compose.onNodeWithText("Hidden").assertDoesNotExist()
         assertEquals(
             listOf("b", "a"),
             data.trackerList.value

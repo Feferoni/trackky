@@ -18,8 +18,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import se.trackky.FakeClock
-import se.trackky.R
-import se.trackky.ui.nav.OverflowEntry
 import se.trackky.ui.theme.TrackkyTheme
 import java.time.Instant
 import java.time.ZoneId
@@ -44,9 +42,9 @@ class MainScreenTest {
         vm = MainViewModel(data)
     }
 
-    private fun show(entries: List<OverflowEntry> = emptyList()) {
+    private fun show() {
         compose.setContent {
-            TrackkyTheme { MainRoute(vm, entries) { navigated += it } }
+            TrackkyTheme { MainRoute(vm) { navigated += it } }
         }
     }
 
@@ -128,19 +126,5 @@ class MainScreenTest {
         compose.waitForIdle()
         compose.onNodeWithTag("count_a", useUnmergedTree = true).assertTextEquals("0")
         compose.onNodeWithTag("event_e0").assertDoesNotExist()
-    }
-
-    @Test
-    fun overflowMenu_isHiddenWhenThereAreNoDestinations() {
-        show()
-        compose.onNodeWithContentDescription("More options").assertDoesNotExist()
-    }
-
-    @Test
-    fun overflowMenu_navigatesToEntry() {
-        show(listOf(OverflowEntry("settings", R.string.main_no_trackers)))
-        compose.onNodeWithContentDescription("More options").performClick()
-        compose.onNodeWithText("No trackers yet").performClick()
-        assertEquals(listOf("settings"), navigated)
     }
 }
