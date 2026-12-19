@@ -45,4 +45,13 @@
     <string name="edit_icon_search">Search icons</string>
     <string name="edit_icon_none_found">No icons match</string>
     <string name="edit_icon_option">%1$s icon</string>
+    <string name="widget_label">trackky</string>
+    <string name="widget_description">Tap to log an entry and see today\'s count.</string>
+    <string name="widget_empty">No trackers selected</string>
+    <plurals name="widget_tracker_description">
+        <item quantity="one">%1$s, %2$d entry today. Tap to log one.</item>
+        <item quantity="other">%1$s, %2$d entries today. Tap to log one.</item>
+    </plurals>
+    <string name="widget_config_title">Trackers to show</string>
+    <string name="widget_config_save">Save</string>
 </resources>

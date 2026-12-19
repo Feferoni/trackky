@@ -11,7 +11,7 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Trackky">
 
-        <!-- The launcher activity is the only exported component. -->
+        <!-- The launcher activity is the only exported component besides the widget receiver and its configure activity. -->
         <activity
             android:name=".MainActivity"
             android:exported="true">
@@ -20,5 +20,27 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Exported only because the launcher host must start the widget configure screen. -->
+        <activity
+            android:name=".widget.WidgetConfigActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <!-- Exported only because Glance's AppWidgetProvider receiver needs the system's update broadcast. -->
+        <receiver
+            android:name=".widget.TrackkyWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/trackky_widget_info" />
+        </receiver>
     </application>
 </manifest>

@@ -18,6 +18,7 @@ class TrackkyRepository(
     private val trackerDao: TrackerDao,
     private val eventDao: EventDao,
     private val clock: Clock,
+    private val widgets: WidgetUpdater = WidgetUpdater.None,
     private val newId: () -> String = { UUID.randomUUID().toString() },
 ) : TrackkyData {
     override fun trackers(): Flow<List<Tracker>> = trackerDao.observeActive()
@@ -48,6 +49,7 @@ class TrackkyRepository(
         val error = trackerDao.insertChecked(tracker)
         if (error != null) return TrackerResult.Invalid(error)
         Timber.i("tracker created id=%s", tracker.id)
+        widgets.refresh()
         return TrackerResult.Saved(tracker)
     }
 
@@ -70,6 +72,7 @@ class TrackkyRepository(
         val error = trackerDao.updateChecked(updated)
         if (error != null) return TrackerResult.Invalid(error)
         Timber.i("tracker updated id=%s", id)
+        widgets.refresh()
         return TrackerResult.Saved(updated)
     }
 
@@ -80,12 +83,14 @@ class TrackkyRepository(
         val (tracker, error) = trackerDao.setArchivedChecked(id, archived, clock.now().toEpochMilli())
         if (tracker == null) return TrackerResult.Invalid(checkNotNull(error))
         Timber.i("tracker archived=%s id=%s", archived, id)
+        widgets.refresh()
         return TrackerResult.Saved(tracker)
     }
 
     override suspend fun reorderTrackers(orderedIds: List<String>) {
         trackerDao.applyOrder(orderedIds, clock.now().toEpochMilli())
         Timber.i("trackers reordered")
+        widgets.refresh()
     }
 
     /**
@@ -118,6 +123,7 @@ class TrackkyRepository(
             )
         eventDao.insert(event)
         Timber.i("event logged id=%s tracker=%s source=%s", event.id, trackerId, source.wireName)
+        widgets.refresh()
         return event
     }
 
@@ -131,6 +137,7 @@ class TrackkyRepository(
         val nowMs = clock.now().toEpochMilli()
         eventDao.markDeleted(last.id, nowMs)
         Timber.i("event undone id=%s tracker=%s", last.id, trackerId)
+        widgets.refresh()
         return last.copy(deleted = true, synced = false, updatedAt = nowMs)
     }
 
@@ -163,6 +170,7 @@ class TrackkyRepository(
         val nowMs = clock.now().toEpochMilli()
         eventDao.markDeleted(eventId, nowMs)
         Timber.i("event deleted id=%s tracker=%s", eventId, event.trackerId)
+        widgets.refresh()
         return event.copy(deleted = true, synced = false, updatedAt = nowMs)
     }
 
