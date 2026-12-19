@@ -104,6 +104,9 @@
     <string name="settings_last_error">Last error (%1$s): %2$s</string>
     <string name="settings_request_id">Request ID: %1$s</string>
     <string name="settings_blocked">Sync is paused until you change the settings.</string>
+    <string name="settings_permission_title">Local network access is needed</string>
+    <string name="settings_permission_explain">Android 17 blocks apps from reaching devices on your home network, such as your Raspberry Pi, unless you allow "Nearby devices on your network". Without it nothing is sent and sync stays paused.</string>
+    <string name="settings_permission_open_settings">Open app settings</string>
     <string name="settings_pinned">Trusted server certificate (SHA-256)</string>
     <string name="settings_connection_ok">Connected. Server version %1$s</string>
     <string name="settings_connection_failed">Connection failed (%1$s): %2$s</string>

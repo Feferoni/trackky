@@ -16,6 +16,7 @@ import se.trackky.diagnostics.FileLastSyncStore
 import se.trackky.diagnostics.LogSystem
 import se.trackky.diagnostics.ShareLogs
 import se.trackky.diagnostics.SyncLog
+import se.trackky.sync.AndroidLocalNetworkAccess
 import se.trackky.sync.DefaultApiFactory
 import se.trackky.sync.EncryptedTokenStore
 import se.trackky.sync.FilePinStore
@@ -45,6 +46,7 @@ class TrackkyApp : Application() {
         val logs = LogSystem(LogSystem.logsDir(this), SystemClock)
         logs.install(BuildConfig.DEBUG)
         container = AppContainer(this, logs = logs)
+        container.sync.recheckPermission()
         container.sync.scheduler.onAppStart(container.sync.prefs.state.value.settings.enabled)
     }
 }
@@ -87,6 +89,7 @@ class AppContainer(
                 )
             val pins = FilePinStore(File(EncryptedTokenStore.secretsDir(app), "pinned_certificate.der"))
             val apiFactory = DefaultApiFactory(clock, BuildConfig.VERSION_NAME)
+            val localNetwork = AndroidLocalNetworkAccess(app)
             val engine =
                 SyncEngine(
                     RoomSyncLocal(database.syncDao(), widgetUpdater),
@@ -97,17 +100,19 @@ class AppContainer(
                     deviceId::get,
                     syncLog,
                     clock,
+                    localNetwork,
                 )
             SyncServices(
                 syncPrefs,
                 tokens,
                 pins,
-                SyncRunner(engine, syncPrefs),
+                SyncRunner(engine, syncPrefs, localNetwork),
                 syncScheduler,
                 syncLog,
                 TlsProbe(),
                 apiFactory,
                 clock,
+                localNetwork,
             )
         }
 

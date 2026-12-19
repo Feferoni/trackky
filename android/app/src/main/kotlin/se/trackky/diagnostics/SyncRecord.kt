@@ -9,7 +9,7 @@ import java.io.IOException
 import java.time.Instant
 import java.util.Properties
 
-enum class SyncOutcome { SUCCESS, OFFLINE, UNAUTHORIZED, REJECTED, SERVER_ERROR, ERROR }
+enum class SyncOutcome { SUCCESS, OFFLINE, UNAUTHORIZED, REJECTED, SERVER_ERROR, ERROR, PERMISSION_DENIED }
 
 /** One sync attempt, as the sync task (010) reports it. No secrets: [message] is redacted on the way in. */
 data class SyncRecord(

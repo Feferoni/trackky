@@ -1,5 +1,10 @@
 package se.trackky.ui.settings
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -30,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -37,10 +43,13 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import se.trackky.R
 import se.trackky.sync.AddressProblem
+import se.trackky.sync.AndroidLocalNetworkAccess
 import se.trackky.sync.ErrorKind
 import se.trackky.sync.SyncServices
 
@@ -52,6 +61,16 @@ fun SettingsRoute(
     val vm: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(sync))
     val state by vm.state.collectAsStateWithLifecycle()
     val token by vm.tokenDraft.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val permissionLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission(), vm::onPermissionResult)
+    LaunchedEffect(state.permissionRequest) {
+        if (state.permissionRequest) {
+            vm.onPermissionRequestLaunched()
+            permissionLauncher.launch(AndroidLocalNetworkAccess.PERMISSION)
+        }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.onResume() }
     SettingsScreen(
         state = state,
         token = token,
@@ -69,6 +88,14 @@ fun SettingsRoute(
                 onAcceptPin = vm::acceptPin,
                 onDismissPin = vm::dismissPin,
                 onRepin = vm::repin,
+                onOpenAppSettings = {
+                    context.startActivity(
+                        Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.fromParts("package", context.packageName, null),
+                        ),
+                    )
+                },
             ),
     )
 }
@@ -86,6 +113,7 @@ class SettingsActions(
     val onAcceptPin: () -> Unit = {},
     val onDismissPin: () -> Unit = {},
     val onRepin: () -> Unit = {},
+    val onOpenAppSettings: () -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -157,6 +185,7 @@ fun SettingsScreen(
                     modifier = Modifier.testTag("sync_now"),
                 ) { Text(stringResource(R.string.settings_sync_now)) }
             }
+            if (state.permissionDenied) PermissionDenied(actions.onOpenAppSettings)
             state.notice?.let { NoticeText(it, actions.onRepin) }
             Text(stringResource(R.string.settings_status), style = MaterialTheme.typography.titleMedium)
             Text(
@@ -188,6 +217,21 @@ fun SettingsScreen(
         }
     }
     state.pinPrompt?.let { PinDialog(it, actions) }
+}
+
+@Composable
+private fun PermissionDenied(onOpenAppSettings: () -> Unit) {
+    Column(modifier = Modifier.testTag("permission_denied"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            stringResource(R.string.settings_permission_title),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.error,
+        )
+        Text(stringResource(R.string.settings_permission_explain))
+        OutlinedButton(onClick = onOpenAppSettings, modifier = Modifier.testTag("open_app_settings")) {
+            Text(stringResource(R.string.settings_permission_open_settings))
+        }
+    }
 }
 
 @Composable

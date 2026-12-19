@@ -38,6 +38,21 @@ class SettingsUiTest {
     ) = compose.setContent { TrackkyTheme { SettingsScreen(state, token, actions) } }
 
     @Test
+    fun permissionDenied_showsTheRationale_andAButtonToTheSystemSettings() {
+        var opened = 0
+        show(SettingsState(permissionDenied = true), actions = SettingsActions(onOpenAppSettings = { opened++ }))
+        compose.onNodeWithText("Local network access is needed").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("open_app_settings").performScrollTo().performClick()
+        assertEquals(1, opened)
+    }
+
+    @Test
+    fun permissionGranted_hidesTheRationale() {
+        show(SettingsState())
+        compose.onNodeWithTag("permission_denied").assertDoesNotExist()
+    }
+
+    @Test
     fun settingsIsReachableFromTheOverflowMenu() {
         assertTrue(overflowEntries.any { it.route == Routes.SETTINGS })
     }

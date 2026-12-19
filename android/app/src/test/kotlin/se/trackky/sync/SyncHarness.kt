@@ -45,6 +45,12 @@ class MemoryPinStore(
     }
 }
 
+class FakeLocalNetwork(
+    var granted: Boolean = true,
+) : LocalNetworkAccess {
+    override fun isGranted() = granted
+}
+
 const val TEST_TOKEN = "Zx9Qp4Lm7Vb2Nc8Ka5Rt1Wy6Hd3Jf0Gs-TOKEN"
 
 /** An engine wired to an in-memory database and a MockWebServer on 127.0.0.1 (plain HTTP). */
@@ -61,6 +67,7 @@ class SyncHarness(
     val syncLog = SyncLog(last)
     val refreshes = AtomicInteger()
     val local = RoomSyncLocal(db.syncDao(), WidgetUpdater { refreshes.incrementAndGet() })
+    val network = FakeLocalNetwork()
     val server = MockWebServer()
     private var ids = 0
     val engine: SyncEngine
@@ -78,6 +85,7 @@ class SyncHarness(
                 { "5c1d9f0e-7a43-4b0e-9d36-2f8b6a1c4e70" },
                 syncLog,
                 clock,
+                network,
             ) { "00000000-0000-4000-8000-%012d".format(++ids) }
     }
 

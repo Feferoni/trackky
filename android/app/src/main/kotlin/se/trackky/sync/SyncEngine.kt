@@ -85,6 +85,7 @@ class SyncEngine(
     private val deviceId: () -> String,
     private val syncLog: SyncLog,
     private val clock: Clock,
+    private val localNetwork: LocalNetworkAccess,
     private val newRequestId: () -> String = { UUID.randomUUID().toString() },
 ) {
     suspend fun run(): SyncResult {
@@ -188,6 +189,7 @@ class SyncEngine(
                         ErrorKind.AUTH -> SyncOutcome.UNAUTHORIZED
                         ErrorKind.BAD_REQUEST -> SyncOutcome.REJECTED
                         ErrorKind.SERVER -> SyncOutcome.SERVER_ERROR
+                        ErrorKind.PERMISSION -> SyncOutcome.PERMISSION_DENIED
                         ErrorKind.TLS, ErrorKind.CONFIG -> SyncOutcome.ERROR
                     }
                 syncLog.record(
@@ -210,6 +212,7 @@ class SyncEngine(
 
     /** Validates the configuration and builds the client, or throws a `config`/`tls` [ApiFailure]. */
     private fun prepare(): SyncApi {
+        if (!localNetwork.isGranted()) throw ApiFailure(ErrorKind.PERMISSION, DENIED, DENIED_MESSAGE)
         val settings = prefs.state.value.settings
         val url =
             when (val check = ServerAddress.parse(settings.address, settings.allowPlainHttp)) {
@@ -233,6 +236,9 @@ class SyncEngine(
 
     companion object {
         const val BATCH = 500
+        const val DENIED = "local_network_denied"
+        const val DENIED_MESSAGE =
+            "Local network permission is not granted, so nothing was sent. Allow it in the app's settings."
         private const val MAX_REQUESTS = 100
         private const val MAX_PASSES = 3
 

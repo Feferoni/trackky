@@ -54,7 +54,7 @@ class SyncWorkTest {
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
         h = SyncHarness(context)
-        runner = SyncRunner(h.engine, h.prefs)
+        runner = SyncRunner(h.engine, h.prefs, h.network)
         WorkManagerTestInitHelper.initializeTestWorkManager(
             context,
             Configuration

@@ -21,12 +21,21 @@ sealed interface RunOutcome {
 class SyncRunner(
     private val engine: SyncEngine,
     private val prefs: SyncPrefs,
+    private val localNetwork: LocalNetworkAccess,
 ) {
     private val mutex = Mutex()
 
-    /** For WorkManager: does nothing while sync is off or blocked by an auth/TLS/config error. */
+    /** Lifts a block caused by the missing local network permission once it is granted. True if it lifted one. */
+    fun liftPermissionBlock(): Boolean {
+        if (prefs.state.value.blockedReason != ErrorKind.PERMISSION.wireName || !localNetwork.isGranted()) return false
+        prefs.setBlocked(null)
+        return true
+    }
+
+    /** For WorkManager: does nothing while sync is off or blocked by an auth/TLS/config/permission error. */
     suspend fun runScheduled(): RunOutcome =
         mutex.withLock {
+            liftPermissionBlock()
             val state = prefs.state.value
             when {
                 !state.settings.enabled -> RunOutcome.Skipped("sync is off")

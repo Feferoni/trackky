@@ -38,6 +38,18 @@ class ManifestExportsTest {
     }
 
     @Test
+    fun manifest_declaresTheLocalNetworkPermission() {
+        val doc =
+            DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }.newDocumentBuilder().parse(
+                File("src/main/AndroidManifest.xml"),
+            )
+        val ns = "http://schemas.android.com/apk/res/android"
+        val nodes = doc.getElementsByTagName("uses-permission")
+        val names = (0 until nodes.length).map { (nodes.item(it) as Element).getAttributeNS(ns, "name") }
+        assertEquals(true, "android.permission.ACCESS_LOCAL_NETWORK" in names)
+    }
+
+    @Test
     fun tileServices_requireSystemBindPermissionAndOnlyTheTileAction() {
         val doc =
             DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }.newDocumentBuilder().parse(

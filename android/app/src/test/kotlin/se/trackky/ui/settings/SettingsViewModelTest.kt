@@ -65,12 +65,13 @@ class SettingsViewModelTest {
                 h.prefs,
                 h.tokens,
                 h.pins,
-                SyncRunner(h.engine, h.prefs),
+                SyncRunner(h.engine, h.prefs, h.network),
                 SyncScheduler(lazyOf(WorkManager.getInstance(context))),
                 h.syncLog,
                 TlsProbe(2_000),
                 DefaultApiFactory(h.clock, "0.1.0", ApiTimeouts(2_000, 2_000, 5_000)),
                 h.clock,
+                h.network,
             ) { "00000000-0000-4000-8000-0000000000aa" }
     }
 
@@ -293,6 +294,71 @@ class SettingsViewModelTest {
         assertEquals(1, wm.getWorkInfosForUniqueWork(SyncScheduler.PERIODIC).get().size)
         vm.onEnabled(false)
         assertTrue(wm.getWorkInfosForUniqueWork(SyncScheduler.PERIODIC).get().all { it.state.isFinished })
+    }
+
+    @Test
+    fun syncNow_withoutThePermission_asksForIt_andMakesNoRequest_thenRunsWhenGranted() {
+        h.tokens.set(TEST_TOKEN)
+        h.network.granted = false
+        val vm = vm()
+        vm.syncNow()
+        assertTrue(vm.state.value.permissionRequest)
+        assertEquals(0, h.server.requestCount)
+        vm.onPermissionRequestLaunched()
+        assertFalse(vm.state.value.permissionRequest)
+
+        h.network.granted = true
+        h.enqueueSync()
+        vm.onPermissionResult(true)
+        vm.await { it.notice == Notice.SyncOk }
+        assertFalse(vm.state.value.permissionDenied)
+    }
+
+    @Test
+    fun testConnection_denied_showsTheRationale_andMakesNoRequest() {
+        h.network.granted = false
+        val vm = vm()
+        vm.testConnection()
+        assertTrue(vm.state.value.permissionRequest)
+        vm.onPermissionResult(false)
+        assertTrue(vm.state.value.permissionDenied)
+        assertEquals(0, h.server.requestCount)
+    }
+
+    @Test
+    fun switchingSyncOn_withoutThePermission_staysOffUntilAllowed() {
+        h.prefs.updateSettings(SyncSettings(h.prefs.state.value.settings.address, true, enabled = false))
+        h.network.granted = false
+        val vm = vm()
+        vm.onEnabled(true)
+        assertTrue(vm.state.value.permissionRequest)
+        assertFalse(vm.state.value.enabled)
+        vm.onPermissionResult(false)
+        assertFalse(vm.state.value.enabled)
+        assertTrue(vm.state.value.permissionDenied)
+
+        h.network.granted = true
+        vm.onEnabled(true)
+        assertTrue(vm.state.value.enabled)
+        assertFalse(vm.state.value.permissionDenied)
+    }
+
+    @Test
+    fun resumingSettings_afterGrantingInSystemSettings_hidesTheRationale_andLiftsTheBlock() {
+        h.network.granted = false
+        val vm = vm()
+        vm.testConnection()
+        vm.onPermissionResult(false)
+        h.prefs.setBlocked("permission")
+        assertTrue(vm.state.value.blocked)
+
+        vm.onResume()
+        assertTrue(vm.state.value.permissionDenied)
+
+        h.network.granted = true
+        vm.onResume()
+        assertFalse(vm.state.value.permissionDenied)
+        assertFalse(vm.state.value.blocked)
     }
 
     private companion object {

@@ -39,6 +39,9 @@ sealed interface ConnectionResult {
     data class Invalid(
         val problem: AddressProblem,
     ) : ConnectionResult
+
+    /** Nothing was sent: the local network permission is missing. */
+    data object PermissionDenied : ConnectionResult
 }
 
 /** The pieces behind the Settings screen and the scheduled work, wired once in the container. */
@@ -52,6 +55,7 @@ class SyncServices(
     private val chains: ChainFetcher,
     private val apiFactory: ApiFactory,
     val clock: Clock,
+    val localNetwork: LocalNetworkAccess,
     private val newRequestId: () -> String = { UUID.randomUUID().toString() },
 ) {
     /**
@@ -92,6 +96,14 @@ class SyncServices(
         scheduler.settingsChanged(enabled)
     }
 
+    /**
+     * Process start and Settings resume: if the permission was granted since a sync was blocked on it,
+     * lift the block and ask for a sync. Never prompts.
+     */
+    fun recheckPermission() {
+        if (runner.liftPermissionBlock() && prefs.state.value.settings.enabled) scheduler.requestSync()
+    }
+
     fun clearToken() {
         tokens.clear()
     }
@@ -103,6 +115,7 @@ class SyncServices(
 
     /** `GET /api/health` against the saved settings; fetches the certificate first when https is not pinned yet. */
     suspend fun testConnection(repin: Boolean = false): ConnectionResult {
+        if (!localNetwork.isGranted()) return ConnectionResult.PermissionDenied
         val settings = prefs.state.value.settings
         val url =
             when (val check = ServerAddress.parse(settings.address, settings.allowPlainHttp)) {

@@ -29,10 +29,13 @@ enum class ErrorKind(
     SERVER("server"),
     BAD_REQUEST("bad_request"),
     CONFIG("config"),
+
+    /** The local network permission is missing; nothing was sent. Lifted once it is granted. */
+    PERMISSION("permission"),
     ;
 
-    /** Retrying cannot help until the user changes something (token, pin, address). */
-    val blocksUntilSettingsChange: Boolean get() = this == AUTH || this == TLS || this == CONFIG
+    /** Retrying cannot help until the user changes something (token, pin, address, permission). */
+    val blocksUntilSettingsChange: Boolean get() = this == AUTH || this == TLS || this == CONFIG || this == PERMISSION
 
     /** Worth retrying later with backoff. */
     val retryable: Boolean get() = this == NETWORK || this == SERVER

@@ -86,6 +86,10 @@ data class SettingsState(
     val busy: Boolean = false,
     val notice: Notice? = null,
     val pinPrompt: PinPrompt? = null,
+    /** One-shot: the screen should launch the system permission dialog, then call [SettingsViewModel.onPermissionRequestLaunched]. */
+    val permissionRequest: Boolean = false,
+    /** The user refused (or revoked) local network access: show why it is needed and how to grant it. */
+    val permissionDenied: Boolean = false,
 )
 
 class SettingsViewModel(
@@ -117,6 +121,8 @@ class SettingsViewModel(
                 busy = u.busy,
                 notice = u.notice,
                 pinPrompt = u.pinPrompt,
+                permissionRequest = u.permissionRequest,
+                permissionDenied = u.permissionDenied,
             )
         }.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, SettingsState())
 
@@ -128,7 +134,9 @@ class SettingsViewModel(
         token.value = text
     }
 
-    fun onEnabled(on: Boolean) = sync.setEnabled(on)
+    fun onEnabled(on: Boolean) {
+        if (on) guarded(Pending.ENABLE) { sync.setEnabled(true) } else sync.setEnabled(false)
+    }
 
     fun clearToken() {
         sync.clearToken()
@@ -162,9 +170,46 @@ class SettingsViewModel(
         }
     }
 
-    fun testConnection() = test(repin = false)
+    fun testConnection() = guarded(Pending.TEST) { test(repin = false) }
 
-    fun repin() = test(repin = true)
+    fun repin() = guarded(Pending.REPIN) { test(repin = true) }
+
+    /** Runs [action] when local network access is granted, else asks for it and runs [action] if the user agrees. */
+    private fun guarded(
+        pending: Pending,
+        action: () -> Unit,
+    ) {
+        if (sync.localNetwork.isGranted()) {
+            ui.update { it.copy(pending = null, permissionDenied = false) }
+            action()
+        } else {
+            ui.update { it.copy(pending = pending, permissionRequest = true) }
+        }
+    }
+
+    fun onPermissionRequestLaunched() = ui.update { it.copy(permissionRequest = false) }
+
+    /** The system dialog came back; [granted] is the user's answer. */
+    fun onPermissionResult(granted: Boolean) {
+        val pending = ui.value.pending
+        ui.update { it.copy(pending = null, permissionDenied = !granted) }
+        if (!granted) return
+        sync.recheckPermission()
+        when (pending) {
+            Pending.TEST -> test(repin = false)
+            Pending.REPIN -> test(repin = true)
+            Pending.SYNC -> runSyncNow()
+            Pending.ENABLE -> sync.setEnabled(true)
+            null -> Unit
+        }
+    }
+
+    /** Settings came back to the foreground: the user may have granted access in the system settings. */
+    fun onResume() {
+        if (!sync.localNetwork.isGranted()) return
+        sync.recheckPermission()
+        ui.update { it.copy(permissionDenied = false) }
+    }
 
     private fun test(repin: Boolean) {
         if (ui.value.busy || !saveInternal()) return
@@ -197,6 +242,10 @@ class SettingsViewModel(
                     is ConnectionResult.Invalid -> {
                         it.copy(busy = false, notice = Notice.AddressInvalid(result.problem))
                     }
+
+                    ConnectionResult.PermissionDenied -> {
+                        it.copy(busy = false, permissionDenied = true)
+                    }
                 }
             }
         }
@@ -213,6 +262,11 @@ class SettingsViewModel(
     fun dismissPin() = ui.update { it.copy(pinPrompt = null) }
 
     fun syncNow() {
+        if (ui.value.busy) return
+        guarded(Pending.SYNC) { runSyncNow() }
+    }
+
+    private fun runSyncNow() {
         if (ui.value.busy) return
         ui.update { it.copy(busy = true, notice = null) }
         viewModelScope.launch {
@@ -256,7 +310,13 @@ class SettingsViewModel(
         val busy: Boolean = false,
         val notice: Notice? = null,
         val pinPrompt: PinPrompt? = null,
+        val pending: Pending? = null,
+        val permissionRequest: Boolean = false,
+        val permissionDenied: Boolean = false,
     )
+
+    /** What the user asked for while the permission was missing; resumed if they allow it. */
+    private enum class Pending { TEST, REPIN, SYNC, ENABLE }
 
     companion object {
         fun factory(sync: SyncServices) = viewModelFactory { initializer { SettingsViewModel(sync) } }
