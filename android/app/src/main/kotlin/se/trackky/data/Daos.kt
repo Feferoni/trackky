@@ -135,6 +135,12 @@ interface EventDao {
     @Query("SELECT * FROM event WHERE synced = 0 ORDER BY createdAt, id")
     suspend fun unsynced(): List<Event>
 
+    @Query("SELECT COUNT(*) FROM event WHERE deleted = 0")
+    suspend fun countLive(): Int
+
+    @Query("SELECT COUNT(*) FROM event WHERE synced = 0")
+    suspend fun countUnsynced(): Int
+
     @Query("UPDATE event SET synced = 1 WHERE id IN (:ids)")
     suspend fun markSynced(ids: List<String>)
 

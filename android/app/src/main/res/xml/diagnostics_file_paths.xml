@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only cache/diag/ can be shared; nothing else in the app's storage is reachable through the provider. -->
+<paths>
+    <cache-path
+        name="diag"
+        path="diag/" />
+</paths>

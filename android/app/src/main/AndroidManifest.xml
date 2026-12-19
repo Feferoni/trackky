@@ -43,6 +43,17 @@
                 android:resource="@xml/trackky_widget_info" />
         </receiver>
 
+        <!-- Not exported: the share chooser's receiver only gets a temporary read grant for the one zip. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.diagnostics"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/diagnostics_file_paths" />
+        </provider>
+
         <!-- Exported only so the system's Quick Settings host can bind it; the permission restricts that to the system. -->
         <service
             android:name=".tile.TrackkyTile0"

@@ -12,9 +12,12 @@ import androidx.navigation.navArgument
 import se.trackky.AppContainer
 import se.trackky.R
 import se.trackky.data.TrackkyData
+import se.trackky.diagnostics.DiagnosticsSource
+import se.trackky.diagnostics.EmptyDiagnostics
 import se.trackky.tile.InMemoryTileSlotStore
 import se.trackky.tile.TileSettingsRoute
 import se.trackky.tile.TileSlotStore
+import se.trackky.ui.diagnostics.DiagnosticsRoute
 import se.trackky.ui.main.MainRoute
 import se.trackky.ui.trackers.TrackerEditRoute
 import se.trackky.ui.trackers.TrackerListRoute
@@ -23,6 +26,7 @@ object Routes {
     const val MAIN = "main"
     const val TRACKERS = "trackers"
     const val TILES = "tiles"
+    const val DIAGNOSTICS = "diagnostics"
     const val TRACKER_EDIT = "trackers/edit?id={id}"
     const val ID_ARG = "id"
 
@@ -49,6 +53,7 @@ val overflowEntries: List<OverflowEntry> =
     listOf(
         OverflowEntry(Routes.TRACKERS, R.string.trackers_title),
         OverflowEntry(Routes.TILES, R.string.tiles_title),
+        OverflowEntry(Routes.DIAGNOSTICS, R.string.diagnostics_title),
     )
 
 @Composable
@@ -63,6 +68,7 @@ fun TrackkyNavHost(
     { container.widgetUpdater.refresh() },
     openRoute,
     onRouteHandled,
+    container.diagnostics,
 )
 
 @Composable
@@ -73,6 +79,7 @@ fun TrackkyNavHost(
     onTilesChanged: () -> Unit = {},
     openRoute: String? = null,
     onRouteHandled: () -> Unit = {},
+    diagnostics: DiagnosticsSource = remember { EmptyDiagnostics },
 ) {
     val nav = rememberNavController()
     LaunchedEffect(openRoute) {
@@ -115,6 +122,9 @@ fun TrackkyNavHost(
         }
         composable(Routes.TILES) {
             TileSettingsRoute(data, tileSlots, onBack = { nav.popBackStack() }, onChanged = onTilesChanged)
+        }
+        composable(Routes.DIAGNOSTICS) {
+            DiagnosticsRoute(diagnostics, onBack = { nav.popBackStack() })
         }
         // Later tasks add their `composable(route) { ... }` destinations here.
     }

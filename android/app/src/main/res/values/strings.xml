@@ -68,4 +68,22 @@
     <string name="tiles_slot_label_0">trackky tile 1</string>
     <string name="tiles_slot_label_1">trackky tile 2</string>
     <string name="tiles_slot_label_2">trackky tile 3</string>
+    <string name="diagnostics_title">Diagnostics</string>
+    <string name="diagnostics_app">App</string>
+    <string name="diagnostics_version">Version %1$s (%2$s)</string>
+    <string name="diagnostics_android">Android %1$s</string>
+    <string name="diagnostics_device">Device %1$s</string>
+    <string name="diagnostics_device_id">Device id %1$s</string>
+    <string name="diagnostics_counts">Trackers %1$d, entries %2$d, not yet synced %3$d</string>
+    <string name="diagnostics_unsynced_header">Entries not yet synced</string>
+    <string name="diagnostics_unsynced_none">None</string>
+    <string name="diagnostics_unsynced_row">%1$s, tracker %2$s, %3$s</string>
+    <string name="diagnostics_last_sync_header">Last sync</string>
+    <string name="diagnostics_last_sync_none">No sync yet</string>
+    <string name="diagnostics_log_header">Recent log</string>
+    <string name="diagnostics_log_empty">The log is empty</string>
+    <string name="diagnostics_share">Share logs</string>
+    <string name="diagnostics_share_title">Share diagnostics</string>
+    <string name="diagnostics_share_failed">Could not prepare the logs</string>
+    <string name="diagnostics_refresh">Refresh</string>
 </resources>

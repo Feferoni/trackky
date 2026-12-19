@@ -57,4 +57,22 @@ class ManifestExportsTest {
             )
         }
     }
+
+    @Test
+    fun diagnosticsFileProvider_isNotExported_andOnlyCoversCacheDiag() {
+        val ns = "http://schemas.android.com/apk/res/android"
+        val builder = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }.newDocumentBuilder()
+        val providers = builder.parse(File("src/main/AndroidManifest.xml")).getElementsByTagName("provider")
+        assertEquals(1, providers.length)
+        val p = providers.item(0) as Element
+        assertEquals("androidx.core.content.FileProvider", p.getAttributeNS(ns, "name"))
+        assertEquals("false", p.getAttributeNS(ns, "exported"))
+        assertEquals("true", p.getAttributeNS(ns, "grantUriPermissions"))
+
+        val paths = builder.parse(File("src/main/res/xml/diagnostics_file_paths.xml")).documentElement
+        val children = (0 until paths.childNodes.length).map { paths.childNodes.item(it) }.filterIsInstance<Element>()
+        assertEquals(1, children.size)
+        assertEquals("cache-path", children[0].tagName)
+        assertEquals("diag/", children[0].getAttribute("path"))
+    }
 }
