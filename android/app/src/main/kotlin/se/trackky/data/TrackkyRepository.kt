@@ -19,14 +19,14 @@ class TrackkyRepository(
     private val eventDao: EventDao,
     private val clock: Clock,
     private val newId: () -> String = { UUID.randomUUID().toString() },
-) {
-    fun trackers(): Flow<List<Tracker>> = trackerDao.observeActive()
+) : TrackkyData {
+    override fun trackers(): Flow<List<Tracker>> = trackerDao.observeActive()
 
     /**
      * Records one event for [trackerId] at the current instant, with the device's current UTC offset.
      * Fails with [IllegalArgumentException] for an unknown tracker.
      */
-    suspend fun logEvent(
+    override suspend fun logEvent(
         trackerId: String,
         source: EventSource,
     ): Event {
@@ -73,17 +73,41 @@ class TrackkyRepository(
      * the device's current zone. Re-evaluates at local midnight.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
-    fun todayCount(trackerId: String): Flow<Int> =
+    override fun todayCount(trackerId: String): Flow<Int> =
         localDays(clock).flatMapLatest { day ->
-            val fromMs = day.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
-            val toMs =
-                day
-                    .plusDays(1)
-                    .atStartOfDay()
-                    .toInstant(ZoneOffset.UTC)
-                    .toEpochMilli()
+            val (fromMs, toMs) = localDayBoundsMs(day)
             eventDao.observeCountInLocalRange(trackerId, fromMs, toMs)
         }
+
+    /** Today's live events of all trackers, newest first. Re-evaluates at local midnight. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun todayEvents(): Flow<List<Event>> =
+        localDays(clock).flatMapLatest { day ->
+            val (fromMs, toMs) = localDayBoundsMs(day)
+            eventDao.observeEventsInLocalRange(fromMs, toMs)
+        }
+
+    /** Soft-deletes one specific event. Returns it, or null if it is unknown or already deleted. */
+    override suspend fun deleteEvent(eventId: String): Event? {
+        val event = eventDao.get(eventId)
+        if (event == null || event.deleted) {
+            Timber.i("delete ignored, no live event id=%s", eventId)
+            return null
+        }
+        val nowMs = clock.now().toEpochMilli()
+        eventDao.markDeleted(eventId, nowMs)
+        Timber.i("event deleted id=%s tracker=%s", eventId, event.trackerId)
+        return event.copy(deleted = true, synced = false, updatedAt = nowMs)
+    }
+
+    /** Local-day bounds as if local time were UTC, the form the DAO's range queries expect. */
+    private fun localDayBoundsMs(day: LocalDate): Pair<Long, Long> =
+        day.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli() to
+            day
+                .plusDays(1)
+                .atStartOfDay()
+                .toInstant(ZoneOffset.UTC)
+                .toEpochMilli()
 
     private companion object {
         const val SECONDS_PER_MINUTE = 60

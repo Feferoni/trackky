@@ -70,4 +70,20 @@ interface EventDao {
         localFromMs: Long,
         localToMs: Long,
     ): Flow<Int>
+
+    /**
+     * Live events of every tracker in the same local-day window as [observeCountInLocalRange], newest
+     * first (ties broken by creation time, then id).
+     */
+    @Query(
+        "SELECT * FROM event WHERE deleted = 0 " +
+            "AND timestampUtc >= :localFromMs - 64800000 AND timestampUtc < :localToMs + 64800000 " +
+            "AND timestampUtc + utcOffsetMinutes * 60000 >= :localFromMs " +
+            "AND timestampUtc + utcOffsetMinutes * 60000 < :localToMs " +
+            "ORDER BY timestampUtc DESC, createdAt DESC, id DESC",
+    )
+    fun observeEventsInLocalRange(
+        localFromMs: Long,
+        localToMs: Long,
+    ): Flow<List<Event>>
 }

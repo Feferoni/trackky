@@ -202,4 +202,45 @@ class RepositoryTest {
             db.trackerDao().insert(tracker("old", archived = true))
             assertEquals(listOf("t"), repo.trackers().first().map { it.id })
         }
+
+    @Test
+    fun deleteEvent_softDeletesThatEventOnly_andFlagsForSync() =
+        runBlocking {
+            val first = repo.logEvent("t", EventSource.APP)
+            clock.set(Instant.parse("2026-06-01T11:00:00Z"))
+            val second = repo.logEvent("t", EventSource.APP)
+            clock.set(Instant.parse("2026-06-01T12:00:00Z"))
+            val deleted = repo.deleteEvent(first.id)!!
+            assertTrue(deleted.deleted)
+            assertEquals(clock.now().toEpochMilli(), deleted.updatedAt)
+            assertTrue(db.eventDao().get(first.id)!!.deleted)
+            assertFalse(db.eventDao().get(first.id)!!.synced)
+            assertFalse(db.eventDao().get(second.id)!!.deleted)
+            assertEquals(1, today())
+        }
+
+    @Test
+    fun deleteEvent_unknownOrAlreadyDeleted_returnsNull() =
+        runBlocking {
+            val e = repo.logEvent("t", EventSource.APP)
+            assertNull(repo.deleteEvent("nope"))
+            assertEquals(e.id, repo.deleteEvent(e.id)!!.id)
+            assertNull(repo.deleteEvent(e.id))
+            assertEquals(0, today())
+        }
+
+    @Test
+    fun todayEvents_newestFirst_excludesDeletedAndYesterday_andRollsOver() =
+        runBlocking {
+            clock.set(Instant.parse("2026-06-01T21:00:00Z")) // 23:00 June 1 local
+            val late = repo.logEvent("t", EventSource.APP)
+            clock.set(Instant.parse("2026-06-01T08:00:00Z"))
+            val early = repo.logEvent("t", EventSource.APP)
+            val gone = repo.logEvent("t", EventSource.APP)
+            repo.deleteEvent(gone.id)
+            clock.set(Instant.parse("2026-06-01T21:30:00Z"))
+            assertEquals(listOf(late.id, early.id), repo.todayEvents().first().map { it.id })
+            clock.set(Instant.parse("2026-06-01T22:30:00Z")) // June 2 local
+            assertEquals(emptyList<String>(), repo.todayEvents().first().map { it.id })
+        }
 }

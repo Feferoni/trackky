@@ -1,4 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">trackky</string>
+    <string name="main_no_trackers">No trackers yet</string>
+    <string name="main_today_events">Today</string>
+    <string name="main_no_events">Nothing logged today</string>
+    <plurals name="main_tracker_button">
+        <item quantity="one">%1$s, %2$d entry today. Tap to log one.</item>
+        <item quantity="other">%1$s, %2$d entries today. Tap to log one.</item>
+    </plurals>
+    <string name="main_logged">Logged %1$s</string>
+    <string name="main_undo">Undo</string>
+    <string name="main_event_row">%1$s at %2$s</string>
+    <string name="main_delete_event_label">Delete this entry</string>
+    <string name="main_delete_title">Delete entry?</string>
+    <string name="main_delete_message">Delete %1$s at %2$s? This cannot be undone from the list.</string>
+    <string name="main_delete_confirm">Delete</string>
+    <string name="main_delete_cancel">Cancel</string>
+    <string name="main_more_options">More options</string>
 </resources>

@@ -157,6 +157,29 @@ class DaoTest {
             assertEquals(1, db.eventDao().observeCountInLocalRange("t", from, to).first())
         }
 
+    @Test
+    fun eventsInLocalRange_returnsLiveEventsOfAllTrackers_newestFirst_withOwnOffsets() =
+        runBlocking {
+            db.trackerDao().insert(tracker("t"))
+            db.trackerDao().insert(tracker("u"))
+            val from = epochMs("2026-06-01")
+            val to = epochMs("2026-06-02")
+            db.eventDao().insert(event("old", "t", from + 1 * H))
+            db.eventDao().insert(event("new", "u", from + 20 * H))
+            db.eventDao().insert(event("tieA", "t", from + 10 * H, createdAt = 1))
+            db.eventDao().insert(event("tieB", "t", from + 10 * H, createdAt = 2))
+            db.eventDao().insert(event("del", "t", from + 12 * H, deleted = true))
+            db.eventDao().insert(event("tomorrowLocal", "t", from + 21 * H + 30 * M, offsetMinutes = 300))
+            db.eventDao().insert(event("edge", "t", to))
+            val ids =
+                db
+                    .eventDao()
+                    .observeEventsInLocalRange(from, to)
+                    .first()
+                    .map { it.id }
+            assertEquals(listOf("new", "tieB", "tieA", "old"), ids)
+        }
+
     private companion object {
         const val H = 3_600_000L
         const val M = 60_000L

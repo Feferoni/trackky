@@ -3,23 +3,17 @@ package se.trackky
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.activity.enableEdgeToEdge
+import se.trackky.ui.nav.TrackkyNavHost
+import se.trackky.ui.theme.TrackkyTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MainScreen() }
-    }
-}
-
-@Composable
-fun MainScreen() {
-    MaterialTheme {
-        Surface {
-            Text(text = "trackky")
+        enableEdgeToEdge()
+        val container = (application as TrackkyApp).container
+        setContent {
+            TrackkyTheme { TrackkyNavHost(container) }
         }
     }
 }
