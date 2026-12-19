@@ -44,6 +44,12 @@ class SeedingTest {
             assertEquals(2, trackers.map { it.id }.toSet().size)
             assertTrue(
                 trackers.all {
+                    TrackerRules.iconError(it.icon) == null &&
+                        TrackerRules.colorError(it.color) == null
+                },
+            )
+            assertTrue(
+                trackers.all {
                     !it.archived && it.createdAt == clock.now().toEpochMilli() &&
                         it.updatedAt == it.createdAt
                 },

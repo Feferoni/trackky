@@ -70,8 +70,8 @@ class DefaultTrackersCallback(
     companion object {
         val DEFAULT_TRACKERS =
             listOf(
-                Default("Snus", "pouch", 0xFF1E88E5.toInt()),
-                Default("Nicotine-free snus", "leaf", 0xFF43A047.toInt()),
+                Default("Snus", "package_2", 0xFF1E88E5.toInt()),
+                Default("Nicotine-free snus", "eco", 0xFF43A047.toInt()),
             )
     }
 }

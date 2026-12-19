@@ -4,25 +4,110 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 @Dao
-interface TrackerDao {
+abstract class TrackerDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
-    suspend fun insert(tracker: Tracker)
+    abstract suspend fun insert(tracker: Tracker)
 
     @Update
-    suspend fun update(tracker: Tracker)
+    abstract suspend fun update(tracker: Tracker)
 
     @Query("SELECT * FROM tracker WHERE archived = 0 ORDER BY sortOrder, createdAt, id")
-    fun observeActive(): Flow<List<Tracker>>
+    abstract fun observeActive(): Flow<List<Tracker>>
+
+    /** Active trackers in display order, then archived ones (newest change first). */
+    @Query("SELECT * FROM tracker ORDER BY archived, sortOrder, createdAt, id")
+    abstract fun observeAll(): Flow<List<Tracker>>
+
+    @Query("SELECT * FROM tracker WHERE archived = 0 ORDER BY sortOrder, createdAt, id")
+    abstract suspend fun active(): List<Tracker>
 
     @Query("SELECT * FROM tracker WHERE id = :id")
-    suspend fun get(id: String): Tracker?
+    abstract suspend fun get(id: String): Tracker?
 
     @Query("SELECT COUNT(*) FROM tracker")
-    suspend fun count(): Int
+    abstract suspend fun count(): Int
+
+    @Query("SELECT name FROM tracker WHERE archived = 0 AND id != :excludeId")
+    abstract suspend fun activeNamesExcept(excludeId: String): List<String>
+
+    @Query("SELECT COALESCE(MAX(sortOrder), -1) FROM tracker WHERE archived = 0")
+    abstract suspend fun maxActiveSortOrder(): Int
+
+    /**
+     * Inserts [tracker] unless its name is invalid or already used by an active tracker. The check and
+     * the insert run in one transaction, so two writers cannot both claim a name. Returns the refusal
+     * reason, or null when the row was stored.
+     */
+    @Transaction
+    open suspend fun insertChecked(tracker: Tracker): TrackerError? {
+        val error = nameCheck(tracker)
+        if (error != null) return error
+        insert(tracker)
+        return null
+    }
+
+    /** Like [insertChecked] for an existing row; [TrackerError.NOT_FOUND] when the id is unknown. */
+    @Transaction
+    open suspend fun updateChecked(tracker: Tracker): TrackerError? {
+        if (get(tracker.id) == null) return TrackerError.NOT_FOUND
+        val error = nameCheck(tracker)
+        if (error != null) return error
+        update(tracker)
+        return null
+    }
+
+    /**
+     * Archives or restores a tracker. Restoring puts it last among the active trackers and is refused
+     * with [TrackerError.NAME_TAKEN] when an active tracker has the same name meanwhile.
+     */
+    @Transaction
+    open suspend fun setArchivedChecked(
+        id: String,
+        archived: Boolean,
+        now: Long,
+    ): Pair<Tracker?, TrackerError?> {
+        val current = get(id) ?: return null to TrackerError.NOT_FOUND
+        if (current.archived == archived) return current to null
+        val changed =
+            if (archived) {
+                current.copy(archived = true, updatedAt = now)
+            } else {
+                current.copy(archived = false, sortOrder = maxActiveSortOrder() + 1, updatedAt = now)
+            }
+        val error = nameCheck(changed)
+        if (error != null) return null to error
+        update(changed)
+        return changed to null
+    }
+
+    /**
+     * Gives the active trackers the order of [orderedIds] (unknown ids are ignored; active trackers
+     * missing from the list keep their relative order after it). Only rows whose position changed are
+     * written, with [now] as their new updatedAt.
+     */
+    @Transaction
+    open suspend fun applyOrder(
+        orderedIds: List<String>,
+        now: Long,
+    ) {
+        val current = active()
+        val byId = current.associateBy { it.id }
+        val wanted = orderedIds.distinct().filter { it in byId }
+        val ordered = wanted + current.map { it.id }.filter { it !in wanted }
+        ordered.forEachIndexed { index, id ->
+            val tracker = byId.getValue(id)
+            if (tracker.sortOrder != index) update(tracker.copy(sortOrder = index, updatedAt = now))
+        }
+    }
+
+    private suspend fun nameCheck(tracker: Tracker): TrackerError? =
+        // Archived trackers may share a name; uniqueness only matters among active ones.
+        TrackerRules.nameError(tracker.name, if (tracker.archived) emptyList() else activeNamesExcept(tracker.id))
 }
 
 @Dao

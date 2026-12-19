@@ -1,0 +1,71 @@
+package se.trackky.data
+
+import se.trackky.icons.TrackerIcons
+
+/** Why a tracker change was refused. */
+enum class TrackerError {
+    NAME_EMPTY,
+    NAME_TOO_LONG,
+    NAME_TAKEN,
+    ICON_INVALID,
+    COLOR_INVALID,
+    NOT_FOUND,
+}
+
+/** Outcome of a tracker write: the stored row, or the reason nothing was written. */
+sealed interface TrackerResult {
+    data class Saved(
+        val tracker: Tracker,
+    ) : TrackerResult
+
+    data class Invalid(
+        val error: TrackerError,
+    ) : TrackerResult
+}
+
+/** The tracker colors the editor offers (ARGB). The seeded defaults are part of the palette. */
+object TrackerColors {
+    val palette: List<Int> =
+        listOf(
+            0xFF1E88E5.toInt(), // blue
+            0xFF43A047.toInt(), // green
+            0xFFE53935.toInt(), // red
+            0xFFFB8C00.toInt(), // orange
+            0xFFFDD835.toInt(), // yellow
+            0xFF8E24AA.toInt(), // purple
+            0xFF00ACC1.toInt(), // cyan
+            0xFFD81B60.toInt(), // pink
+            0xFF6D4C41.toInt(), // brown
+            0xFF546E7A.toInt(), // blue grey
+            0xFF3949AB.toInt(), // indigo
+            0xFF7CB342.toInt(), // light green
+        )
+}
+
+/** Validation shared by the repository (authoritative) and the editor (live feedback). */
+object TrackerRules {
+    const val MAX_NAME_LENGTH = 64
+
+    fun normalizeName(raw: String): String = raw.trim()
+
+    /**
+     * Checks [raw] after trimming. [otherActiveNames] are the names of the active trackers that are not
+     * the one being edited; names are compared case-insensitively.
+     */
+    fun nameError(
+        raw: String,
+        otherActiveNames: Collection<String>,
+    ): TrackerError? {
+        val name = normalizeName(raw)
+        return when {
+            name.isEmpty() -> TrackerError.NAME_EMPTY
+            name.length > MAX_NAME_LENGTH -> TrackerError.NAME_TOO_LONG
+            otherActiveNames.any { normalizeName(it).equals(name, ignoreCase = true) } -> TrackerError.NAME_TAKEN
+            else -> null
+        }
+    }
+
+    fun iconError(key: String): TrackerError? = if (TrackerIcons.isAllowed(key)) null else TrackerError.ICON_INVALID
+
+    fun colorError(color: Int): TrackerError? = if (color in TrackerColors.palette) null else TrackerError.COLOR_INVALID
+}

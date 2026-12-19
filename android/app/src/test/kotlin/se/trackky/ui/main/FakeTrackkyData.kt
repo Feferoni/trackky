@@ -16,6 +16,9 @@ import se.trackky.FakeClock
 import se.trackky.data.Event
 import se.trackky.data.EventSource
 import se.trackky.data.Tracker
+import se.trackky.data.TrackerError
+import se.trackky.data.TrackerResult
+import se.trackky.data.TrackerRules
 import se.trackky.data.TrackkyData
 import se.trackky.data.localDays
 import java.time.Instant
@@ -34,7 +37,104 @@ class FakeTrackkyData(
     val events = MutableStateFlow<List<Event>>(emptyList())
     private var counter = 0
 
-    override fun trackers(): Flow<List<Tracker>> = trackerList
+    override fun trackers(): Flow<List<Tracker>> =
+        trackerList.map { all ->
+            all
+                .filter {
+                    !it.archived
+                }.sortedBy { it.sortOrder }
+        }
+
+    override fun allTrackers(): Flow<List<Tracker>> =
+        trackerList.map { all -> all.sortedWith(compareBy({ it.archived }, { it.sortOrder })) }
+
+    override suspend fun tracker(id: String): Tracker? = trackerList.value.firstOrNull { it.id == id }
+
+    private fun invalid(error: TrackerError) = TrackerResult.Invalid(error)
+
+    private fun check(
+        id: String?,
+        name: String,
+        icon: String,
+        color: Int,
+        archived: Boolean = false,
+    ): TrackerError? {
+        val others =
+            if (archived) {
+                emptyList()
+            } else {
+                trackerList.value
+                    .filter {
+                        !it.archived && it.id != id
+                    }.map { it.name }
+            }
+        return TrackerRules.nameError(name, others) ?: TrackerRules.iconError(icon) ?: TrackerRules.colorError(color)
+    }
+
+    override suspend fun createTracker(
+        name: String,
+        icon: String,
+        color: Int,
+    ): TrackerResult {
+        check(null, name, icon, color)?.let { return invalid(it) }
+        val t =
+            Tracker(
+                "n${counter++}",
+                TrackerRules.normalizeName(name),
+                icon,
+                color,
+                (trackerList.value.filter { !it.archived }.maxOfOrNull { it.sortOrder } ?: -1) + 1,
+                false,
+                clock.now().toEpochMilli(),
+                clock.now().toEpochMilli(),
+            )
+        trackerList.value = trackerList.value + t
+        return TrackerResult.Saved(t)
+    }
+
+    override suspend fun updateTracker(
+        id: String,
+        name: String,
+        icon: String,
+        color: Int,
+    ): TrackerResult {
+        val current = tracker(id) ?: return invalid(TrackerError.NOT_FOUND)
+        check(id, name, icon, color, current.archived)?.let { return invalid(it) }
+        val t =
+            current.copy(
+                name = TrackerRules.normalizeName(name),
+                icon = icon,
+                color = color,
+                updatedAt = clock.now().toEpochMilli(),
+            )
+        trackerList.value = trackerList.value.map { if (it.id == id) t else it }
+        return TrackerResult.Saved(t)
+    }
+
+    override suspend fun setArchived(
+        id: String,
+        archived: Boolean,
+    ): TrackerResult {
+        val current = tracker(id) ?: return invalid(TrackerError.NOT_FOUND)
+        val sortOrder = (trackerList.value.filter { !it.archived }.maxOfOrNull { it.sortOrder } ?: -1) + 1
+        val t =
+            current.copy(
+                archived = archived,
+                sortOrder = if (archived) current.sortOrder else sortOrder,
+                updatedAt = clock.now().toEpochMilli(),
+            )
+        if (!archived) check(id, t.name, t.icon, t.color)?.let { return invalid(it) }
+        trackerList.value = trackerList.value.map { if (it.id == id) t else it }
+        return TrackerResult.Saved(t)
+    }
+
+    override suspend fun reorderTrackers(orderedIds: List<String>) {
+        trackerList.value =
+            trackerList.value.map { t ->
+                val index = orderedIds.indexOf(t.id)
+                if (index >= 0 && !t.archived) t.copy(sortOrder = index) else t
+            }
+    }
 
     override suspend fun logEvent(
         trackerId: String,
@@ -92,7 +192,7 @@ fun testTracker(
 ) = Tracker(
     id = id,
     name = name,
-    icon = "leaf",
+    icon = "eco",
     color = 0xFF1E88E5.toInt(),
     sortOrder = sortOrder,
     archived = false,

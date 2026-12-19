@@ -39,6 +39,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -47,6 +48,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -55,21 +57,23 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
-import se.trackky.AppContainer
 import se.trackky.R
 import se.trackky.data.Tracker
+import se.trackky.data.TrackkyData
+import se.trackky.icons.TrackerIcon
 import se.trackky.ui.nav.OverflowEntry
+import se.trackky.ui.nav.Routes
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 @Composable
 fun MainRoute(
-    container: AppContainer,
+    data: TrackkyData,
     overflowEntries: List<OverflowEntry>,
     onNavigate: (String) -> Unit,
 ) {
-    val vm: MainViewModel = viewModel(factory = MainViewModel.factory(container.repository))
+    val vm: MainViewModel = viewModel(factory = MainViewModel.factory(data))
     MainRoute(vm, overflowEntries, onNavigate)
 }
 
@@ -109,6 +113,7 @@ fun MainRoute(
         snackbarHostState = snackbarHostState,
         overflowEntries = overflowEntries,
         onTap = viewModel::onTap,
+        onEditTracker = { onNavigate(Routes.editTracker(it)) },
         onRequestDelete = viewModel::requestDelete,
         onConfirmDelete = viewModel::confirmDelete,
         onDismissDelete = viewModel::dismissDelete,
@@ -123,6 +128,7 @@ fun MainScreen(
     snackbarHostState: SnackbarHostState,
     overflowEntries: List<OverflowEntry>,
     onTap: (Tracker) -> Unit,
+    onEditTracker: (String) -> Unit,
     onRequestDelete: (String) -> Unit,
     onConfirmDelete: () -> Unit,
     onDismissDelete: () -> Unit,
@@ -147,7 +153,7 @@ fun MainScreen(
             if (state.loaded && state.tiles.isEmpty()) {
                 fullSpan { Text(stringResource(R.string.main_no_trackers)) }
             }
-            items(state.tiles, key = { it.tracker.id }) { tile -> TrackerButton(tile, onTap) }
+            items(state.tiles, key = { it.tracker.id }) { tile -> TrackerButton(tile, onTap, onEditTracker) }
             fullSpan {
                 Text(
                     text = stringResource(R.string.main_today_events),
@@ -195,26 +201,37 @@ private fun OverflowMenu(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TrackerButton(
     tile: TrackerTile,
     onTap: (Tracker) -> Unit,
+    onEdit: (String) -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
     val container = Color(tile.tracker.color)
     val content = if (container.luminance() > LUMINANCE_SPLIT) Color.Black else Color.White
     val description = pluralStringResource(R.plurals.main_tracker_button, tile.count, tile.tracker.name, tile.count)
     Card(
-        onClick = {
-            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-            onTap(tile.tracker)
-        },
         colors = CardDefaults.cardColors(containerColor = container, contentColor = content),
         modifier =
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = 140.dp)
-                .testTag("tracker_${tile.tracker.id}")
+                .clip(CardDefaults.shape)
+                // Tap logs an entry; a long press opens the tracker editor (events use long press to delete).
+                .combinedClickable(
+                    role = Role.Button,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                        onTap(tile.tracker)
+                    },
+                    onLongClickLabel = stringResource(R.string.main_edit_tracker_label),
+                    onLongClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onEdit(tile.tracker.id)
+                    },
+                ).testTag("tracker_${tile.tracker.id}")
                 .clearAndSetSemantics { contentDescription = description },
     ) {
         Column(
@@ -222,7 +239,7 @@ private fun TrackerButton(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(iconGlyph(tile.tracker.icon), style = MaterialTheme.typography.headlineLarge)
+            TrackerIcon(tile.tracker.icon, size = 40.dp, tint = content)
             Text(tile.tracker.name, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
             Text(
                 text = tile.count.toString(),
@@ -282,13 +299,5 @@ private fun DeleteDialog(
 private val timeFormatter: DateTimeFormatter = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
 
 private fun formatTime(time: LocalTime): String = timeFormatter.format(time)
-
-/** Maps the stored icon key (an allow-listed name, see docs/api.md) to a glyph; unknown keys get a dot. */
-private fun iconGlyph(key: String): String =
-    when (key) {
-        "pouch" -> "🟦"
-        "leaf" -> "🍃"
-        else -> "⏺"
-    }
 
 private const val LUMINANCE_SPLIT = 0.5f

@@ -22,6 +22,72 @@ class TrackkyRepository(
 ) : TrackkyData {
     override fun trackers(): Flow<List<Tracker>> = trackerDao.observeActive()
 
+    override fun allTrackers(): Flow<List<Tracker>> = trackerDao.observeAll()
+
+    override suspend fun tracker(id: String): Tracker? = trackerDao.get(id)
+
+    override suspend fun createTracker(
+        name: String,
+        icon: String,
+        color: Int,
+    ): TrackerResult {
+        val invalid = TrackerRules.iconError(icon) ?: TrackerRules.colorError(color)
+        if (invalid != null) return TrackerResult.Invalid(invalid)
+        val nowMs = clock.now().toEpochMilli()
+        val tracker =
+            Tracker(
+                id = newId(),
+                name = TrackerRules.normalizeName(name),
+                icon = icon,
+                color = color,
+                sortOrder = trackerDao.maxActiveSortOrder() + 1,
+                archived = false,
+                createdAt = nowMs,
+                updatedAt = nowMs,
+            )
+        val error = trackerDao.insertChecked(tracker)
+        if (error != null) return TrackerResult.Invalid(error)
+        Timber.i("tracker created id=%s", tracker.id)
+        return TrackerResult.Saved(tracker)
+    }
+
+    override suspend fun updateTracker(
+        id: String,
+        name: String,
+        icon: String,
+        color: Int,
+    ): TrackerResult {
+        val invalid = TrackerRules.iconError(icon) ?: TrackerRules.colorError(color)
+        if (invalid != null) return TrackerResult.Invalid(invalid)
+        val current = trackerDao.get(id) ?: return TrackerResult.Invalid(TrackerError.NOT_FOUND)
+        val updated =
+            current.copy(
+                name = TrackerRules.normalizeName(name),
+                icon = icon,
+                color = color,
+                updatedAt = clock.now().toEpochMilli(),
+            )
+        val error = trackerDao.updateChecked(updated)
+        if (error != null) return TrackerResult.Invalid(error)
+        Timber.i("tracker updated id=%s", id)
+        return TrackerResult.Saved(updated)
+    }
+
+    override suspend fun setArchived(
+        id: String,
+        archived: Boolean,
+    ): TrackerResult {
+        val (tracker, error) = trackerDao.setArchivedChecked(id, archived, clock.now().toEpochMilli())
+        if (tracker == null) return TrackerResult.Invalid(checkNotNull(error))
+        Timber.i("tracker archived=%s id=%s", archived, id)
+        return TrackerResult.Saved(tracker)
+    }
+
+    override suspend fun reorderTrackers(orderedIds: List<String>) {
+        trackerDao.applyOrder(orderedIds, clock.now().toEpochMilli())
+        Timber.i("trackers reordered")
+    }
+
     /**
      * Records one event for [trackerId] at the current instant, with the device's current UTC offset.
      * Fails with [IllegalArgumentException] for an unknown tracker.
