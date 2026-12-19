@@ -1,0 +1,42 @@
+{
+  "accepted_event_ids": [
+    "e0000001-0000-4000-8000-000000000001",
+    "e0000001-0000-4000-8000-000000000002",
+    "e0000001-0000-4000-8000-000000000003"
+  ],
+  "accepted_tracker_ids": [
+    "a1f3c2d4-6b57-4e89-9c01-3d5e7f9a1b23"
+  ],
+  "changes": {
+    "trackers": [
+      {
+        "id": "c4d6e8f0-1a2b-4c3d-8e4f-5a6b7c8d9e0f",
+        "name": "Coffee",
+        "icon": "coffee",
+        "color": "#6D4C41",
+        "sort_order": 1,
+        "archived": false,
+        "created_at": "2026-12-02T09:00:00.000Z",
+        "updated_at": "2026-12-02T09:00:00.000Z",
+        "device_id": "9b2e4a71-3c58-4f1d-8a60-d7e5c3b19f24"
+      }
+    ],
+    "events": [
+      {
+        "id": "e0000009-0000-4000-8000-000000000009",
+        "tracker_id": "c4d6e8f0-1a2b-4c3d-8e4f-5a6b7c8d9e0f",
+        "timestamp_utc": "2026-12-19T08:00:00.000Z",
+        "utc_offset_minutes": 120,
+        "source": "tile",
+        "deleted": false,
+        "created_at": "2026-12-19T08:00:00.100Z",
+        "updated_at": "2026-12-19T08:00:00.100Z",
+        "device_id": "9b2e4a71-3c58-4f1d-8a60-d7e5c3b19f24"
+      }
+    ]
+  },
+  "cursor": "djE6Ng",
+  "has_more": false,
+  "server_time": "2026-12-19T12:00:00.000Z",
+  "request_id": "7d6c5b4a-3f2e-4d1c-8b0a-998877665544"
+}

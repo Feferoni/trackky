@@ -1,0 +1,226 @@
+# trackky sync API
+
+Version 1. Implemented by `server/`; the same JSON fixtures in `contract/` are checked by
+the Go tests and the Android tests. Any change here must update `contract/` in the same
+change.
+
+All bodies are JSON (`Content-Type: application/json`), UTF-8. Responses carry
+`Cache-Control: no-store`.
+
+## Conventions
+
+| Thing | Format |
+|---|---|
+| UUID | canonical lowercase `8-4-4-4-12` hex, e.g. `3f2b8c1e-5d4a-4b7e-9c1a-0e2f4a6b8c10` |
+| Timestamp | RFC 3339, **UTC, always `Z`, exactly 3 fractional digits**: `2026-12-18T07:15:30.123Z`. Anything else (no millis, `+01:00`, 6 digits) is rejected. |
+| Valid timestamp range | `2020-01-01T00:00:00.000Z` .. server time + 24 h |
+| Booleans | JSON `true`/`false` |
+| Unknown request fields | ignored (forward compatible) |
+| Response arrays | never `null`; empty is `[]` |
+
+## Headers
+
+| Header | Direction | Meaning |
+|---|---|---|
+| `Authorization: Bearer <API_TOKEN>` | request | Required on `POST /api/sync`. Not needed for `/api/health`. |
+| `X-Request-ID: <uuid>` | request | Optional. If it is a valid lowercase UUID the server uses it, otherwise it generates one. The app should send a new UUID per sync attempt and log it. |
+| `X-Client-Version: <string>` | request | App version, `[A-Za-z0-9._+-]{1,64}`. Stored in `sync_log` (`unknown` if missing, `invalid` if malformed). |
+| `X-Request-ID` | response | Always present; the ID used. Also in the body (`request_id`) of sync responses and every error. |
+| `Retry-After: <seconds>` | response | On 429. |
+| `WWW-Authenticate: Bearer realm="trackky"` | response | On 401. |
+| `Allow` | response | On 405. |
+
+## `GET /api/health`
+
+No authentication. `HEAD` also works.
+
+```json
+{
+  "status": "ok",
+  "version": "1.0.0",
+  "commit": "abc1234",
+  "schema_version": 2,
+  "db_ok": true,
+  "counts": { "trackers": 2, "events": 3, "sync_log": 1 }
+}
+```
+
+- `status`: `"ok"` or `"degraded"`. `counts.events` excludes soft-deleted events.
+- HTTP 200 when the database answers, **503** (`status: "degraded"`, `db_ok: false`) otherwise.
+
+Fixture: `contract/health_response.json`.
+
+## `POST /api/sync`
+
+Pushes the device's changes and pulls everything other devices changed. Idempotent: sending
+the same request again changes nothing.
+
+### Request
+
+Fixture: `contract/sync_request.json`.
+
+```json
+{
+  "device_id": "5c1d9f0e-7a43-4b0e-9d36-2f8b6a1c4e70",
+  "trackers": [ Tracker, ... ],
+  "events":   [ Event, ... ],
+  "since": "djE6MQ"
+}
+```
+
+| Field | Type | Rules |
+|---|---|---|
+| `device_id` | string | UUID, stable per app install. Required. |
+| `trackers` | array of Tracker | May be empty or omitted. Max 500. |
+| `events` | array of Event | May be empty or omitted. Max 5000. |
+| `since` | string or `null` | The `cursor` from the previous response. `null`, `""` or omitted means "from the beginning". Opaque: do not parse it. |
+
+**Tracker** (request)
+
+| Field | Type | Rules |
+|---|---|---|
+| `id` | string | UUID, required |
+| `name` | string | 1-64 characters, no control characters, not blank |
+| `icon` | string | `[a-z0-9_]{1,64}` (a key into the app's icon set) |
+| `color` | string | `#RRGGBB` (hex digits of either case) |
+| `sort_order` | integer | 0..1000000 (omitted = 0) |
+| `archived` | boolean | omitted = false |
+| `created_at` | timestamp | required |
+| `updated_at` | timestamp | required; drives conflict resolution |
+
+**Event** (request)
+
+| Field | Type | Rules |
+|---|---|---|
+| `id` | string | UUID, required |
+| `tracker_id` | string | UUID of a tracker present in this request or already on the server |
+| `timestamp_utc` | timestamp | When it happened |
+| `utc_offset_minutes` | integer | The device's UTC offset **at that moment**, -840..840 (e.g. 60 for CET, 120 for CEST, 330 for India). **Required**: a missing or `null` value is a 422 (`events[i].utc_offset_minutes`: `is required`); an explicit `0` is valid. |
+| `source` | string | `app`, `widget` or `tile` |
+| `deleted` | boolean | `true` = soft delete (tombstone). Omitted = false |
+| `created_at` | timestamp | required |
+| `updated_at` | timestamp | required; drives conflict resolution |
+
+`device_id` inside tracker/event objects is ignored in requests.
+
+The whole request is **atomic and validated up front**: if anything is invalid nothing is
+stored (422), and a request that is accepted is stored completely.
+
+### Response 200
+
+Fixture: `contract/sync_response.json`.
+
+```json
+{
+  "accepted_event_ids": ["..."],
+  "accepted_tracker_ids": ["..."],
+  "changes": { "trackers": [ Tracker+ ], "events": [ Event+ ] },
+  "cursor": "djE6Ng",
+  "has_more": false,
+  "server_time": "2026-12-19T12:00:00.000Z",
+  "request_id": "7d6c5b4a-3f2e-4d1c-8b0a-998877665544"
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `accepted_event_ids`, `accepted_tracker_ids` | Every id from the request that the server processed (inserted, updated, or recognised as already stored / older). The app marks exactly these as synced. Duplicates in the request appear once. |
+| `changes.trackers`, `changes.events` | Rows changed on the server since `since` (see below). Same fields as the request objects plus `device_id` (the device that last wrote the row). The app applies them with the same last-write-wins rule. Soft-deleted events are included with `deleted: true`. |
+| `cursor` | Store it and send it as `since` next time. |
+| `has_more` | `true` when the server capped `changes` (5000 rows per kind). Sync again immediately with the new `cursor` until it is `false`. |
+| `server_time` | Server clock, useful to diagnose clock skew. |
+| `request_id` | Same as the `X-Request-ID` response header. |
+
+### Conflict rules
+
+- Every row is upserted by `id`.
+- **Last write wins on `updated_at`**: the incoming row replaces the stored one only if its
+  `updated_at` is **strictly newer**. On a tie the stored row is kept.
+- `created_at` and `id` never change after the first insert. For an existing row all other
+  fields (including an event's `tracker_id`, `timestamp_utc`, `utc_offset_minutes`) are
+  replaced as a unit.
+- Deleting is an update with `deleted: true` and a new `updated_at`; rows are never
+  physically removed. A newer update can un-delete.
+- If the incoming row is **older** than the stored one it is ignored, and the stored (winning)
+  row is returned in `changes` so the client converges.
+- A pushed row that wins gets `device_id` = the pushing device.
+
+### Cursor semantics
+
+The server assigns every inserted/updated row a monotonically increasing `server_seq`; the
+cursor encodes the highest sequence the client has seen.
+
+- `changes` contains rows with `server_seq` greater than `since` that existed **before this
+  request**; rows written by this very request are not echoed back (except the "older row
+  lost" case above). Rows written by the same device in an earlier sync *are* returned if
+  `since` is older than them, so a reinstall with the same `device_id` and `since: null`
+  restores everything.
+- A `since` that is ahead of the server (for example the server database was restored from
+  an older backup) is treated as "from the beginning"; the server logs a warning.
+- A syntactically invalid `since` is a 422.
+
+### Evaluation order and which attempts are logged
+
+1. Auth-failure rate limit check, then token check (401/429). The body is **not read** and
+   nothing in it is trusted. To keep these attempts traceable, a `sync_log` row is written
+   (`result` `error`, `error_code` `unauthorized` or `rate_limited`, `request_id`,
+   `client_version` from the header, `device_id` NULL, counts 0). To stop unauthenticated
+   traffic from growing the DB, at most one such row is written per client IP per error code
+   per 10 seconds; further attempts in that interval are only in the server log. The token
+   (or any part of it) and the IP are never stored in `sync_log`.
+2. Body size (413), JSON decode (400), validation (422), storage.
+3. Every attempt that passed authentication writes exactly one `sync_log` row (`result`
+   `ok` or `error`, `error_code`, counts, duration, `request_id`), including 400/413/422/500.
+
+## Errors
+
+Every error response has this shape (fixtures `contract/error_*.json`):
+
+```json
+{
+  "error": "request failed validation",
+  "code": "validation_failed",
+  "request_id": "7d6c5b4a-3f2e-4d1c-8b0a-998877665544",
+  "details": [
+    { "field": "events[0].source", "message": "must be one of app, widget, tile" }
+  ]
+}
+```
+
+- `code` is stable and is what the app should branch on. `error` is a human-readable
+  message for logs and may change. `details` is present only for 422 (max 50 entries;
+  `field` is a path like `events[3].timestamp_utc`).
+- Error messages never echo request content or secrets.
+
+| HTTP | `code` | When | App should |
+|---|---|---|---|
+| 400 | `bad_request` | Body is not valid JSON for this endpoint, wrong field types, trailing data | Treat as a bug; do not retry unchanged |
+| 401 | `unauthorized` | Missing/invalid `Authorization: Bearer` token | Ask the user to check the token |
+| 404 | `not_found` | Unknown path | - |
+| 405 | `method_not_allowed` | Wrong HTTP method (see `Allow`) | - |
+| 413 | `payload_too_large` | Body over 1 MiB (1048576 bytes) | Send fewer events per request |
+| 422 | `validation_failed` | Field-level problems (see `details`); also an event whose `tracker_id` is unknown | Treat as a bug; fix the data |
+| 429 | `rate_limited` | The client IP caused 5 auth failures within a minute; blocked for the rest of that minute (even with the right token). `Retry-After` gives the seconds. | Back off |
+| 500 | `internal` | Unexpected server error (also panics, database failure) | Retry later with backoff; include `request_id` when reporting |
+| 503 | - | Only `GET /api/health` when the database is down (body is the health document) | - |
+
+Network-level failures (offline, connection refused, TLS errors) never reach the server and
+are handled by the app.
+
+## Server-side views (for Grafana)
+
+Created by migration 002 in the SQLite file; a local "day" is 00:00-24:00 in the **event's
+own** `utc_offset_minutes`, so DST changes and travel are handled per event.
+
+| View | Columns |
+|---|---|
+| `events_local` | `id, tracker_id, tracker (name), timestamp_utc, utc_offset_minutes, source, device_id, epoch_s, local_datetime ('YYYY-MM-DD HH:MM:SS'), date ('YYYY-MM-DD'), hour (0-23), weekday (0=Sunday..6)`; non-deleted events only |
+| `daily_counts` | `tracker_id, tracker, date, count` |
+| `last_event_per_day` | `tracker_id, tracker, date, local_time ('HH:MM:SS')` |
+
+## Limits and operational limits
+
+- Body 1 MiB; 5000 events and 500 trackers per request; `changes` page size 5000 per kind.
+- Server timeouts: read header 5 s, read 15 s, write 30 s, idle 60 s.
+- Auth-failure limiter: 5 failures per IP per minute (fixed window). Behind a reverse proxy
+  set `TRUST_PROXY=true` so the last `X-Forwarded-For` entry is used as the client IP.

@@ -1,0 +1,15 @@
+{
+  "error": "request failed validation",
+  "code": "validation_failed",
+  "request_id": "7d6c5b4a-3f2e-4d1c-8b0a-998877665544",
+  "details": [
+    {
+      "field": "events[0].utc_offset_minutes",
+      "message": "must be between -840 and 840"
+    },
+    {
+      "field": "events[0].source",
+      "message": "must be one of app, widget, tile"
+    }
+  ]
+}
