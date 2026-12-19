@@ -31,7 +31,8 @@ services:
       trackky-server: { condition: service_healthy }
       grafana: { condition: service_started }
 
-  # One-shot: a fresh caddy-data volume is root-owned, so hand it to Caddy's uid and exit.
+  # One-shot: a fresh caddy-data volume is root-owned, so hand its root to Caddy's uid and exit.
+  # Not recursive: Caddy's own subdirectories are 0700 and unreadable by root without DAC_READ_SEARCH.
   # Runs as root with only CHOWN; the long-running caddy service never has root.
   caddy-init:
     image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
@@ -41,7 +42,7 @@ services:
     cap_drop: [ALL]
     cap_add: [CHOWN]
     restart: "no"
-    entrypoint: ["chown", "-R", "10001:10001", "/data"]
+    entrypoint: ["chown", "10001:10001", "/data"]
     command: []
     volumes:
       - caddy-data:/data

@@ -84,8 +84,8 @@ cid() { dc ps -q "$1"; }
 # Wait until a URL answers with the wanted status (max ~90 s).
 wait_status() { # url want [curl args...]
   local url="$1" want="$2"; shift 2
-  local i code
-  for i in $(seq 1 90); do
+  local code
+  for _ in $(seq 1 90); do
     code="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 3 "$@" "$url" 2>/dev/null || true)"
     [ "$code" = "$want" ] && return 0
     sleep 1
@@ -94,8 +94,8 @@ wait_status() { # url want [curl args...]
 }
 
 wait_healthy() {
-  local i st
-  for i in $(seq 1 90); do
+  local st
+  for _ in $(seq 1 90); do
     st="$(docker inspect -f '{{.State.Health.Status}}' "$(cid trackky-server)" 2>/dev/null || true)"
     [ "$st" = healthy ] && return 0
     sleep 1
@@ -106,6 +106,12 @@ wait_healthy() {
 if wait_healthy; then pass "server container healthy (-healthcheck)"; else fail "server container healthy (-healthcheck)"; dc logs trackky-server | tail -20; fi
 
 if wait_status "$BASE/api/health" 200; then pass "GET /api/health over HTTPS through Caddy"; else fail "GET /api/health over HTTPS through Caddy"; dc logs caddy | tail -20; fi
+
+# Second `up` on the same volumes (an existing install): caddy-init must succeed again on the
+# Caddy data dirs the first run created (0700, uid 10001) and Caddy must keep serving.
+if dc up -d >"$TMP/up2.log" 2>&1; then pass "second up on existing volumes succeeds"
+else fail "second up on existing volumes succeeds"; tail -15 "$TMP/up2.log"; fi
+if wait_status "$BASE/api/health" 200; then pass "Caddy serves /api/health after the second up"; else fail "Caddy serves /api/health after the second up"; dc logs caddy caddy-init | tail -20; fi
 
 code="$(curl -sk -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
   -H 'Authorization: Bearer wrong-token-wrong-token-wrong-token-0000' \
@@ -138,13 +144,13 @@ gq() {
 }
 gq_value() { gq "$1" | sed -n 's/.*"values":\[\[\([-0-9.]*\)\]\].*/\1/p'; }
 
-ds_ok() { gapi "$BASE/api/datasources" | grep -q '"uid":"trackky-sqlite"' ; }
-dash_ok() { gapi "$BASE/api/dashboards/uid/trackky" | grep -q '"title":"trackky"'; }
-waitfn() { local i; for i in $(seq 1 60); do "$@" && return 0; sleep 1; done; return 1; }
+ds_ok() { gapi "$BASE/api/datasources" | grep '"uid":"trackky-sqlite"' >/dev/null; }
+dash_ok() { gapi "$BASE/api/dashboards/uid/trackky" | grep '"title":"trackky"' >/dev/null; }
+waitfn() { local _; for _ in $(seq 1 60); do "$@" && return 0; sleep 1; done; return 1; }
 if waitfn ds_ok; then pass "Grafana lists the provisioned SQLite datasource"; else fail "Grafana lists the provisioned SQLite datasource"; dc logs grafana | tail -20; fi
-gapi "$BASE/api/datasources" | grep -q '"type":"frser-sqlite-datasource"' && pass "datasource type is frser-sqlite-datasource" || fail "datasource type is frser-sqlite-datasource"
+gapi "$BASE/api/datasources" | grep '"type":"frser-sqlite-datasource"' >/dev/null && pass "datasource type is frser-sqlite-datasource" || fail "datasource type is frser-sqlite-datasource"
 if waitfn dash_ok; then pass "Grafana lists the provisioned trackky dashboard"; else fail "Grafana lists the provisioned trackky dashboard"; fi
-gapi "$BASE/api/frontend/settings" | grep -q '"frser-sqlite-datasource"' && pass "SQLite plugin is installed in Grafana" || fail "SQLite plugin is installed in Grafana"
+gapi "$BASE/api/frontend/settings" | grep '"frser-sqlite-datasource"' >/dev/null && pass "SQLite plugin is installed in Grafana" || fail "SQLite plugin is installed in Grafana"
 code="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 "$BASE/api/datasources")"
 [ "$code" = 401 ] && pass "Grafana API requires login (anonymous access off)" || fail "Grafana API requires login (got $code)"
 

@@ -108,7 +108,7 @@ if BACKUP_KEEP=2 "$BACKUP_SH" >"$TMP/backup.log" 2>&1; then pass "backup.sh succ
 grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+Z backup ok: trackky-[0-9TZ]+\.db$' "$TMP/backup.log" && pass "backup.sh logs a timestamped result" || { fail "backup.sh logs a timestamped result"; cat "$TMP/backup.log"; }
 LIST="$(tools 'ls -1 /backups' | tr -d '\r')"
 [ "$(echo "$LIST" | wc -l)" = 2 ] && pass "pruned to the newest 2 copies" || fail "pruned to the newest 2 copies (got: $LIST)"
-echo "$LIST" | grep -q '20200101\|20200102' && fail "oldest copies were removed" || pass "oldest copies were removed"
+grep -q '20200101\|20200102' <<<"$LIST" && fail "oldest copies were removed" || pass "oldest copies were removed"
 NAME="$(echo "$LIST" | grep -v 20200103)"
 case "$NAME" in trackky-2*Z.db) pass "new backup present: $NAME" ;; *) fail "new backup present (got '$NAME')" ;; esac
 [ "$(counts)" = "$BEFORE" ] && pass "server unaffected by the backup" || fail "server unaffected by the backup"
@@ -142,7 +142,7 @@ if "$RESTORE_SH" --yes "$NAME" >"$TMP/restore.log" 2>&1; then pass "restore.sh (
 grep -q 'restore ok' "$TMP/restore.log" && pass "restore.sh logs a result" || fail "restore.sh logs a result"
 AFTER="$(counts)"
 [ "$AFTER" = "$BEFORE" ] && pass "row counts equal after restore: $AFTER" || fail "row counts equal after restore (before '$BEFORE', after '$AFTER')"
-curl -sk "$BASE/api/health" | grep -q '"db_ok":true' && pass "restored database is healthy" || fail "restored database is healthy"
+grep -q '"db_ok":true' <<<"$(curl -sk "$BASE/api/health")" && pass "restored database is healthy" || fail "restored database is healthy"
 
 # --- Same again, restoring from a file on the host (e.g. copied off the Pi).
 dc cp "trackky-server:/backups/$NAME" "$TMP/host-copy.db" >/dev/null 2>&1 && pass "backup copied out of the volume" || fail "backup copied out of the volume"

@@ -34,3 +34,6 @@ backups/
 .vscode/
 *.swp
 .DS_Store
+
+# Local script settings
+scripts/local.conf

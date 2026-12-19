@@ -141,13 +141,23 @@ the id from the app (or an error body) and `grep` for it as above. Log level: `L
 
 ## 9. Updating
 
+On the Pi (from the repo; refuses on a dirty tree, then pulls, rebuilds, waits for healthy,
+prints status and the health JSON, and shows the failing services' logs on error):
+
 ```sh
-cd ~/trackky && git pull
-cd deploy
-COMMIT="$(git rev-parse --short HEAD)" docker compose up -d --build   # or load new images, then up -d --no-build
-docker compose ps
-docker image prune -f
+~/git/trackky/deploy/scripts/update.sh
 ```
+
+From the PC after pushing to GitHub (set `PI_SSH` and `PI_REPO` in `scripts/local.conf`, see
+`scripts/local.conf.example`; needs an ssh key login):
+
+```sh
+scripts/pi.sh update      # refuses with "push first" if local master is ahead of origin/master
+scripts/pi.sh status      # docker compose ps on the Pi
+scripts/pi.sh logs caddy  # last 100 lines, one service or all
+```
+
+To install the app on the phone: `scripts/phone.sh` (Wireless debugging on).
 
 Database migrations run at server start and are logged. Take a backup first (below) when the
 update includes a migration. Container base images are pinned by digest; updating a digest is a

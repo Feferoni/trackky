@@ -19,15 +19,15 @@ if TRACKKY_HOST=192.168.1.50 "$GEN" "$OUT" >"$TMP/gen.log" 2>&1; then pass "gen-
 
 # Every ${VAR:?...} in the compose file must be a key in the generated file.
 required="$(grep -o '\${[A-Z_]*:?' "$COMPOSE_FILE" | sed 's/^\${//; s/:?$//' | sort -u)"
-keys="$(grep -v '^#' "$OUT" | grep = | cut -d= -f1 | sort -u)"
+keys="$(grep -v '^#' "$OUT" | grep '=' | cut -d= -f1 | sort -u)"
 [ -n "$required" ] || fail "found required variables in the compose file"
 missing="$(comm -23 <(printf '%s\n' "$required") <(printf '%s\n' "$keys") | tr '\n' ' ')"
 [ -z "$missing" ] && pass "all required compose variables are keys: $(echo $required)" || fail "missing required keys: $missing"
 
 # Every key written must be one the compose file references (catches typos).
 unknown=""
-for k in $(grep -v '^#' "$OUT" | grep = | cut -d= -f1); do
-  grep -q "\${$k[:}-]" "$COMPOSE_FILE" || unknown="$unknown $k"
+for k in $(grep -v '^#' "$OUT" | grep '=' | cut -d= -f1); do
+  grep -q "\${${k}[:}-]" "$COMPOSE_FILE" || unknown="$unknown $k"
 done
 [ -z "$unknown" ] && pass "no unknown keys" || fail "keys not used by compose:$unknown"
 

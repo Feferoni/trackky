@@ -68,6 +68,10 @@ else
   run android android_suite
 fi
 
+# Script tests (fakes only, no network, no docker)
+run phone-script "$ROOT/scripts/test-phone.sh"
+run pi-script "$ROOT/scripts/test-pi.sh"
+
 # Smoke
 if [ "$SMOKE" -eq 0 ]; then
   skip "smoke" "pass --smoke to run"
