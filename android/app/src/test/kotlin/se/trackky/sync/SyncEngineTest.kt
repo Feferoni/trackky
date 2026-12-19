@@ -393,4 +393,112 @@ class SyncEngineTest {
             assertEquals(1, h.unsynced().size)
         }
     }
+
+    @Test
+    fun localTombstone_isPushed_hiddenMeanwhile_andPurgedOnceAccepted() {
+        runBlocking {
+            h.seed(events = 2)
+            h.db.trackerDao().deleteChecked("tr-1", h.clock.now().toEpochMilli())
+            assertTrue(h.unsynced().isEmpty())
+        }
+        h.enqueueSync(acceptedTrackers = listOf("tr-1"))
+        assertTrue(run() is SyncResult.Success)
+
+        val sent = h.takeSync()
+        assertEquals(listOf("tr-1"), sent.trackers.map { it.id })
+        assertTrue(sent.trackers.single().deleted)
+        assertTrue(sent.events.isEmpty())
+        runBlocking {
+            assertNull(h.db.syncDao().tracker("tr-1"))
+            assertNull(h.db.eventDao().get("e-00000"))
+            assertEquals(
+                0,
+                h.db
+                    .syncDao()
+                    .allTrackers()
+                    .size,
+            )
+        }
+        assertTrue(logged.contains("sync: pushing tombstone tracker=tr-1"))
+        assertTrue(logged.contains("sync: tombstone acknowledged, purged tracker=tr-1 events=2"))
+
+        // The next sync no longer mentions the tracker at all.
+        h.enqueueSync()
+        run()
+        assertTrue(h.takeSync().trackers.isEmpty())
+    }
+
+    @Test
+    fun localTombstone_notAccepted_isKeptAndPushedAgain() {
+        runBlocking {
+            h.seed(events = 0)
+            h.db.trackerDao().deleteChecked("tr-1", h.clock.now().toEpochMilli())
+        }
+        h.enqueueSync()
+        run()
+        h.takeSync()
+        runBlocking {
+            assertTrue(
+                h.db
+                    .syncDao()
+                    .tracker("tr-1")!!
+                    .deleted,
+            )
+        }
+        h.enqueueSync(acceptedTrackers = listOf("tr-1"))
+        run()
+        assertTrue(
+            h
+                .takeSync()
+                .trackers
+                .single()
+                .deleted,
+        )
+        runBlocking { assertNull(h.db.syncDao().tracker("tr-1")) }
+    }
+
+    @Test
+    fun pulledTombstone_wipesTrackerAndEvents_refreshesOnce_andIsNeverSentBack() {
+        runBlocking { h.seed(events = 3, synced = true) }
+        h.enqueueSync(trackers = listOf(wireTracker("tr-1", "2026-12-19T09:00:00.000Z", deleted = true)))
+        val result = run()
+        assertEquals(SyncResult.Success(pushedEvents = 0, pulledEvents = 0, pulledTrackers = 1), result)
+        h.takeSync()
+        runBlocking {
+            assertNull(h.db.syncDao().tracker("tr-1"))
+            assertNull(h.db.eventDao().get("e-00000"))
+        }
+        assertEquals(1, h.refreshes.get())
+        assertTrue(logged.contains("sync: tombstone received, wiped tracker=tr-1 events=3"))
+
+        // A stale live copy of it arriving later cannot be told apart from new data by the app, but the
+        // server never sends one; what matters is that nothing is pushed for the wiped id.
+        h.enqueueSync()
+        run()
+        val next = h.takeSync()
+        assertTrue(next.trackers.none { it.id == "tr-1" })
+        assertTrue(next.trackers.none { !it.deleted && it.id == "tr-1" })
+    }
+
+    @Test
+    fun aLocallyDeletedTracker_isNeverSentAsLive_evenIfTheServerReturnsALiveRow() {
+        runBlocking {
+            h.seed(events = 0)
+            h.db.trackerDao().deleteChecked("tr-1", 5_000_000_000_000)
+        }
+        h.enqueueSync(trackers = listOf(wireTracker("tr-1", "2099-01-01T00:00:00.000Z")))
+        run()
+        assertTrue(
+            h
+                .takeSync()
+                .trackers
+                .single()
+                .deleted,
+        )
+        h.enqueueSync()
+        run()
+        val second = h.takeSync()
+        assertTrue(second.trackers.single().deleted)
+        assertTrue(second.trackers.single().updatedAt > "2099-01-01T00:00:00.000Z")
+    }
 }

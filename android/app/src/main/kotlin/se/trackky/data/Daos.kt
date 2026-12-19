@@ -8,6 +8,9 @@ import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
+/** SQL condition: the event's tracker is not a tombstone. */
+private const val LIVE_TRACKER = "trackerId NOT IN (SELECT id FROM tracker WHERE deleted = 1)"
+
 @Dao
 abstract class TrackerDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
@@ -16,26 +19,26 @@ abstract class TrackerDao {
     @Update
     abstract suspend fun update(tracker: Tracker)
 
-    @Query("SELECT * FROM tracker WHERE archived = 0 ORDER BY sortOrder, createdAt, id")
+    @Query("SELECT * FROM tracker WHERE archived = 0 AND deleted = 0 ORDER BY sortOrder, createdAt, id")
     abstract fun observeActive(): Flow<List<Tracker>>
 
     /** Active trackers in display order, then archived ones (newest change first). */
-    @Query("SELECT * FROM tracker ORDER BY archived, sortOrder, createdAt, id")
+    @Query("SELECT * FROM tracker WHERE deleted = 0 ORDER BY archived, sortOrder, createdAt, id")
     abstract fun observeAll(): Flow<List<Tracker>>
 
-    @Query("SELECT * FROM tracker WHERE archived = 0 ORDER BY sortOrder, createdAt, id")
+    @Query("SELECT * FROM tracker WHERE archived = 0 AND deleted = 0 ORDER BY sortOrder, createdAt, id")
     abstract suspend fun active(): List<Tracker>
 
-    @Query("SELECT * FROM tracker WHERE id = :id")
+    @Query("SELECT * FROM tracker WHERE id = :id AND deleted = 0")
     abstract suspend fun get(id: String): Tracker?
 
-    @Query("SELECT COUNT(*) FROM tracker")
+    @Query("SELECT COUNT(*) FROM tracker WHERE deleted = 0")
     abstract suspend fun count(): Int
 
-    @Query("SELECT name FROM tracker WHERE archived = 0 AND id != :excludeId")
+    @Query("SELECT name FROM tracker WHERE archived = 0 AND deleted = 0 AND id != :excludeId")
     abstract suspend fun activeNamesExcept(excludeId: String): List<String>
 
-    @Query("SELECT COALESCE(MAX(sortOrder), -1) FROM tracker WHERE archived = 0")
+    @Query("SELECT COALESCE(MAX(sortOrder), -1) FROM tracker WHERE archived = 0 AND deleted = 0")
     abstract suspend fun maxActiveSortOrder(): Int
 
     /**
@@ -105,6 +108,28 @@ abstract class TrackerDao {
         }
     }
 
+    @Query("UPDATE tracker SET deleted = 1, updatedAt = :updatedAt WHERE id = :id AND deleted = 0")
+    abstract suspend fun markDeleted(
+        id: String,
+        updatedAt: Long,
+    ): Int
+
+    /**
+     * Turns a live tracker into a tombstone with a strictly newer `updatedAt` than before (the server
+     * only accepts a newer one). Its events disappear from every query at once. Returns the tombstone,
+     * or null when the id is unknown or already deleted.
+     */
+    @Transaction
+    open suspend fun deleteChecked(
+        id: String,
+        now: Long,
+    ): Tracker? {
+        val current = get(id) ?: return null
+        val updatedAt = maxOf(now, current.updatedAt + 1)
+        markDeleted(id, updatedAt)
+        return current.copy(deleted = true, updatedAt = updatedAt)
+    }
+
     private suspend fun nameCheck(tracker: Tracker): TrackerError? =
         // Archived trackers may share a name; uniqueness only matters among active ones.
         TrackerRules.nameError(tracker.name, if (tracker.archived) emptyList() else activeNamesExcept(tracker.id))
@@ -121,6 +146,7 @@ interface EventDao {
     /** The most recent live event of a tracker; ties on time are broken by creation time, then id. */
     @Query(
         "SELECT * FROM event WHERE trackerId = :trackerId AND deleted = 0 " +
+            "AND " + LIVE_TRACKER + " " +
             "ORDER BY timestampUtc DESC, createdAt DESC, id DESC LIMIT 1",
     )
     suspend fun latestLive(trackerId: String): Event?
@@ -132,13 +158,15 @@ interface EventDao {
         now: Long,
     ): Int
 
-    @Query("SELECT * FROM event WHERE synced = 0 ORDER BY createdAt, id")
+    @Query(
+        "SELECT * FROM event WHERE synced = 0 AND trackerId NOT IN (SELECT id FROM tracker WHERE deleted = 1) ORDER BY createdAt, id",
+    )
     suspend fun unsynced(): List<Event>
 
-    @Query("SELECT COUNT(*) FROM event WHERE deleted = 0")
+    @Query("SELECT COUNT(*) FROM event WHERE deleted = 0 AND " + LIVE_TRACKER)
     suspend fun countLive(): Int
 
-    @Query("SELECT COUNT(*) FROM event WHERE synced = 0")
+    @Query("SELECT COUNT(*) FROM event WHERE synced = 0 AND " + LIVE_TRACKER)
     suspend fun countUnsynced(): Int
 
     @Query("UPDATE event SET synced = 1 WHERE id IN (:ids)")
@@ -152,6 +180,7 @@ interface EventDao {
      */
     @Query(
         "SELECT COUNT(*) FROM event WHERE trackerId = :trackerId AND deleted = 0 " +
+            "AND " + LIVE_TRACKER + " " +
             "AND timestampUtc >= :localFromMs - 64800000 AND timestampUtc < :localToMs + 64800000 " +
             "AND timestampUtc + utcOffsetMinutes * 60000 >= :localFromMs " +
             "AND timestampUtc + utcOffsetMinutes * 60000 < :localToMs",
@@ -167,7 +196,7 @@ interface EventDao {
      * first (ties broken by creation time, then id).
      */
     @Query(
-        "SELECT * FROM event WHERE deleted = 0 " +
+        "SELECT * FROM event WHERE deleted = 0 AND " + LIVE_TRACKER + " " +
             "AND timestampUtc >= :localFromMs - 64800000 AND timestampUtc < :localToMs + 64800000 " +
             "AND timestampUtc + utcOffsetMinutes * 60000 >= :localFromMs " +
             "AND timestampUtc + utcOffsetMinutes * 60000 < :localToMs " +

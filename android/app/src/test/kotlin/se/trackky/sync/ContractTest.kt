@@ -26,6 +26,7 @@ class ContractTest {
     fun syncRequest_roundTripsWithExactFieldNames() {
         val parsed = Wire.json.decodeFromString(SyncRequest.serializer(), fixture("sync_request.json"))
         assertEquals(3, parsed.events.size)
+        assertEquals(listOf(false, true), parsed.trackers.map { it.deleted })
         assertEquals("djE6MQ", parsed.since)
         assertEquals(element("sync_request.json"), Wire.json.encodeToJsonElement(SyncRequest.serializer(), parsed))
     }
@@ -34,8 +35,9 @@ class ContractTest {
     fun syncResponse_roundTripsWithExactFieldNames() {
         val parsed = Wire.json.decodeFromString(SyncResponse.serializer(), fixture("sync_response.json"))
         assertEquals(false, parsed.hasMore)
-        assertEquals("djE6Ng", parsed.cursor)
-        assertEquals(1, parsed.changes.trackers.size)
+        assertEquals("djE6OA", parsed.cursor)
+        assertEquals(2, parsed.changes.trackers.size)
+        assertEquals(listOf(false, true), parsed.changes.trackers.map { it.deleted })
         assertEquals(element("sync_response.json"), Wire.json.encodeToJsonElement(SyncResponse.serializer(), parsed))
     }
 
@@ -43,6 +45,7 @@ class ContractTest {
     fun health_roundTrips() {
         val parsed = Wire.json.decodeFromString(Health.serializer(), fixture("health_response.json"))
         assertEquals("ok", parsed.status)
+        assertEquals(3, parsed.schemaVersion)
         assertEquals(element("health_response.json"), Wire.json.encodeToJsonElement(Health.serializer(), parsed))
     }
 
@@ -61,8 +64,10 @@ class ContractTest {
     @Test
     fun pulledFixtureRowsMapToLocalRows() {
         val response = Wire.json.decodeFromString(SyncResponse.serializer(), fixture("sync_response.json"))
-        val tracker = Wire.toLocal(response.changes.trackers.single())
+        val tracker = Wire.toLocal(response.changes.trackers.first())
         assertEquals(0xFF6D4C41.toInt(), tracker.color)
+        assertEquals(false, tracker.deleted)
+        assertEquals(true, Wire.toLocal(response.changes.trackers.last()).deleted)
         val event = Wire.toLocal(response.changes.events.single())
         assertEquals(true, event.synced)
         assertEquals("2026-12-19T08:00:00.100Z", Wire.formatTime(event.createdAt))
@@ -72,10 +77,17 @@ class ContractTest {
     @Test
     fun localRowsMapBackToTheRequestFixture() {
         val request = Wire.json.decodeFromString(SyncRequest.serializer(), fixture("sync_request.json"))
-        val tracker = Wire.toLocal(request.trackers.single())
-        assertEquals(request.trackers.single().copy(), Wire.toWire(tracker))
+        assertEquals(request.trackers, request.trackers.map { Wire.toWire(Wire.toLocal(it)) })
         val events = request.events.map { Wire.toLocal(it) }
         assertEquals(request.events, events.map { Wire.toWire(it) })
+    }
+
+    @Test
+    fun trackerDeleted_isOmittedWhenFalse_andSentWhenTrue() {
+        val live = Wire.json.encodeToString(WireTracker.serializer(), wireTracker("a"))
+        assertTrue(!live.contains("deleted"))
+        val dead = Wire.json.encodeToString(WireTracker.serializer(), wireTracker("a", deleted = true))
+        assertTrue(dead.contains("\"deleted\":true"))
     }
 
     @Test

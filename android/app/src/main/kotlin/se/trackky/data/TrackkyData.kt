@@ -31,6 +31,13 @@ interface TrackkyData {
         archived: Boolean,
     ): TrackerResult
 
+    /**
+     * Deletes a tracker and everything logged for it: both disappear from every query at once, and the
+     * next sync pushes the tombstone and then wipes the local rows. Null when the id is unknown or
+     * already deleted. A deleted tracker never comes back.
+     */
+    suspend fun deleteTracker(id: String): Tracker?
+
     /** Persists the display order of the active trackers. */
     suspend fun reorderTrackers(orderedIds: List<String>)
 

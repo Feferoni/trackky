@@ -107,6 +107,7 @@ class SyncHarness(
 
     fun enqueueSync(
         acceptedEvents: List<String> = emptyList(),
+        acceptedTrackers: List<String> = emptyList(),
         trackers: List<WireTracker> = emptyList(),
         events: List<WireEvent> = emptyList(),
         cursor: String = "c1",
@@ -115,7 +116,7 @@ class SyncHarness(
         val body =
             SyncResponse(
                 acceptedEvents,
-                emptyList(),
+                acceptedTrackers,
                 Changes(trackers, events),
                 cursor,
                 hasMore,
@@ -148,7 +149,8 @@ fun wireTracker(
     id: String,
     updatedAt: String = "2026-12-02T09:00:00.000Z",
     name: String = "Coffee",
-) = WireTracker(id, name, "coffee", "#6D4C41", 1, false, "2026-12-02T09:00:00.000Z", updatedAt, "dev-2")
+    deleted: Boolean = false,
+) = WireTracker(id, name, "coffee", "#6D4C41", 1, false, deleted, "2026-12-02T09:00:00.000Z", updatedAt, "dev-2")
 
 fun wireEvent(
     id: String,

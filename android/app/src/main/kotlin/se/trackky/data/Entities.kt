@@ -1,5 +1,6 @@
 package se.trackky.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -31,6 +32,11 @@ data class Tracker(
     val archived: Boolean,
     val createdAt: Long,
     val updatedAt: Long,
+    /**
+     * Tombstone (api.md "Deleting a tracker"): the tracker and its events are hidden everywhere, the row
+     * stays only until the server has acknowledged the deletion. Never reset to false.
+     */
+    @ColumnInfo(defaultValue = "0") val deleted: Boolean = false,
 )
 
 @Entity(

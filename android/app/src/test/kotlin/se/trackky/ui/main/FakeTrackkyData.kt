@@ -128,6 +128,12 @@ class FakeTrackkyData(
         return TrackerResult.Saved(t)
     }
 
+    override suspend fun deleteTracker(id: String): Tracker? {
+        val current = tracker(id) ?: return null
+        trackerList.value = trackerList.value.filter { it.id != id }
+        return current.copy(deleted = true)
+    }
+
     override suspend fun reorderTrackers(orderedIds: List<String>) {
         trackerList.value =
             trackerList.value.map { t ->

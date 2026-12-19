@@ -1,5 +1,7 @@
 package se.trackky.sync
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -11,6 +13,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeFormatterBuilder
 
 /** The JSON shapes of `docs/api.md`. Field names are the wire names; `contract/` fixtures pin them. */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class WireTracker(
     val id: String,
@@ -19,6 +22,8 @@ data class WireTracker(
     val color: String,
     @SerialName("sort_order") val sortOrder: Int = 0,
     val archived: Boolean = false,
+    /** Tombstone; omitted from JSON when false, as in the contract fixtures. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val deleted: Boolean = false,
     @SerialName("created_at") val createdAt: String,
     @SerialName("updated_at") val updatedAt: String,
     /** Only present in responses. */
@@ -142,6 +147,7 @@ object Wire {
             color = formatColor(t.color),
             sortOrder = t.sortOrder,
             archived = t.archived,
+            deleted = t.deleted,
             createdAt = formatTime(t.createdAt),
             updatedAt = formatTime(t.updatedAt),
         )
@@ -166,6 +172,7 @@ object Wire {
             color = parseColor(t.color),
             sortOrder = t.sortOrder,
             archived = t.archived,
+            deleted = t.deleted,
             createdAt = parseTime(t.createdAt),
             updatedAt = parseTime(t.updatedAt),
         )

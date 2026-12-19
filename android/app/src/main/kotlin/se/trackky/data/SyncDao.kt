@@ -5,12 +5,20 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Upsert
 
+/** A tracker wiped locally because of a tombstone, with the number of its events removed with it. */
+data class WipedTracker(
+    val id: String,
+    val events: Int,
+)
+
 /** What a merge of pulled rows changed. */
 data class MergeResult(
+    /** Includes the trackers in [wiped]. */
     val trackersChanged: Int = 0,
     val eventsChanged: Int = 0,
     /** Pulled events dropped because their tracker is unknown locally. */
     val eventsSkipped: Int = 0,
+    val wiped: List<WipedTracker> = emptyList(),
 ) {
     val changed: Boolean get() = trackersChanged + eventsChanged > 0
 }
@@ -20,7 +28,11 @@ abstract class SyncDao {
     @Query("SELECT * FROM tracker ORDER BY createdAt, id")
     abstract suspend fun allTrackers(): List<Tracker>
 
-    @Query("SELECT * FROM event WHERE synced = 0 ORDER BY createdAt, id")
+    /** Events of a tombstoned tracker are not pushed: the server tombstones them with the tracker. */
+    @Query(
+        "SELECT * FROM event WHERE synced = 0 " +
+            "AND trackerId NOT IN (SELECT id FROM tracker WHERE deleted = 1) ORDER BY createdAt, id",
+    )
     abstract suspend fun unsyncedEvents(): List<Event>
 
     @Query("SELECT * FROM tracker WHERE id = :id")
@@ -28,6 +40,31 @@ abstract class SyncDao {
 
     @Query("SELECT * FROM event WHERE id = :id")
     abstract suspend fun event(id: String): Event?
+
+    @Query("DELETE FROM event WHERE trackerId = :trackerId")
+    abstract suspend fun deleteEventsOf(trackerId: String): Int
+
+    @Query("DELETE FROM tracker WHERE id = :id")
+    abstract suspend fun deleteTrackerRow(id: String)
+
+    /** Removes the tracker row and all its events. Returns how many events went. */
+    @Transaction
+    open suspend fun wipeTracker(id: String): Int {
+        val events = deleteEventsOf(id)
+        deleteTrackerRow(id)
+        return events
+    }
+
+    /**
+     * Drops local tombstones the server has acknowledged (their ids were in `accepted_tracker_ids`),
+     * together with the tracker's events. Only rows that are still tombstones are touched. Returns what
+     * was wiped.
+     */
+    @Transaction
+    open suspend fun purgeTombstones(ids: Collection<String>): List<WipedTracker> =
+        ids.mapNotNull { id ->
+            if (tracker(id)?.deleted == true) WipedTracker(id, wipeTracker(id)) else null
+        }
 
     @Upsert
     abstract suspend fun upsertTracker(tracker: Tracker)
@@ -58,11 +95,28 @@ abstract class SyncDao {
         events: List<Event>,
     ): MergeResult {
         var trackersChanged = 0
+        // A tracker tombstone is final: wipe the tracker and its events whatever their updatedAt, and
+        // ignore every other pulled row for that id (also later in this batch).
+        val wiped = mutableListOf<WipedTracker>()
+        val tombstoned = trackers.filter { it.deleted }.map { it.id }.toSet()
+        for (id in tombstoned) {
+            if (tracker(id) != null) {
+                wiped += WipedTracker(id, wipeTracker(id))
+                trackersChanged++
+            }
+        }
         for (incoming in trackers) {
+            if (incoming.id in tombstoned) continue
             val current = tracker(incoming.id)
             if (current == null) {
                 upsertTracker(incoming)
                 trackersChanged++
+            } else if (current.deleted) {
+                // Our own, not yet acknowledged tombstone beats a live row. The server only takes a
+                // tombstone with a newer updatedAt than the stored row, so move ours past it.
+                if (incoming.updatedAt >= current.updatedAt) {
+                    upsertTracker(current.copy(updatedAt = incoming.updatedAt + 1))
+                }
             } else if (incoming.updatedAt > current.updatedAt) {
                 upsertTracker(incoming.copy(createdAt = current.createdAt))
                 trackersChanged++
@@ -71,6 +125,7 @@ abstract class SyncDao {
         var eventsChanged = 0
         var skipped = 0
         for (incoming in events) {
+            if (incoming.trackerId in tombstoned || tracker(incoming.trackerId)?.deleted == true) continue
             if (tracker(incoming.trackerId) == null) {
                 skipped++
                 continue
@@ -84,6 +139,6 @@ abstract class SyncDao {
                 eventsChanged++
             }
         }
-        return MergeResult(trackersChanged, eventsChanged, skipped)
+        return MergeResult(trackersChanged, eventsChanged, skipped, wiped)
     }
 }

@@ -87,6 +87,17 @@ class TrackkyRepository(
         return TrackerResult.Saved(tracker)
     }
 
+    override suspend fun deleteTracker(id: String): Tracker? {
+        val tombstone = trackerDao.deleteChecked(id, clock.now().toEpochMilli())
+        if (tombstone == null) {
+            Timber.i("tracker delete ignored, no live tracker id=%s", id)
+            return null
+        }
+        Timber.i("tracker deleted id=%s", id)
+        widgets.refresh()
+        return tombstone
+    }
+
     override suspend fun reorderTrackers(orderedIds: List<String>) {
         trackerDao.applyOrder(orderedIds, clock.now().toEpochMilli())
         Timber.i("trackers reordered")

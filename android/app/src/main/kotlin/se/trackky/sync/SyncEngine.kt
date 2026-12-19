@@ -7,6 +7,7 @@ import se.trackky.data.MergeResult
 import se.trackky.data.SyncDao
 import se.trackky.data.Tracker
 import se.trackky.data.WidgetUpdater
+import se.trackky.data.WipedTracker
 import se.trackky.diagnostics.SyncLog
 import se.trackky.diagnostics.SyncOutcome
 import se.trackky.diagnostics.SyncRecord
@@ -20,6 +21,9 @@ interface SyncLocal {
     suspend fun unsyncedEvents(): List<Event>
 
     suspend fun markPushed(events: List<Event>)
+
+    /** Drops the acknowledged local tracker tombstones and their events; returns what was wiped. */
+    suspend fun purgeTombstones(trackerIds: Collection<String>): List<WipedTracker>
 
     suspend fun merge(
         trackers: List<Tracker>,
@@ -42,6 +46,12 @@ class RoomSyncLocal(
 
     override suspend fun markPushed(events: List<Event>) = dao.markPushed(events)
 
+    override suspend fun purgeTombstones(trackerIds: Collection<String>): List<WipedTracker> {
+        val purged = dao.purgeTombstones(trackerIds)
+        for (w in purged) Timber.i("sync: tombstone acknowledged, purged tracker=%s events=%d", w.id, w.events)
+        return purged
+    }
+
     override suspend fun merge(
         trackers: List<Tracker>,
         events: List<Event>,
@@ -52,6 +62,7 @@ class RoomSyncLocal(
         ) {
             Timber.w("sync: skipped %d pulled events with unknown tracker", result.eventsSkipped)
         }
+        for (w in result.wiped) Timber.i("sync: tombstone received, wiped tracker=%s events=%d", w.id, w.events)
         if (result.changed) surfaces.refresh()
         return result
     }
@@ -122,8 +133,12 @@ class SyncEngine(
                                 ),
                             )
                         val accepted = response.acceptedEventIds.toSet()
+                        val acceptedTrackers = response.acceptedTrackerIds.toSet()
+                        val tombstones = trackers.filter { it.deleted }
+                        for (t in tombstones) Timber.i("sync: pushing tombstone tracker=%s", t.id)
                         val sent = events.filter { it.id in accepted }
                         local.markPushed(sent)
+                        local.purgeTombstones(tombstones.map { it.id }.filter { it in acceptedTrackers })
                         pushed += sent.size
                         val merge =
                             local.merge(

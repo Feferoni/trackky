@@ -4,13 +4,14 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import se.trackky.Clock
 import java.util.UUID
 
 @Database(
     entities = [Tracker::class, Event::class],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class TrackkyDatabase : RoomDatabase() {
@@ -33,7 +34,17 @@ abstract class TrackkyDatabase : RoomDatabase() {
         fun builder(
             builder: Builder<TrackkyDatabase>,
             clock: Clock,
-        ): Builder<TrackkyDatabase> = builder.addCallback(DefaultTrackersCallback(clock))
+        ): Builder<TrackkyDatabase> = builder.addMigrations(*MIGRATIONS).addCallback(DefaultTrackersCallback(clock))
+
+        /** 1 -> 2: tracker tombstones (task 025). Existing trackers stay live. */
+        val MIGRATION_1_2: Migration =
+            object : Migration(1, 2) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE tracker ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0")
+                }
+            }
+
+        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2)
     }
 }
 
