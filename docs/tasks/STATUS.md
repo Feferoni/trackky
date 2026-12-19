@@ -1,6 +1,6 @@
 # Task status
 
-Last updated 2026-12-19. Task specs are in this folder; project rules are in /CLAUDE.md.
+Last updated 2026-12-19 (after task 010). Task specs are in this folder; project rules are in /CLAUDE.md.
 
 ## Done
 | Task | Commit | Notes |
@@ -11,12 +11,18 @@ Last updated 2026-12-19. Task specs are in this folder; project rules are in /CL
 | 006 android-main-ui | 35708cc | NavHost; add new screens via `overflowEntries` in `ui/nav/Navigation.kt`. Repository has `todayEvents` and `deleteEvent`. The `TrackkyData` interface lets tests use fakes. |
 | 007 android-tracker-editor | 24152dd | 70 bundled Material Symbols in `se.trackky.icons` (`TrackerIcons`, `TrackerIcon(key)` composable to reuse in the widget and tile). Name uniqueness is enforced in a DAO transaction. Default icons are `package_2` and `eco`. |
 | 003 server-docker | d1a1f92 + follow-up | Caddy runs as uid 10001 on 8443/8080 inside the container, after a one-shot `caddy-init` that chowns its volume. `API_TOKEN`, `GRAFANA_ADMIN_PASSWORD` and `TRACKKY_HOST` are required. Smoke test uses ports 18443/18080. |
+| 008 android-widget | f524c4f | Glance widget; `WidgetUpdater`/`CompositeUpdater` refresh widget and tiles. |
+| 004 grafana-dashboards | b6856a6 | Grafana 13.4.0 + frser-sqlite-datasource 4.1.3 baked in; reads the WAL DB with `mode=ro` from a read-only mount. |
+| 009 qs-tile | 863ba50 | 3 tile slots. |
+| 012 pi-setup | b27745b | `docs/pi-setup.md`, backup/restore scripts, systemd backup timer, `gen-env.sh`. |
+| 011 android-diagnostics | 59fb9fe | Timber rolling log, Diagnostics screen, share via FileProvider. |
+| 010 android-sync | a5bdf48 | okhttp 5.5.1, tink-android 1.24.0, kotlinx-serialization 1.13.0. Settings screen pins the LAST cert of the served chain. Open issue: Caddy usually does not send its root, so the app would pin the rotating intermediate (needs a follow-up task). R8 release not run on a device. |
 
 ## Next, in order
-1. 004 grafana-dashboards and 008 widget, in progress. 004 must solve Grafana reading the WAL database from a read-only mount.
-2. 012 pi-setup.
-3. 009 qs-tile, 011 diagnostics, 010 sync. Run Android tasks one at a time, because they share navigation, the manifest and `AppContainer`.
-4. 013 end-to-end-check last.
+1. Fix root-CA pinning (Caddy does not send its root; see 010 notes). Proposed: 014 pi-install script, 015 android build/install script.
+2. Install on the Pi (docs/pi-setup.md). GitHub only has commits up to 898e2fa: push first or rsync.
+3. 013 end-to-end-check last (needs phone + Pi).
+- WSL is set to mirrored networking (C:\Users\ollel\.wslconfig) for adb wireless debugging; takes effect after `wsl --shutdown`.
 
 ## Environment facts
 - Go 1.27.5 is in /usr/local/go. staticcheck and govulncheck are not installed; run them with `go run honnef.co/go/tools/cmd/staticcheck@latest ./...` and `go run golang.org/x/vuln/cmd/govulncheck@latest ./...`.
