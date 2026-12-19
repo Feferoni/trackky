@@ -13,7 +13,10 @@
 https://{$TRACKKY_HOST}:8443 {
 	tls internal
 
-	handle /api/* {
+	# Only the sync API's own paths go to the server: Grafana's UI and API also live under
+	# /api/ (/api/ds/query, /api/dashboards, ...), so a blanket /api/* would break Grafana.
+	@trackky path /api/health /api/sync
+	handle @trackky {
 		reverse_proxy trackky-server:8080
 	}
 	handle {

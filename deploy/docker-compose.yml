@@ -73,7 +73,9 @@ services:
 
   grafana:
     <<: *hardened
-    image: grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
+    build:
+      context: ./grafana
+    image: ${TRACKKY_GRAFANA_IMAGE:-trackky-grafana:local}
     user: "472:472"
     expose: ["3000"]
     environment:
@@ -87,9 +89,18 @@ services:
       GF_PLUGINS_PREINSTALL_DISABLED: "true"
       GF_PLUGINS_PREINSTALL_AUTO_UPDATE: "false"
       GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_DEFAULT_THEME: dark
+      GF_SECURITY_DISABLE_GRAVATAR: "true"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_ANALYTICS_FEEDBACK_LINKS_ENABLED: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/trackky-dashboards/trackky.json
     volumes:
       - grafana-data:/var/lib/grafana
       - data:/data:ro # trackky DB, read-only for Grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/trackky-dashboards:ro
     tmpfs:
       - /tmp
 

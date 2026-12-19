@@ -1,0 +1,860 @@
+{
+  "uid": "trackky",
+  "title": "trackky",
+  "tags": [
+    "trackky"
+  ],
+  "editable": false,
+  "graphTooltip": 1,
+  "schemaVersion": 39,
+  "version": 1,
+  "timezone": "utc",
+  "weekStart": "monday",
+  "refresh": "1m",
+  "time": {
+    "from": "now-30d",
+    "to": "now"
+  },
+  "timepicker": {
+    "refresh_intervals": [
+      "30s",
+      "1m",
+      "5m",
+      "15m",
+      "1h"
+    ]
+  },
+  "description": "Tap-to-log tracker data from the trackky server. Dates and times of day are the phone's local time; the axes are shown in UTC so each day lines up with its calendar date.",
+  "links": [],
+  "annotations": {
+    "list": []
+  },
+  "templating": {
+    "list": [
+      {
+        "type": "query",
+        "name": "tracker",
+        "label": "Tracker",
+        "datasource": {
+          "type": "frser-sqlite-datasource",
+          "uid": "trackky-sqlite"
+        },
+        "multi": true,
+        "includeAll": true,
+        "allValue": null,
+        "refresh": 2,
+        "sort": 0,
+        "hide": 0,
+        "skipUrlSync": false,
+        "query": "SELECT name AS __text, id AS __value FROM trackers WHERE archived = 0 ORDER BY sort_order, name",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": []
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Today's count per tracker",
+      "description": "Events logged today for each selected tracker. 'Today' is the local day (the event's own UTC offset) of the end of the time range, using the UTC offset of the most recent event. Soft-deleted events are not counted.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "trackky-sqlite"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "trackky-sqlite"
+          },
+          "queryType": "table",
+          "queryText": "WITH tz(off) AS (SELECT COALESCE((SELECT utc_offset_minutes FROM events ORDER BY timestamp_utc DESC LIMIT 1), 0))\nSELECT t.name AS tracker, COUNT(e.id) AS count\nFROM trackers t CROSS JOIN tz\nLEFT JOIN events_local e ON e.tracker_id = t.id\n  AND e.date = date($__to/1000, 'unixepoch', printf('%+d minutes', tz.off))\nWHERE t.id IN (${tracker:singlequote})\nGROUP BY t.id\nORDER BY t.sort_order, t.name",
+          "rawQueryText": "WITH tz(off) AS (SELECT COALESCE((SELECT utc_offset_minutes FROM events ORDER BY timestamp_utc DESC LIMIT 1), 0))\nSELECT t.name AS tracker, COUNT(e.id) AS count\nFROM trackers t CROSS JOIN tz\nLEFT JOIN events_local e ON e.tracker_id = t.id\n  AND e.date = date($__to/1000, 'unixepoch', printf('%+d minutes', tz.off))\nWHERE t.id IN (${tracker:singlequote})\nGROUP BY t.id\nORDER BY t.sort_order, t.name",
+          "timeColumns": []
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "values": true,
+          "fields": "/^count$/",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "wideLayout": true
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "unit": "none",
+          "decimals": 0,
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "transformations": []
+    },
+    {
+      "id": 2,
+      "type": "barchart",
+      "title": "Per day",
+      "description": "Events per local day and tracker, with zero-event days shown as empty slots. Bars are stacked; hover for the per-tracker value.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "trackky-sqlite"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "trackky-sqlite"
+          },
+          "queryType": "table",
+          "queryText": "WITH RECURSIVE d(date) AS (SELECT date($__from/1000, 'unixepoch') UNION ALL SELECT date(date, '+1 day') FROM d WHERE date < date($__to/1000, 'unixepoch'))\nSELECT d.date AS day, t.name AS tracker, COALESCE(c.count, 0) AS count\nFROM d CROSS JOIN trackers t\nLEFT JOIN daily_counts c ON c.tracker_id = t.id AND c.date = d.date\nWHERE t.id IN (${tracker:singlequote})\nORDER BY d.date, t.sort_order, t.name",
+          "rawQueryText": "WITH RECURSIVE d(date) AS (SELECT date($__from/1000, 'unixepoch') UNION ALL SELECT date(date, '+1 day') FROM d WHERE date < date($__to/1000, 'unixepoch'))\nSELECT d.date AS day, t.name AS tracker, COALESCE(c.count, 0) AS count\nFROM d CROSS JOIN trackers t\nLEFT JOIN daily_counts c ON c.tracker_id = t.id AND c.date = d.date\nWHERE t.id IN (${tracker:singlequote})\nORDER BY d.date, t.sort_order, t.name",
+          "timeColumns": []
+        }
+      ],
+      "options": {
+        "orientation": "vertical",
+        "stacking": "normal",
+        "showValue": "never",
+        "xTickLabelRotation": -45,
+        "xTickLabelSpacing": 0,
+        "barWidth": 0.85,
+        "groupWidth": 0.8,
+        "fullHighlight": false,
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "unit": "none",
+          "decimals": 0,
+          "min": 0,
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0,
+            "axisLabel": "events",
+            "axisPlacement": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "transformations": [
+        {
+          "id": "groupingToMatrix",
+          "options": {
+            "columnField": "tracker",
+            "rowField": "day",
+            "valueField": "count",
+            "emptyValue": "zero"
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "barchart",
+      "title": "By hour of day",
+      "description": "How many events fall in each local hour of the day (events_local.hour, i.e. the phone's local time, not UTC), summed over the selected range.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "trackky-sqlite"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "trackky-sqlite"
+          },
+          "queryType": "table",
+          "queryText": "WITH RECURSIVE h(hour) AS (SELECT 0 UNION ALL SELECT hour + 1 FROM h WHERE hour < 23)\nSELECT printf('%02d', h.hour) AS hour, t.name AS tracker, COUNT(e.id) AS count\nFROM h CROSS JOIN trackers t\nLEFT JOIN events_local e ON e.tracker_id = t.id AND e.hour = h.hour\n  AND e.epoch_s BETWEEN $__from/1000 AND $__to/1000\nWHERE t.id IN (${tracker:singlequote})\nGROUP BY h.hour, t.id\nORDER BY h.hour, t.sort_order, t.name",
+          "rawQueryText": "WITH RECURSIVE h(hour) AS (SELECT 0 UNION ALL SELECT hour + 1 FROM h WHERE hour < 23)\nSELECT printf('%02d', h.hour) AS hour, t.name AS tracker, COUNT(e.id) AS count\nFROM h CROSS JOIN trackers t\nLEFT JOIN events_local e ON e.tracker_id = t.id AND e.hour = h.hour\n  AND e.epoch_s BETWEEN $__from/1000 AND $__to/1000\nWHERE t.id IN (${tracker:singlequote})\nGROUP BY h.hour, t.id\nORDER BY h.hour, t.sort_order, t.name",
+          "timeColumns": []
+        }
+      ],
+      "options": {
+        "orientation": "vertical",
+        "stacking": "none",
+        "showValue": "never",
+        "xTickLabelRotation": 0,
+        "xTickLabelSpacing": 0,
+        "barWidth": 0.9,
+        "groupWidth": 0.75,
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "unit": "none",
+          "decimals": 0,
+          "min": 0,
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0,
+            "axisLabel": "events"
+          }
+        },
+        "overrides": []
+      },
+      "transformations": [
+        {
+          "id": "groupingToMatrix",
+          "options": {
+            "columnField": "tracker",
+            "rowField": "hour",
+            "valueField": "count",
+            "emptyValue": "zero"
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "heatmap",
+      "title": "Weekday x hour",
+      "description": "Heatmap of events by weekday (rows) and local hour of day (columns), summed over the selected trackers and range. Brighter means more events.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "trackky-sqlite"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 14,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "trackky-sqlite"
+          },
+          "queryType": "table",
+          "queryText": "WITH RECURSIVE h(hour) AS (SELECT 0 UNION ALL SELECT hour + 1 FROM h WHERE hour < 23)\nSELECT h.hour AS hour,\n  COALESCE(SUM(CASE WHEN e.weekday = 1 THEN 1 END), 0) AS Mon,\n  COALESCE(SUM(CASE WHEN e.weekday = 2 THEN 1 END), 0) AS Tue,\n  COALESCE(SUM(CASE WHEN e.weekday = 3 THEN 1 END), 0) AS Wed,\n  COALESCE(SUM(CASE WHEN e.weekday = 4 THEN 1 END), 0) AS Thu,\n  COALESCE(SUM(CASE WHEN e.weekday = 5 THEN 1 END), 0) AS Fri,\n  COALESCE(SUM(CASE WHEN e.weekday = 6 THEN 1 END), 0) AS Sat,\n  COALESCE(SUM(CASE WHEN e.weekday = 0 THEN 1 END), 0) AS Sun\nFROM h\nLEFT JOIN events_local e ON e.hour = h.hour AND e.epoch_s BETWEEN $__from/1000 AND $__to/1000\n  AND e.tracker_id IN (${tracker:singlequote})\nGROUP BY h.hour\nORDER BY h.hour",
+          "rawQueryText": "WITH RECURSIVE h(hour) AS (SELECT 0 UNION ALL SELECT hour + 1 FROM h WHERE hour < 23)\nSELECT h.hour AS hour,\n  COALESCE(SUM(CASE WHEN e.weekday = 1 THEN 1 END), 0) AS Mon,\n  COALESCE(SUM(CASE WHEN e.weekday = 2 THEN 1 END), 0) AS Tue,\n  COALESCE(SUM(CASE WHEN e.weekday = 3 THEN 1 END), 0) AS Wed,\n  COALESCE(SUM(CASE WHEN e.weekday = 4 THEN 1 END), 0) AS Thu,\n  COALESCE(SUM(CASE WHEN e.weekday = 5 THEN 1 END), 0) AS Fri,\n  COALESCE(SUM(CASE WHEN e.weekday = 6 THEN 1 END), 0) AS Sat,\n  COALESCE(SUM(CASE WHEN e.weekday = 0 THEN 1 END), 0) AS Sun\nFROM h\nLEFT JOIN events_local e ON e.hour = h.hour AND e.epoch_s BETWEEN $__from/1000 AND $__to/1000\n  AND e.tracker_id IN (${tracker:singlequote})\nGROUP BY h.hour\nORDER BY h.hour",
+          "timeColumns": []
+        }
+      ],
+      "options": {
+        "calculate": false,
+        "rowsFrame": {
+          "layout": "auto"
+        },
+        "yAxis": {
+          "axisPlacement": "left",
+          "reverse": true
+        },
+        "color": {
+          "mode": "scheme",
+          "scheme": "Oranges",
+          "fill": "dark-orange",
+          "scale": "exponential",
+          "exponent": 0.5,
+          "steps": 32,
+          "reverse": false
+        },
+        "cellGap": 2,
+        "filterValues": {
+          "le": 0
+        },
+        "showValue": "never",
+        "tooltip": {
+          "mode": "single",
+          "yHistogram": false,
+          "showColorScale": false
+        },
+        "legend": {
+          "show": true
+        },
+        "exemplars": {
+          "color": "rgba(255,0,255,0.7)"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "scaleDistribution": {
+              "type": "linear"
+            }
+          },
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "transformations": []
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "7-day rolling average",
+      "description": "Average events per day over the 7 local days ending on each date (zero-event days count as 0), per tracker. The last point includes today, which is still incomplete.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "trackky-sqlite"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 23,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "trackky-sqlite"
+          },
+          "queryType": "time series",
+          "queryText": "WITH RECURSIVE d(date) AS (\n  SELECT date($__from/1000, 'unixepoch', '-6 days') UNION ALL SELECT date(date, '+1 day') FROM d WHERE date < date($__to/1000, 'unixepoch')\n), s AS (\n  SELECT d.date AS date, t.id AS tid, t.name AS tracker, t.sort_order AS so, COALESCE(c.count, 0) AS cnt\n  FROM d CROSS JOIN trackers t\n  LEFT JOIN daily_counts c ON c.tracker_id = t.id AND c.date = d.date\n  WHERE t.id IN (${tracker:singlequote})\n)\nSELECT time, tracker, avg FROM (\n  SELECT date || 'T00:00:00Z' AS time, date, tracker, so,\n         ROUND(AVG(cnt) OVER (PARTITION BY tid ORDER BY date ROWS BETWEEN 6 PRECEDING AND CURRENT ROW), 2) AS avg\n  FROM s\n) WHERE date >= date($__from/1000, 'unixepoch')\nORDER BY time, so, tracker",
+          "rawQueryText": "WITH RECURSIVE d(date) AS (\n  SELECT date($__from/1000, 'unixepoch', '-6 days') UNION ALL SELECT date(date, '+1 day') FROM d WHERE date < date($__to/1000, 'unixepoch')\n), s AS (\n  SELECT d.date AS date, t.id AS tid, t.name AS tracker, t.sort_order AS so, COALESCE(c.count, 0) AS cnt\n  FROM d CROSS JOIN trackers t\n  LEFT JOIN daily_counts c ON c.tracker_id = t.id AND c.date = d.date\n  WHERE t.id IN (${tracker:singlequote})\n)\nSELECT time, tracker, avg FROM (\n  SELECT date || 'T00:00:00Z' AS time, date, tracker, so,\n         ROUND(AVG(cnt) OVER (PARTITION BY tid ORDER BY date ROWS BETWEEN 6 PRECEDING AND CURRENT ROW), 2) AS avg\n  FROM s\n) WHERE date >= date($__from/1000, 'unixepoch')\nORDER BY time, so, tracker",
+          "timeColumns": [
+            "time"
+          ]
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "unit": "none",
+          "decimals": 1,
+          "min": 0,
+          "displayName": "${__field.labels.tracker}",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "lineInterpolation": "smooth",
+            "fillOpacity": 12,
+            "gradientMode": "opacity",
+            "showPoints": "never",
+            "spanNulls": true,
+            "axisLabel": "events / day"
+          }
+        },
+        "overrides": []
+      },
+      "transformations": []
+    },
+    {
+      "id": 6,
+      "type": "histogram",
+      "title": "Time between events",
+      "description": "Distribution of the gap between consecutive events of the same tracker, in minutes (15-minute buckets). Gaps of 12 hours or more (overnight) are left out so they do not hide the daytime rhythm.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "trackky-sqlite"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 23,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "trackky-sqlite"
+          },
+          "queryType": "table",
+          "queryText": "SELECT tracker, gap FROM (\n  SELECT tracker, (epoch_s - LAG(epoch_s) OVER (PARTITION BY tracker_id ORDER BY epoch_s)) / 60.0 AS gap\n  FROM events_local\n  WHERE epoch_s BETWEEN $__from/1000 AND $__to/1000 AND tracker_id IN (${tracker:singlequote})\n) WHERE gap IS NOT NULL AND gap < 720",
+          "rawQueryText": "SELECT tracker, gap FROM (\n  SELECT tracker, (epoch_s - LAG(epoch_s) OVER (PARTITION BY tracker_id ORDER BY epoch_s)) / 60.0 AS gap\n  FROM events_local\n  WHERE epoch_s BETWEEN $__from/1000 AND $__to/1000 AND tracker_id IN (${tracker:singlequote})\n) WHERE gap IS NOT NULL AND gap < 720",
+          "timeColumns": []
+        }
+      ],
+      "options": {
+        "bucketSize": 15,
+        "bucketOffset": 0,
+        "combine": false,
+        "fillOpacity": 80,
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "unit": "m",
+          "displayName": "${__field.labels.tracker}",
+          "custom": {
+            "fillOpacity": 80,
+            "lineWidth": 1,
+            "gradientMode": "none",
+            "axisLabel": "events"
+          }
+        },
+        "overrides": []
+      },
+      "transformations": [
+        {
+          "id": "partitionByValues",
+          "options": {
+            "fields": [
+              "tracker"
+            ],
+            "naming": {
+              "asLabels": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Last event of the day (local time)",
+      "description": "Local time of day of the last event on each day, per tracker, as hours since midnight (22.5 = 22:30; from the last_event_per_day view). A drifting line shows a changing evening routine. The exact clock times are in the table next to it.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "trackky-sqlite"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 14,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "trackky-sqlite"
+          },
+          "queryType": "time series",
+          "queryText": "SELECT v.date || 'T00:00:00Z' AS time, v.tracker AS tracker,\n       ROUND((CAST(substr(v.local_time, 1, 2) AS INTEGER) * 3600 + CAST(substr(v.local_time, 4, 2) AS INTEGER) * 60\n         + CAST(substr(v.local_time, 7, 2) AS INTEGER)) / 3600.0, 2) AS hour_of_day\nFROM last_event_per_day v JOIN trackers t ON t.id = v.tracker_id\nWHERE v.date BETWEEN date($__from/1000, 'unixepoch') AND date($__to/1000, 'unixepoch') AND v.tracker_id IN (${tracker:singlequote})\nORDER BY v.date, t.sort_order, v.tracker",
+          "rawQueryText": "SELECT v.date || 'T00:00:00Z' AS time, v.tracker AS tracker,\n       ROUND((CAST(substr(v.local_time, 1, 2) AS INTEGER) * 3600 + CAST(substr(v.local_time, 4, 2) AS INTEGER) * 60\n         + CAST(substr(v.local_time, 7, 2) AS INTEGER)) / 3600.0, 2) AS hour_of_day\nFROM last_event_per_day v JOIN trackers t ON t.id = v.tracker_id\nWHERE v.date BETWEEN date($__from/1000, 'unixepoch') AND date($__to/1000, 'unixepoch') AND v.tracker_id IN (${tracker:singlequote})\nORDER BY v.date, t.sort_order, v.tracker",
+          "timeColumns": [
+            "time"
+          ]
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "unit": "suffix: h",
+          "decimals": 1,
+          "min": 0,
+          "max": 24,
+          "displayName": "${__field.labels.tracker}",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "lineInterpolation": "linear",
+            "fillOpacity": 0,
+            "showPoints": "always",
+            "pointSize": 5,
+            "spanNulls": true,
+            "axisLabel": "hour of day (local)"
+          }
+        },
+        "overrides": []
+      },
+      "transformations": []
+    },
+    {
+      "id": 8,
+      "type": "table",
+      "title": "Last event per day",
+      "description": "The same data as the chart next to it as a table, newest day first: the local clock time of each tracker's last event of the day.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "trackky-sqlite"
+      },
+      "gridPos": {
+        "x": 14,
+        "y": 32,
+        "w": 10,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "trackky-sqlite"
+          },
+          "queryType": "table",
+          "queryText": "SELECT v.date AS date, v.tracker AS tracker, v.local_time AS last_event\nFROM last_event_per_day v JOIN trackers t ON t.id = v.tracker_id\nWHERE v.date BETWEEN date($__from/1000, 'unixepoch') AND date($__to/1000, 'unixepoch') AND v.tracker_id IN (${tracker:singlequote})\nORDER BY v.date DESC, t.sort_order, v.tracker",
+          "rawQueryText": "SELECT v.date AS date, v.tracker AS tracker, v.local_time AS last_event\nFROM last_event_per_day v JOIN trackers t ON t.id = v.tracker_id\nWHERE v.date BETWEEN date($__from/1000, 'unixepoch') AND date($__to/1000, 'unixepoch') AND v.tracker_id IN (${tracker:singlequote})\nORDER BY v.date DESC, t.sort_order, v.tracker",
+          "timeColumns": []
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "date"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 110
+              }
+            ]
+          }
+        ]
+      },
+      "transformations": []
+    },
+    {
+      "id": 9,
+      "type": "stat",
+      "title": "Failed syncs in range",
+      "description": "Number of sync attempts with result 'error' (sync_log) in the selected time range, including rejected tokens. Green means none.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "trackky-sqlite"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 41,
+        "w": 6,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "trackky-sqlite"
+          },
+          "queryType": "table",
+          "queryText": "SELECT COUNT(*) AS failures FROM sync_log\nWHERE result = 'error'\n  AND received_at BETWEEN strftime('%Y-%m-%dT%H:%M:%fZ', $__from/1000, 'unixepoch') AND strftime('%Y-%m-%dT%H:%M:%fZ', $__to/1000, 'unixepoch')",
+          "rawQueryText": "SELECT COUNT(*) AS failures FROM sync_log\nWHERE result = 'error'\n  AND received_at BETWEEN strftime('%Y-%m-%dT%H:%M:%fZ', $__from/1000, 'unixepoch') AND strftime('%Y-%m-%dT%H:%M:%fZ', $__to/1000, 'unixepoch')",
+          "timeColumns": []
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value",
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              },
+              {
+                "color": "red",
+                "value": 10
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "transformations": []
+    },
+    {
+      "id": 10,
+      "type": "table",
+      "title": "Last sync per device",
+      "description": "Per device: the latest sync attempt and the latest successful sync (UTC), how long ago the latest attempt was (relative to the end of the range), and the sync attempts and failures inside the range. A device that stopped syncing turns orange after a day and red after three.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "trackky-sqlite"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 41,
+        "w": 18,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "trackky-sqlite"
+          },
+          "queryType": "table",
+          "queryText": "SELECT COALESCE(device_id, '(unknown)') AS device,\n       MAX(received_at) AS last_attempt,\n       COALESCE(MAX(CASE WHEN result = 'ok' THEN received_at END), 'never') AS last_ok,\n       ROUND(($__to/1000 - CAST(strftime('%s', substr(MAX(received_at), 1, 19)) AS INTEGER)) / 3600.0, 1) AS hours_ago,\n       SUM(CASE WHEN received_at BETWEEN strftime('%Y-%m-%dT%H:%M:%fZ', $__from/1000, 'unixepoch') AND strftime('%Y-%m-%dT%H:%M:%fZ', $__to/1000, 'unixepoch') THEN 1 ELSE 0 END) AS syncs_in_range,\n       SUM(CASE WHEN result = 'error' AND received_at BETWEEN strftime('%Y-%m-%dT%H:%M:%fZ', $__from/1000, 'unixepoch') AND strftime('%Y-%m-%dT%H:%M:%fZ', $__to/1000, 'unixepoch') THEN 1 ELSE 0 END) AS failures_in_range\nFROM sync_log\nWHERE device_id IS NOT NULL\nGROUP BY device_id\nORDER BY MAX(received_at) DESC",
+          "rawQueryText": "SELECT COALESCE(device_id, '(unknown)') AS device,\n       MAX(received_at) AS last_attempt,\n       COALESCE(MAX(CASE WHEN result = 'ok' THEN received_at END), 'never') AS last_ok,\n       ROUND(($__to/1000 - CAST(strftime('%s', substr(MAX(received_at), 1, 19)) AS INTEGER)) / 3600.0, 1) AS hours_ago,\n       SUM(CASE WHEN received_at BETWEEN strftime('%Y-%m-%dT%H:%M:%fZ', $__from/1000, 'unixepoch') AND strftime('%Y-%m-%dT%H:%M:%fZ', $__to/1000, 'unixepoch') THEN 1 ELSE 0 END) AS syncs_in_range,\n       SUM(CASE WHEN result = 'error' AND received_at BETWEEN strftime('%Y-%m-%dT%H:%M:%fZ', $__from/1000, 'unixepoch') AND strftime('%Y-%m-%dT%H:%M:%fZ', $__to/1000, 'unixepoch') THEN 1 ELSE 0 END) AS failures_in_range\nFROM sync_log\nWHERE device_id IS NOT NULL\nGROUP BY device_id\nORDER BY MAX(received_at) DESC",
+          "timeColumns": []
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "device"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 300
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "last_attempt"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 230
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "last_ok"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 230
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "hours_ago"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "h"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 24
+                    },
+                    {
+                      "color": "red",
+                      "value": 72
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "failures_in_range"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "transformations": []
+    }
+  ]
+}

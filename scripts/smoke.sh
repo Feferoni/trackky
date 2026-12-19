@@ -8,6 +8,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COMPOSE_FILE="$ROOT/deploy/docker-compose.yml"
 PROJECT="trackky-smoke-$$"
 IMAGE="trackky-smoke-$$:test"
+GRAFANA_IMAGE="trackky-smoke-grafana-$$:test"
 TMP="$(mktemp -d)"
 ENV_FILE="$TMP/smoke.env"
 FAILURES=0
@@ -33,7 +34,7 @@ cleanup() {
   if [ "$STARTED" -eq 1 ]; then
     dc down -v --remove-orphans >/dev/null 2>&1 || true
   fi
-  docker image rm "$IMAGE" >/dev/null 2>&1 || true
+  docker image rm "$IMAGE" "$GRAFANA_IMAGE" >/dev/null 2>&1 || true
   rm -rf "$TMP"
   if [ "$rc" -ne 0 ] && [ "$FAILURES" -eq 0 ]; then echo "FAIL: smoke script aborted (exit $rc)"; fi
 }
@@ -46,10 +47,11 @@ done
 HTTPS_PORT="$(free_port "${SMOKE_HTTPS_PORT:-18443}")"
 HTTP_PORT="$(free_port "${SMOKE_HTTP_PORT:-18080}")"
 TOKEN="$(openssl rand -hex 32)"
+GPASS="$(openssl rand -hex 16)"
 (umask 077; cat > "$ENV_FILE" <<EOT
 TRACKKY_HOST=127.0.0.1
 API_TOKEN=$TOKEN
-GRAFANA_ADMIN_PASSWORD=$(openssl rand -hex 16)
+GRAFANA_ADMIN_PASSWORD=$GPASS
 LOG_LEVEL=debug
 VERSION=smoke
 COMMIT=smoke
@@ -58,6 +60,7 @@ HTTP_PORT=$HTTP_PORT
 BIND_ADDR=127.0.0.1
 TRACKKY_HTTPS_SUFFIX=:$HTTPS_PORT
 TRACKKY_SERVER_IMAGE=$IMAGE
+TRACKKY_GRAFANA_IMAGE=$GRAFANA_IMAGE
 EOT
 )
 # Required variables: config must fail with a clear message when one is missing.
@@ -121,6 +124,55 @@ code="$(curl -s -o /dev/null -w '%{http_code} %header{location}' "http://127.0.0
 case "$code" in 30[18]\ https://127.0.0.1:*) pass "port 80 only redirects to HTTPS" ;; *) fail "port 80 only redirects to HTTPS (got '$code')" ;; esac
 
 if wait_status "$BASE/login" 200; then pass "Grafana reachable through Caddy"; else fail "Grafana reachable through Caddy"; dc logs grafana | tail -20; fi
+
+# --- Grafana: datasource and dashboard provisioned, and data synced to the server is
+# visible through the datasource while the server holds the WAL database open (Grafana
+# mounts the volume read-only and opens it with mode=ro; no restart in between).
+GAUTH=(-u "admin:$GPASS")
+gapi() { curl -sk "${GAUTH[@]}" --max-time 10 "$@"; }
+# gq SQL: run SQL through Grafana's /api/ds/query with the provisioned datasource.
+gq() {
+  local sql="$1"
+  gapi -X POST -H 'Content-Type: application/json' "$BASE/api/ds/query" --data-binary \
+    "{\"queries\":[{\"refId\":\"A\",\"datasource\":{\"uid\":\"trackky-sqlite\",\"type\":\"frser-sqlite-datasource\"},\"queryText\":\"$sql\",\"rawQueryText\":\"$sql\"}],\"from\":\"now-1h\",\"to\":\"now\"}"
+}
+gq_value() { gq "$1" | sed -n 's/.*"values":\[\[\([-0-9.]*\)\]\].*/\1/p'; }
+
+ds_ok() { gapi "$BASE/api/datasources" | grep -q '"uid":"trackky-sqlite"' ; }
+dash_ok() { gapi "$BASE/api/dashboards/uid/trackky" | grep -q '"title":"trackky"'; }
+waitfn() { local i; for i in $(seq 1 60); do "$@" && return 0; sleep 1; done; return 1; }
+if waitfn ds_ok; then pass "Grafana lists the provisioned SQLite datasource"; else fail "Grafana lists the provisioned SQLite datasource"; dc logs grafana | tail -20; fi
+gapi "$BASE/api/datasources" | grep -q '"type":"frser-sqlite-datasource"' && pass "datasource type is frser-sqlite-datasource" || fail "datasource type is frser-sqlite-datasource"
+if waitfn dash_ok; then pass "Grafana lists the provisioned trackky dashboard"; else fail "Grafana lists the provisioned trackky dashboard"; fi
+gapi "$BASE/api/frontend/settings" | grep -q '"frser-sqlite-datasource"' && pass "SQLite plugin is installed in Grafana" || fail "SQLite plugin is installed in Grafana"
+code="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 "$BASE/api/datasources")"
+[ "$code" = 401 ] && pass "Grafana API requires login (anonymous access off)" || fail "Grafana API requires login (got $code)"
+
+# The fixture synced above holds 2 non-deleted events; the datasource must see exactly those.
+n="$(gq_value 'select count(*) from events_local' || true)"
+[ "$n" = 2 ] && pass "datasource query sees the synced events (events_local = 2)" || { fail "datasource query sees the synced events (got '$n')"; gq 'select count(*) from events_local' | head -c 400; echo; }
+n="$(gq_value 'select count(*) from daily_counts' || true)"
+[ -n "$n" ] && [ "$n" -ge 1 ] 2>/dev/null && pass "datasource can read the daily_counts view" || fail "datasource can read the daily_counts view (got '$n')"
+
+# A NEW event written by the server afterwards must show up without restarting anything.
+NEW_TS="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
+cat > "$TMP/sync2.json" <<EOT
+{"device_id":"5c1d9f0e-7a43-4b0e-9d36-2f8b6a1c4e70","trackers":[],"events":[{"id":"e0000002-0000-4000-8000-000000000001","tracker_id":"a1f3c2d4-6b57-4e89-9c01-3d5e7f9a1b23","timestamp_utc":"$NEW_TS","utc_offset_minutes":120,"source":"app","deleted":false,"created_at":"$NEW_TS","updated_at":"$NEW_TS"}]}
+EOT
+code="$(curl -sk -o "$TMP/sync2.out" -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $TOKEN" --data-binary "@$TMP/sync2.json" "$BASE/api/sync" || true)"
+[ "$code" = 200 ] && pass "second sync (one new event) returns 200" || { fail "second sync returns 200 (got $code)"; cat "$TMP/sync2.out"; }
+n="$(gq_value 'select count(*) from events_local' || true)"
+[ "$n" = 3 ] && pass "new event visible in Grafana right away (WAL read-only mount, no restart)" || fail "new event visible in Grafana right away (got '$n', want 3)"
+n="$(gq_value "select hour from events_local where id = 'e0000002-0000-4000-8000-000000000001'" || true)"
+want_hour="$(date -u -d "$NEW_TS +2 hours" +%-H)"
+[ "$n" = "$want_hour" ] && pass "events_local hour uses the event's local offset (UTC+2)" || fail "events_local hour uses the event's local offset (got '$n', want $want_hour)"
+
+# Grafana must not be able to modify the data (read-only mount + mode=ro).
+out="$(gq 'delete from events' || true)"
+case "$out" in *readonly*|*"read-only"*) pass "Grafana cannot write to the trackky database" ;; *) fail "Grafana cannot write to the trackky database (got: ${out:0:200})" ;; esac
+n="$(curl -sk "$BASE/api/health" | sed -n 's/.*"events":\([0-9]*\).*/\1/p')"
+[ "$n" = 3 ] && pass "server still has all events after the attempted delete" || fail "server still has all events after the attempted delete (got '$n')"
 
 # Hardening, checked on the running containers.
 for svc in caddy trackky-server grafana; do
