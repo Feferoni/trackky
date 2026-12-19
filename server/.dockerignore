@@ -1,0 +1,11 @@
+# Build context is the repo root (docker build -f server/Dockerfile .); keep only the server.
+# BuildKit reads this through the Dockerfile.dockerignore symlink next to the Dockerfile.
+*
+!server/go.mod
+!server/go.sum
+!server/cmd
+!server/internal
+**/*_test.go
+**/*.db
+**/*.db-wal
+**/*.db-shm

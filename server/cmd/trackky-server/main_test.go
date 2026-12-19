@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -131,4 +133,51 @@ func (s *syncWriter) Write(p []byte) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.w.Write(p)
+}
+
+func TestHealthcheck(t *testing.T) {
+	status := http.StatusOK
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/health" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.WriteHeader(status)
+	}))
+	defer srv.Close()
+	_, port, _ := net.SplitHostPort(strings.TrimPrefix(srv.URL, "http://"))
+	// A port nothing listens on: bind then close.
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, closedPort, _ := net.SplitHostPort(l.Addr().String())
+	_ = l.Close()
+
+	tests := []struct {
+		name   string
+		listen string
+		status int
+		want   int
+		errSub string
+	}{
+		{"healthy", ":" + port, 200, 0, ""},
+		{"healthy with host", "0.0.0.0:" + port, 200, 0, ""},
+		{"degraded", ":" + port, 503, 1, "status 503"},
+		{"nothing listening", ":" + closedPort, 200, 1, "healthcheck:"},
+		{"malformed addr", "nonsense", 200, 2, "bad LISTEN_ADDR"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			status = tc.status
+			var errOut bytes.Buffer
+			env := lookup(map[string]string{"LISTEN_ADDR": tc.listen})
+			if got := healthcheck(env, &errOut, &http.Client{Timeout: 2 * time.Second}); got != tc.want {
+				t.Fatalf("exit %d, want %d (stderr %q)", got, tc.want, errOut.String())
+			}
+			if !strings.Contains(errOut.String(), tc.errSub) {
+				t.Fatalf("stderr = %q, want containing %q", errOut.String(), tc.errSub)
+			}
+		})
+	}
 }

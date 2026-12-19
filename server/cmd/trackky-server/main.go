@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -27,6 +28,9 @@ var (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "-healthcheck" {
+		os.Exit(healthcheck(os.LookupEnv, os.Stderr, &http.Client{Timeout: 3 * time.Second}))
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	os.Exit(run(ctx, os.LookupEnv, os.Stdout, os.Stderr, nil))
@@ -101,5 +105,30 @@ func run(ctx context.Context, lookup func(string) (string, bool), stdout, stderr
 		return 1
 	}
 	log.Info("stopped")
+	return 0
+}
+
+// healthcheck probes GET /api/health on the local listener (port from LISTEN_ADDR) and
+// returns 0 only for HTTP 200. It exists because the distroless image has no curl.
+func healthcheck(lookup func(string) (string, bool), stderr io.Writer, client *http.Client) int {
+	addr := ":8080"
+	if v, ok := lookup("LISTEN_ADDR"); ok && strings.TrimSpace(v) != "" {
+		addr = strings.TrimSpace(v)
+	}
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		fmt.Fprintf(stderr, "healthcheck: bad LISTEN_ADDR %q: %v\n", addr, err)
+		return 2
+	}
+	resp, err := client.Get("http://" + net.JoinHostPort("127.0.0.1", port) + "/api/health")
+	if err != nil {
+		fmt.Fprintf(stderr, "healthcheck: %v\n", err)
+		return 1
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		fmt.Fprintf(stderr, "healthcheck: status %d\n", resp.StatusCode)
+		return 1
+	}
 	return 0
 }

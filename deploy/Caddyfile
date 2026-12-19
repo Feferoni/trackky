@@ -1,0 +1,23 @@
+{
+	# Plain-HTTP port only redirects to HTTPS.
+	auto_https disable_redirects
+	# Clients connecting to an IP send no SNI; behind Docker NAT the local address is the
+	# container's, so fall back to the configured host's certificate.
+	default_sni {$TRACKKY_HOST}
+}
+
+# TRACKKY_HOST is the LAN IP (or hostname) clients use, e.g. 192.168.1.50.
+https://{$TRACKKY_HOST} {
+	tls internal
+
+	handle /api/* {
+		reverse_proxy trackky-server:8080
+	}
+	handle {
+		reverse_proxy grafana:3000
+	}
+}
+
+http://{$TRACKKY_HOST} {
+	redir https://{$TRACKKY_HOST}{$TRACKKY_HTTPS_SUFFIX:}{uri} permanent
+}
