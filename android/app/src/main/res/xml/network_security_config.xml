@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android cannot express "private IP ranges" here (domain entries are names, not CIDR blocks), so the
+  platform-level switch has to be open for plain HTTP to a LAN address to work at all. The real gate is
+  in code: ServerAddress.violation() runs in an OkHttp interceptor on every request and rejects http://
+  unless "Allow plain HTTP" is on AND the host is a private/loopback/link-local IP literal or *.local.
+  The app makes no other network calls (no third-party SDKs). Trust anchors: the system store is not
+  used for the sync server at all (PinnedTrustManager), so user-added CAs change nothing there.
+-->
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+    <base-config
+        cleartextTrafficPermitted="true"
+        tools:ignore="InsecureBaseConfiguration" />
+</network-security-config>

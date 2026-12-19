@@ -1,0 +1,251 @@
+package se.trackky.sync
+
+import kotlinx.coroutines.CancellationException
+import se.trackky.Clock
+import se.trackky.data.Event
+import se.trackky.data.MergeResult
+import se.trackky.data.SyncDao
+import se.trackky.data.Tracker
+import se.trackky.data.WidgetUpdater
+import se.trackky.diagnostics.SyncLog
+import se.trackky.diagnostics.SyncOutcome
+import se.trackky.diagnostics.SyncRecord
+import timber.log.Timber
+import java.util.UUID
+
+/** What sync needs from the local database. */
+interface SyncLocal {
+    suspend fun trackers(): List<Tracker>
+
+    suspend fun unsyncedEvents(): List<Event>
+
+    suspend fun markPushed(events: List<Event>)
+
+    suspend fun merge(
+        trackers: List<Tracker>,
+        events: List<Event>,
+    ): MergeResult
+}
+
+/**
+ * Room-backed [SyncLocal]. A merge that changed rows refreshes the widget and the tiles through the same
+ * [WidgetUpdater] the repository uses for local writes, once per merge, and not at all when nothing changed.
+ * The updater passed here must not trigger another sync (pulled data is already synced).
+ */
+class RoomSyncLocal(
+    private val dao: SyncDao,
+    private val surfaces: WidgetUpdater,
+) : SyncLocal {
+    override suspend fun trackers() = dao.allTrackers()
+
+    override suspend fun unsyncedEvents() = dao.unsyncedEvents()
+
+    override suspend fun markPushed(events: List<Event>) = dao.markPushed(events)
+
+    override suspend fun merge(
+        trackers: List<Tracker>,
+        events: List<Event>,
+    ): MergeResult {
+        val result = dao.merge(trackers, events)
+        if (result.eventsSkipped >
+            0
+        ) {
+            Timber.w("sync: skipped %d pulled events with unknown tracker", result.eventsSkipped)
+        }
+        if (result.changed) surfaces.refresh()
+        return result
+    }
+}
+
+sealed interface SyncResult {
+    data class Success(
+        val pushedEvents: Int,
+        val pulledEvents: Int,
+        val pulledTrackers: Int,
+    ) : SyncResult
+
+    data class Failure(
+        val kind: ErrorKind,
+        val detail: String,
+        val message: String,
+        val httpStatus: Int? = null,
+    ) : SyncResult
+}
+
+/**
+ * One sync attempt: push unsynced events (batches of at most [BATCH]) and all trackers, mark what the server
+ * accepted, merge what it returned, follow `has_more`, then log exactly one [SyncRecord].
+ */
+class SyncEngine(
+    private val local: SyncLocal,
+    private val prefs: SyncPrefs,
+    private val tokens: TokenStore,
+    private val pins: PinStore,
+    private val apiFactory: ApiFactory,
+    private val deviceId: () -> String,
+    private val syncLog: SyncLog,
+    private val clock: Clock,
+    private val newRequestId: () -> String = { UUID.randomUUID().toString() },
+) {
+    suspend fun run(): SyncResult {
+        val started = clock.now()
+        var lastRequestId: String? = null
+        var pushed = 0
+        var pulledEvents = 0
+        var pulledTrackers = 0
+        val result: SyncResult =
+            try {
+                val api = prepare()
+                val token = checkNotNull(tokens.get())
+                var passes = 0
+                do {
+                    passes++
+                    val plan = plan(local.trackers(), local.unsyncedEvents())
+                    var index = 0
+                    var hasMore = false
+                    var requests = 0
+                    while (index < plan.size || hasMore) {
+                        check(requests++ < MAX_REQUESTS) { "too many requests in one sync" }
+                        val (trackers, events) = plan.getOrElse(index) { emptyList<Tracker>() to emptyList() }
+                        index++
+                        val requestId = newRequestId().also { lastRequestId = it }
+                        val response =
+                            api.sync(
+                                token,
+                                requestId,
+                                SyncRequest(
+                                    deviceId = deviceId(),
+                                    trackers = trackers.map(Wire::toWire),
+                                    events = events.map(Wire::toWire),
+                                    since = prefs.state.value.cursor,
+                                ),
+                            )
+                        val accepted = response.acceptedEventIds.toSet()
+                        val sent = events.filter { it.id in accepted }
+                        local.markPushed(sent)
+                        pushed += sent.size
+                        val merge =
+                            local.merge(
+                                response.changes.trackers.map(Wire::toLocal),
+                                response.changes.events.map(Wire::toLocal),
+                            )
+                        pulledEvents += merge.eventsChanged
+                        pulledTrackers += merge.trackersChanged
+                        prefs.setCursor(response.cursor)
+                        hasMore = response.hasMore
+                    }
+                    // Events written while this pass ran get one more pass (bounded).
+                } while (passes < MAX_PASSES && local.unsyncedEvents().isNotEmpty())
+                SyncResult.Success(pushed, pulledEvents, pulledTrackers)
+            } catch (e: ApiFailure) {
+                lastRequestId = e.requestId ?: lastRequestId
+                SyncResult.Failure(e.kind, e.detail, e.message.orEmpty(), e.httpStatus)
+            } catch (e: MalformedResponseException) {
+                SyncResult.Failure(ErrorKind.SERVER, "malformed_response", e.message.orEmpty())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IllegalStateException) {
+                SyncResult.Failure(ErrorKind.SERVER, "sync_aborted", e.message.orEmpty())
+            }
+        finish(started, lastRequestId, result, pushed, pulledEvents, pulledTrackers)
+        return result
+    }
+
+    private fun finish(
+        started: java.time.Instant,
+        requestId: String?,
+        result: SyncResult,
+        pushed: Int,
+        pulledEvents: Int,
+        pulledTrackers: Int,
+    ) {
+        val now = clock.now()
+        val duration = now.toEpochMilli() - started.toEpochMilli()
+        when (result) {
+            is SyncResult.Success -> {
+                prefs.setLastSuccess(now.toEpochMilli())
+                prefs.setBlocked(null)
+                syncLog.record(
+                    SyncRecord(
+                        now,
+                        requestId,
+                        SyncOutcome.SUCCESS,
+                        null,
+                        null,
+                        pushed,
+                        pulledEvents,
+                        pulledTrackers,
+                        duration,
+                    ),
+                )
+            }
+
+            is SyncResult.Failure -> {
+                if (result.kind.blocksUntilSettingsChange) prefs.setBlocked(result.kind.wireName)
+                val outcome =
+                    when (result.kind) {
+                        ErrorKind.NETWORK -> SyncOutcome.OFFLINE
+                        ErrorKind.AUTH -> SyncOutcome.UNAUTHORIZED
+                        ErrorKind.BAD_REQUEST -> SyncOutcome.REJECTED
+                        ErrorKind.SERVER -> SyncOutcome.SERVER_ERROR
+                        ErrorKind.TLS, ErrorKind.CONFIG -> SyncOutcome.ERROR
+                    }
+                syncLog.record(
+                    SyncRecord(
+                        now,
+                        requestId,
+                        outcome,
+                        errorClass = "${result.kind.wireName}:${result.detail}",
+                        httpStatus = result.httpStatus,
+                        pushedEvents = pushed,
+                        pulledEvents = pulledEvents,
+                        pulledTrackers = pulledTrackers,
+                        durationMs = duration,
+                        message = result.message,
+                    ),
+                )
+            }
+        }
+    }
+
+    /** Validates the configuration and builds the client, or throws a `config`/`tls` [ApiFailure]. */
+    private fun prepare(): SyncApi {
+        val settings = prefs.state.value.settings
+        val url =
+            when (val check = ServerAddress.parse(settings.address, settings.allowPlainHttp)) {
+                is AddressCheck.Valid -> check.url
+
+                is AddressCheck.Invalid -> throw ApiFailure(
+                    ErrorKind.CONFIG,
+                    check.problem.name.lowercase(),
+                    "server address: ${check.problem}",
+                )
+            }
+        if (tokens.get().isNullOrEmpty()) throw ApiFailure(ErrorKind.CONFIG, "no_token", "no API token is set")
+        val pin = pins.get()
+        if (url.isHttps &&
+            pin == null
+        ) {
+            throw ApiFailure(ErrorKind.TLS, "not_pinned", "the server certificate has not been confirmed yet")
+        }
+        return apiFactory.create(url, pin) { prefs.state.value.settings.allowPlainHttp }
+    }
+
+    companion object {
+        const val BATCH = 500
+        private const val MAX_REQUESTS = 100
+        private const val MAX_PASSES = 3
+
+        /** Requests to send: tracker chunks first (so events find their tracker), then event chunks. */
+        fun plan(
+            trackers: List<Tracker>,
+            events: List<Event>,
+        ): List<Pair<List<Tracker>, List<Event>>> {
+            val tChunks = trackers.chunked(BATCH).ifEmpty { listOf(emptyList()) }
+            val eChunks = events.chunked(BATCH)
+            return tChunks.dropLast(1).map { it to emptyList<Event>() } +
+                (tChunks.last() to eChunks.firstOrNull().orEmpty()) +
+                eChunks.drop(1).map { emptyList<Tracker>() to it }
+        }
+    }
+}

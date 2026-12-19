@@ -18,6 +18,8 @@ abstract class TrackkyDatabase : RoomDatabase() {
 
     abstract fun eventDao(): EventDao
 
+    abstract fun syncDao(): SyncDao
+
     companion object {
         const val FILE_NAME = "trackky.db"
 

@@ -1,6 +1,8 @@
 package se.trackky
 
 import android.app.Application
+import android.content.Context
+import androidx.work.WorkManager
 import se.trackky.data.CompositeUpdater
 import se.trackky.data.TrackkyDatabase
 import se.trackky.data.TrackkyRepository
@@ -14,6 +16,17 @@ import se.trackky.diagnostics.FileLastSyncStore
 import se.trackky.diagnostics.LogSystem
 import se.trackky.diagnostics.ShareLogs
 import se.trackky.diagnostics.SyncLog
+import se.trackky.sync.DefaultApiFactory
+import se.trackky.sync.EncryptedTokenStore
+import se.trackky.sync.FilePinStore
+import se.trackky.sync.RoomSyncLocal
+import se.trackky.sync.SyncEngine
+import se.trackky.sync.SyncPrefs
+import se.trackky.sync.SyncRunner
+import se.trackky.sync.SyncScheduler
+import se.trackky.sync.SyncServices
+import se.trackky.sync.SyncTrigger
+import se.trackky.sync.TlsProbe
 import se.trackky.tile.DataStoreTileSlotStore
 import se.trackky.tile.TileActionHandler
 import se.trackky.tile.TileSlotStore
@@ -32,6 +45,7 @@ class TrackkyApp : Application() {
         val logs = LogSystem(LogSystem.logsDir(this), SystemClock)
         logs.install(BuildConfig.DEBUG)
         container = AppContainer(this, logs = logs)
+        container.sync.scheduler.onAppStart(container.sync.prefs.state.value.settings.enabled)
     }
 }
 
@@ -45,20 +59,63 @@ class AppContainer(
     /** Redraws home-screen surfaces and Quick Settings tiles after any data change; sync reuse it by writing via [repository]. */
     val widgetUpdater: WidgetUpdater = CompositeUpdater(listOf(GlanceWidgetUpdater(app), TileUpdater(app)))
 
+    /** Sync (010) calls `syncLog.record(SyncRecord(...))` after every attempt; Diagnostics shows the last one. */
+    val syncLog: SyncLog = SyncLog(FileLastSyncStore(File(logs.dir, "last_sync.properties")))
+
+    /** Stable random id of this installation, for the sync API's device field and for diagnostics. */
+    val deviceId: DeviceId = DeviceId(File(app.noBackupFilesDir, "device_id"))
+
+    private val syncPrefs = SyncPrefs(app.getSharedPreferences(SyncPrefs.FILE, Context.MODE_PRIVATE))
+
+    private val syncScheduler = SyncScheduler(lazy { WorkManager.getInstance(app) })
+
+    /** Local writes (app, widget, tile) also ask for a sync; merged pulled rows use [widgetUpdater] only. */
     val repository: TrackkyRepository =
-        TrackkyRepository(database.trackerDao(), database.eventDao(), clock, widgetUpdater)
+        TrackkyRepository(
+            database.trackerDao(),
+            database.eventDao(),
+            clock,
+            CompositeUpdater(listOf(widgetUpdater, SyncTrigger(syncPrefs, syncScheduler))),
+        )
+
+    val sync: SyncServices =
+        run {
+            val tokens =
+                EncryptedTokenStore(
+                    File(EncryptedTokenStore.secretsDir(app), "api_token.bin"),
+                    lazy { EncryptedTokenStore.keystoreAead(app) },
+                )
+            val pins = FilePinStore(File(EncryptedTokenStore.secretsDir(app), "pinned_certificate.der"))
+            val apiFactory = DefaultApiFactory(clock, BuildConfig.VERSION_NAME)
+            val engine =
+                SyncEngine(
+                    RoomSyncLocal(database.syncDao(), widgetUpdater),
+                    syncPrefs,
+                    tokens,
+                    pins,
+                    apiFactory,
+                    deviceId::get,
+                    syncLog,
+                    clock,
+                )
+            SyncServices(
+                syncPrefs,
+                tokens,
+                pins,
+                SyncRunner(engine, syncPrefs),
+                syncScheduler,
+                syncLog,
+                TlsProbe(),
+                apiFactory,
+                clock,
+            )
+        }
 
     val widgetTapHandler: WidgetTapHandler = WidgetTapHandler(repository, clock)
 
     val tileSlots: TileSlotStore = DataStoreTileSlotStore(app)
 
     val tileActionHandler: TileActionHandler = TileActionHandler(repository, tileSlots, clock)
-
-    /** Sync (010) calls `syncLog.record(SyncRecord(...))` after every attempt; Diagnostics shows the last one. */
-    val syncLog: SyncLog = SyncLog(FileLastSyncStore(File(logs.dir, "last_sync.properties")))
-
-    /** Stable random id of this installation, for the sync API's device field and for diagnostics. */
-    val deviceId: DeviceId = DeviceId(File(app.noBackupFilesDir, "device_id"))
 
     val diagnostics: DiagnosticsSource =
         DefaultDiagnostics(

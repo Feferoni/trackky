@@ -44,10 +44,18 @@ class ManifestExportsTest {
                 File("src/main/AndroidManifest.xml"),
             )
         val ns = "http://schemas.android.com/apk/res/android"
-        val services = doc.getElementsByTagName("service")
-        assertEquals(3, services.length)
-        for (i in 0 until services.length) {
-            val e = services.item(i) as Element
+        val all = doc.getElementsByTagName("service")
+        val declared = (0 until all.length).map { all.item(it) as Element }
+        // WorkManager's foreground service is only declared to add its foreground type; it is not exported.
+        val (work, services) =
+            declared.partition {
+                it.getAttributeNS(ns, "name") ==
+                    "androidx.work.impl.foreground.SystemForegroundService"
+            }
+        assertEquals(1, work.size)
+        assertEquals("", work.single().getAttributeNS(ns, "exported"))
+        assertEquals(3, services.size)
+        for (e in services) {
             assertEquals("android.permission.BIND_QUICK_SETTINGS_TILE", e.getAttributeNS(ns, "permission"))
             val actions = e.getElementsByTagName("action")
             assertEquals(1, actions.length)

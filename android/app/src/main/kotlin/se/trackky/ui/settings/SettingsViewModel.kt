@@ -1,0 +1,264 @@
+package se.trackky.ui.settings
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import se.trackky.diagnostics.SyncOutcome
+import se.trackky.sync.AddressCheck
+import se.trackky.sync.AddressProblem
+import se.trackky.sync.ConnectionResult
+import se.trackky.sync.ErrorKind
+import se.trackky.sync.Fingerprint
+import se.trackky.sync.PinCandidate
+import se.trackky.sync.RunOutcome
+import se.trackky.sync.SaveResult
+import se.trackky.sync.ServerAddress
+import se.trackky.sync.SyncResult
+import se.trackky.sync.SyncServices
+import java.time.Instant
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+
+/** Result of the last button press, shown under the buttons. Never contains the token. */
+sealed interface Notice {
+    data object Saved : Notice
+
+    data class AddressInvalid(
+        val problem: AddressProblem,
+    ) : Notice
+
+    data class ConnectionOk(
+        val version: String,
+    ) : Notice
+
+    data class ConnectionFailed(
+        val kind: ErrorKind,
+        val message: String,
+        val requestId: String?,
+        val canRepin: Boolean,
+    ) : Notice
+
+    data object SyncOk : Notice
+
+    data class SyncFailed(
+        val kind: ErrorKind,
+        val message: String,
+    ) : Notice
+
+    data object SyncOff : Notice
+}
+
+/** The certificate the user is asked to confirm. */
+data class PinPrompt(
+    val candidate: PinCandidate,
+    val previousFingerprint: String?,
+) {
+    val fingerprint: String get() = candidate.fingerprint
+    val isRoot: Boolean get() = candidate.isRoot
+}
+
+data class LastError(
+    val errorClass: String,
+    val message: String?,
+    val requestId: String?,
+    val at: String,
+)
+
+/** Deliberately without the token: it lives only in [SettingsViewModel.tokenDraft] and the encrypted store. */
+data class SettingsState(
+    val address: String = "",
+    val allowPlainHttp: Boolean = false,
+    val enabled: Boolean = false,
+    val addressProblem: AddressProblem? = null,
+    val tokenSet: Boolean = false,
+    val pinnedFingerprint: String? = null,
+    val lastSuccess: String? = null,
+    val lastError: LastError? = null,
+    val blocked: Boolean = false,
+    val busy: Boolean = false,
+    val notice: Notice? = null,
+    val pinPrompt: PinPrompt? = null,
+)
+
+class SettingsViewModel(
+    private val sync: SyncServices,
+) : ViewModel() {
+    private val saved = sync.prefs.state.value.settings
+    private val draft = MutableStateFlow(Draft(saved.address, saved.allowPlainHttp))
+    private val ui = MutableStateFlow(Ui(tokenSet = sync.tokens.isSet(), pinned = pinnedFingerprint()))
+    private val token = MutableStateFlow("")
+
+    /** The token being typed. Kept apart from [state] so it never ends up in a logged or saved state object. */
+    val tokenDraft: StateFlow<String> = token.asStateFlow()
+
+    val state: StateFlow<SettingsState> =
+        combine(draft, ui, sync.prefs.state, sync.syncLog.last) { d, u, prefs, last ->
+            SettingsState(
+                address = d.address,
+                allowPlainHttp = d.allowPlainHttp,
+                enabled = prefs.settings.enabled,
+                addressProblem = problemOf(d),
+                tokenSet = u.tokenSet,
+                pinnedFingerprint = u.pinned,
+                lastSuccess = prefs.lastSuccessEpochMs?.let { format(Instant.ofEpochMilli(it)) },
+                lastError =
+                    last?.takeIf { it.outcome != SyncOutcome.SUCCESS }?.let {
+                        LastError(it.errorClass.orEmpty(), it.message, it.requestId, format(it.at))
+                    },
+                blocked = prefs.blockedReason != null,
+                busy = u.busy,
+                notice = u.notice,
+                pinPrompt = u.pinPrompt,
+            )
+        }.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, SettingsState())
+
+    fun onAddress(text: String) = draft.update { it.copy(address = text) }
+
+    fun onAllowPlainHttp(on: Boolean) = draft.update { it.copy(allowPlainHttp = on) }
+
+    fun onToken(text: String) {
+        token.value = text
+    }
+
+    fun onEnabled(on: Boolean) = sync.setEnabled(on)
+
+    fun clearToken() {
+        sync.clearToken()
+        token.value = ""
+        ui.update { it.copy(tokenSet = false) }
+    }
+
+    fun save() {
+        saveInternal()
+    }
+
+    private fun saveInternal(): Boolean {
+        val d = draft.value
+        return when (val r = sync.save(d.address, d.allowPlainHttp, token.value)) {
+            SaveResult.Saved -> {
+                token.value = ""
+                ui.update {
+                    it.copy(
+                        tokenSet = sync.tokens.isSet(),
+                        pinned = pinnedFingerprint(),
+                        notice = Notice.Saved,
+                    )
+                }
+                true
+            }
+
+            is SaveResult.Invalid -> {
+                ui.update { it.copy(notice = Notice.AddressInvalid(r.problem)) }
+                false
+            }
+        }
+    }
+
+    fun testConnection() = test(repin = false)
+
+    fun repin() = test(repin = true)
+
+    private fun test(repin: Boolean) {
+        if (ui.value.busy || !saveInternal()) return
+        ui.update { it.copy(busy = true, notice = null) }
+        viewModelScope.launch {
+            val result = sync.testConnection(repin)
+            ui.update {
+                when (result) {
+                    is ConnectionResult.Ok -> {
+                        it.copy(busy = false, notice = Notice.ConnectionOk(result.health.version))
+                    }
+
+                    is ConnectionResult.NeedsPin -> {
+                        it.copy(busy = false, pinPrompt = PinPrompt(result.candidate, result.previousFingerprint))
+                    }
+
+                    is ConnectionResult.Failed -> {
+                        it.copy(
+                            busy = false,
+                            notice =
+                                Notice.ConnectionFailed(
+                                    result.kind,
+                                    result.message,
+                                    result.requestId,
+                                    result.canRepin,
+                                ),
+                        )
+                    }
+
+                    is ConnectionResult.Invalid -> {
+                        it.copy(busy = false, notice = Notice.AddressInvalid(result.problem))
+                    }
+                }
+            }
+        }
+    }
+
+    /** The user compared the fingerprint and accepted it: trust it from now on, then test again. */
+    fun acceptPin() {
+        val prompt = ui.value.pinPrompt ?: return
+        sync.acceptPin(prompt.candidate)
+        ui.update { it.copy(pinPrompt = null, pinned = pinnedFingerprint()) }
+        test(repin = false)
+    }
+
+    fun dismissPin() = ui.update { it.copy(pinPrompt = null) }
+
+    fun syncNow() {
+        if (ui.value.busy) return
+        ui.update { it.copy(busy = true, notice = null) }
+        viewModelScope.launch {
+            val notice =
+                when (val outcome = sync.runner.runManual()) {
+                    is RunOutcome.Skipped -> {
+                        Notice.SyncOff
+                    }
+
+                    is RunOutcome.Done -> {
+                        when (val r = outcome.result) {
+                            is SyncResult.Success -> Notice.SyncOk
+                            is SyncResult.Failure -> Notice.SyncFailed(r.kind, r.message)
+                        }
+                    }
+                }
+            ui.update { it.copy(busy = false, notice = notice) }
+        }
+    }
+
+    private fun pinnedFingerprint(): String? = sync.pins.get()?.let(Fingerprint::of)
+
+    private fun problemOf(d: Draft): AddressProblem? =
+        if (d.address.isBlank()) {
+            null
+        } else {
+            (ServerAddress.parse(d.address, d.allowPlainHttp) as? AddressCheck.Invalid)?.problem
+        }
+
+    private fun format(at: Instant): String =
+        ZonedDateTime.ofInstant(at, sync.clock.zone()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
+
+    private data class Draft(
+        val address: String,
+        val allowPlainHttp: Boolean,
+    )
+
+    private data class Ui(
+        val tokenSet: Boolean,
+        val pinned: String?,
+        val busy: Boolean = false,
+        val notice: Notice? = null,
+        val pinPrompt: PinPrompt? = null,
+    )
+
+    companion object {
+        fun factory(sync: SyncServices) = viewModelFactory { initializer { SettingsViewModel(sync) } }
+    }
+}
