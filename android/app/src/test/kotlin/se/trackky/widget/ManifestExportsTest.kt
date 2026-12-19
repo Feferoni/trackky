@@ -25,8 +25,36 @@ class ManifestExportsTest {
             }
         }
         assertEquals(
-            setOf(".MainActivity", ".widget.WidgetConfigActivity", ".widget.TrackkyWidgetReceiver"),
+            setOf(
+                ".MainActivity",
+                ".widget.WidgetConfigActivity",
+                ".widget.TrackkyWidgetReceiver",
+                ".tile.TrackkyTile0",
+                ".tile.TrackkyTile1",
+                ".tile.TrackkyTile2",
+            ),
             exported,
         )
+    }
+
+    @Test
+    fun tileServices_requireSystemBindPermissionAndOnlyTheTileAction() {
+        val doc =
+            DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }.newDocumentBuilder().parse(
+                File("src/main/AndroidManifest.xml"),
+            )
+        val ns = "http://schemas.android.com/apk/res/android"
+        val services = doc.getElementsByTagName("service")
+        assertEquals(3, services.length)
+        for (i in 0 until services.length) {
+            val e = services.item(i) as Element
+            assertEquals("android.permission.BIND_QUICK_SETTINGS_TILE", e.getAttributeNS(ns, "permission"))
+            val actions = e.getElementsByTagName("action")
+            assertEquals(1, actions.length)
+            assertEquals(
+                "android.service.quicksettings.action.QS_TILE",
+                (actions.item(0) as Element).getAttributeNS(ns, "name"),
+            )
+        }
     }
 }

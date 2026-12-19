@@ -42,5 +42,41 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/trackky_widget_info" />
         </receiver>
+
+        <!-- Exported only so the system's Quick Settings host can bind it; the permission restricts that to the system. -->
+        <service
+            android:name=".tile.TrackkyTile0"
+            android:exported="true"
+            android:icon="@drawable/ic_sym_package_2"
+            android:label="@string/tiles_slot_label_0"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- Exported only so the system's Quick Settings host can bind it; the permission restricts that to the system. -->
+        <service
+            android:name=".tile.TrackkyTile1"
+            android:exported="true"
+            android:icon="@drawable/ic_sym_package_2"
+            android:label="@string/tiles_slot_label_1"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- Exported only so the system's Quick Settings host can bind it; the permission restricts that to the system. -->
+        <service
+            android:name=".tile.TrackkyTile2"
+            android:exported="true"
+            android:icon="@drawable/ic_sym_package_2"
+            android:label="@string/tiles_slot_label_2"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

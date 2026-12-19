@@ -54,4 +54,18 @@
     </plurals>
     <string name="widget_config_title">Trackers to show</string>
     <string name="widget_config_save">Save</string>
+    <string name="tiles_title">Quick Settings tiles</string>
+    <string name="tiles_explanation">Pick a tracker for each tile, then add the tile to Quick Settings: swipe down twice, tap the pencil (edit) icon and drag a trackky tile into the panel. One tap on the tile logs an entry, even when the phone is locked.</string>
+    <string name="tiles_slot">trackky tile %1$d</string>
+    <string name="tiles_not_set">Not set</string>
+    <string name="tiles_add">Add tile</string>
+    <string name="tile_unavailable_label">Set up tile</string>
+    <string name="tile_unavailable_subtitle">Open trackky to choose</string>
+    <plurals name="tile_subtitle">
+        <item quantity="one">%d entry today</item>
+        <item quantity="other">%d entries today</item>
+    </plurals>
+    <string name="tiles_slot_label_0">trackky tile 1</string>
+    <string name="tiles_slot_label_1">trackky tile 2</string>
+    <string name="tiles_slot_label_2">trackky tile 3</string>
 </resources>

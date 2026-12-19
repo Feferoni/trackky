@@ -2,6 +2,8 @@ package se.trackky.ui.nav
 
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -10,6 +12,9 @@ import androidx.navigation.navArgument
 import se.trackky.AppContainer
 import se.trackky.R
 import se.trackky.data.TrackkyData
+import se.trackky.tile.InMemoryTileSlotStore
+import se.trackky.tile.TileSettingsRoute
+import se.trackky.tile.TileSlotStore
 import se.trackky.ui.main.MainRoute
 import se.trackky.ui.trackers.TrackerEditRoute
 import se.trackky.ui.trackers.TrackerListRoute
@@ -17,6 +22,7 @@ import se.trackky.ui.trackers.TrackerListRoute
 object Routes {
     const val MAIN = "main"
     const val TRACKERS = "trackers"
+    const val TILES = "tiles"
     const val TRACKER_EDIT = "trackers/edit?id={id}"
     const val ID_ARG = "id"
 
@@ -24,6 +30,9 @@ object Routes {
     fun editTracker(trackerId: String? = null): String =
         if (trackerId == null) "trackers/edit" else "trackers/edit?id=$trackerId"
 }
+
+/** Routes an external caller (a tile) may ask MainActivity to open. */
+private val knownRoutes = setOf(Routes.TILES)
 
 /** A screen reachable from the top bar's overflow menu. */
 data class OverflowEntry(
@@ -39,17 +48,37 @@ data class OverflowEntry(
 val overflowEntries: List<OverflowEntry> =
     listOf(
         OverflowEntry(Routes.TRACKERS, R.string.trackers_title),
+        OverflowEntry(Routes.TILES, R.string.tiles_title),
     )
 
 @Composable
-fun TrackkyNavHost(container: AppContainer) = TrackkyNavHost(container.repository)
+fun TrackkyNavHost(
+    container: AppContainer,
+    openRoute: String? = null,
+    onRouteHandled: () -> Unit = {},
+) = TrackkyNavHost(
+    container.repository,
+    overflowEntries,
+    container.tileSlots,
+    { container.widgetUpdater.refresh() },
+    openRoute,
+    onRouteHandled,
+)
 
 @Composable
 fun TrackkyNavHost(
     data: TrackkyData,
     entries: List<OverflowEntry> = overflowEntries,
+    tileSlots: TileSlotStore = remember { InMemoryTileSlotStore() },
+    onTilesChanged: () -> Unit = {},
+    openRoute: String? = null,
+    onRouteHandled: () -> Unit = {},
 ) {
     val nav = rememberNavController()
+    LaunchedEffect(openRoute) {
+        if (openRoute != null && openRoute in knownRoutes) nav.navigate(openRoute)
+        if (openRoute != null) onRouteHandled()
+    }
     NavHost(navController = nav, startDestination = Routes.MAIN) {
         composable(Routes.MAIN) {
             MainRoute(
@@ -83,6 +112,9 @@ fun TrackkyNavHost(
                 trackerId = entry.arguments?.getString(Routes.ID_ARG),
                 onDone = { nav.popBackStack() },
             )
+        }
+        composable(Routes.TILES) {
+            TileSettingsRoute(data, tileSlots, onBack = { nav.popBackStack() }, onChanged = onTilesChanged)
         }
         // Later tasks add their `composable(route) { ... }` destinations here.
     }

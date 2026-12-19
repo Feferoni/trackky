@@ -56,3 +56,18 @@ class WidgetUpdaterTest {
             assertEquals(before, refreshes)
         }
 }
+
+class CompositeUpdaterTest {
+    @Test
+    fun callsEveryUpdater_evenWhenOneThrows() {
+        var calls = 0
+        CompositeUpdater(
+            listOf(
+                WidgetUpdater { throw IllegalStateException("boom") },
+                WidgetUpdater { calls++ },
+                WidgetUpdater { calls++ },
+            ),
+        ).refresh()
+        assertEquals(2, calls)
+    }
+}
