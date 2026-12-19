@@ -1,49 +1,76 @@
 package se.trackky.widget
 
 import androidx.annotation.DrawableRes
-import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.stringSetPreferencesKey
-import se.trackky.data.Tracker
+import androidx.datastore.preferences.core.stringPreferencesKey
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
+import se.trackky.data.TrackkyData
 import se.trackky.icons.TrackerIcons
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
 
-/** What one widget button shows. */
-data class WidgetItem(
-    val id: String,
-    val name: String,
-    @DrawableRes val iconRes: Int,
-    /** Tracker colour as ARGB. */
-    val color: Int,
-    val count: Int,
-)
+/** What one widget draws. */
+sealed interface WidgetModel {
+    /** Nothing read yet; drawn blank for the first frame. */
+    data object Loading : WidgetModel
 
-/** Per-widget choice of trackers, kept in the widget's Glance state. Absent means "all active trackers". */
-object WidgetSelection {
-    val KEY = stringSetPreferencesKey("tracker_ids")
+    /** The chosen tracker is archived, deleted, or none was chosen. */
+    data object Removed : WidgetModel
 
-    fun read(prefs: Preferences): Set<String>? = prefs[KEY]
+    data class Tracker(
+        val id: String,
+        val name: String,
+        @DrawableRes val iconRes: Int,
+        /** Tracker colour as ARGB. */
+        val color: Int,
+        val count: Int,
+        /** Time of the latest entry today, in the offset it was logged in; null when none today. */
+        val lastAt: OffsetDateTime?,
+    ) : WidgetModel
+}
 
-    /**
-     * What to store for [selected] out of [activeIds]: null (meaning "all", so trackers added later
-     * appear automatically) when everything is selected, otherwise the chosen ids.
-     */
-    fun toStore(
-        selected: Set<String>,
-        activeIds: Collection<String>,
-    ): Set<String>? = if (selected.containsAll(activeIds)) null else selected.intersect(activeIds.toSet())
+/** Per-widget choice of tracker, kept in the widget's Glance state. */
+object WidgetTracker {
+    val KEY = stringPreferencesKey("tracker_id")
 }
 
 /**
- * Buttons for the widget: active trackers (already in display order) restricted to [selected]
- * (null = all), with today's count. Archived or deleted trackers drop out of a stored selection.
+ * The widget's live model. Collected inside the Glance session so every change to trackers or today's
+ * events (tap, tile, app, undo, delete, sync merge, midnight) redraws it; never a one-off snapshot.
  */
-fun buildWidgetItems(
-    trackers: List<Tracker>,
-    selected: Set<String>?,
-    counts: Map<String, Int>,
-): List<WidgetItem> =
-    trackers
-        .filter { !it.archived && (selected == null || it.id in selected) }
-        .map { WidgetItem(it.id, it.name, TrackerIcons.drawableFor(it.icon), it.color, counts[it.id] ?: 0) }
+fun widgetModelFlow(
+    data: TrackkyData,
+    trackerId: String?,
+): Flow<WidgetModel> {
+    if (trackerId == null) return flowOf(WidgetModel.Removed)
+    return combine(data.allTrackers(), data.todayEvents()) { trackers, events ->
+        val tracker = trackers.firstOrNull { it.id == trackerId }
+        if (tracker == null || tracker.archived) {
+            WidgetModel.Removed
+        } else {
+            val mine = events.filter { it.trackerId == trackerId }
+            val last = mine.maxByOrNull { it.timestampUtc }
+            WidgetModel.Tracker(
+                id = tracker.id,
+                name = tracker.name,
+                iconRes = TrackerIcons.drawableFor(tracker.icon),
+                color = tracker.color,
+                count = mine.size,
+                lastAt =
+                    last?.let {
+                        Instant
+                            .ofEpochMilli(it.timestampUtc)
+                            .atOffset(ZoneOffset.ofTotalSeconds(it.utcOffsetMinutes * SECONDS_PER_MINUTE))
+                    },
+            )
+        }
+    }.distinctUntilChanged()
+}
+
+private const val SECONDS_PER_MINUTE = 60
 
 /** Black or white, whichever reads better on [color]. */
 fun contentColorFor(color: Int): Int {

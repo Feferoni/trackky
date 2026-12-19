@@ -28,7 +28,7 @@ class ManifestExportsTest {
             setOf(
                 ".MainActivity",
                 ".widget.WidgetConfigActivity",
-                ".widget.TrackkyWidgetReceiver",
+                ".widget.TrackerWidgetReceiver",
                 ".tile.TrackkyTile0",
                 ".tile.TrackkyTile1",
                 ".tile.TrackkyTile2",

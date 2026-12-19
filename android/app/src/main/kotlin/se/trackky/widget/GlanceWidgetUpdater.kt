@@ -19,7 +19,7 @@ class GlanceWidgetUpdater(
     override fun refresh() {
         scope.launch {
             try {
-                TrackkyWidget().updateAll(appContext)
+                TrackerWidget().updateAll(appContext)
             } catch (e: Exception) {
                 Timber.w(e, "widget refresh failed")
             }

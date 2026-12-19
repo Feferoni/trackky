@@ -53,7 +53,7 @@ class MidnightWorker(
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val container = (applicationContext as TrackkyApp).container
-        TrackkyWidget().updateAll(applicationContext)
+        TrackerWidget().updateAll(applicationContext)
         MidnightScheduler.schedule(applicationContext, container.clock)
         return Result.success()
     }

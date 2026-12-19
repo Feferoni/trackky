@@ -1,6 +1,10 @@
 package se.trackky.widget
 
 import androidx.datastore.preferences.core.mutablePreferencesOf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -8,6 +12,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import se.trackky.FakeClock
+import se.trackky.data.EventSource
 import se.trackky.icons.TrackerIcons
 import se.trackky.ui.main.FakeTrackkyData
 import se.trackky.ui.main.testTracker
@@ -24,7 +29,7 @@ class WidgetLogicTest {
         runBlocking {
             val data = FakeTrackkyData(clock, listOf(testTracker("a")))
             val handler = WidgetTapHandler(data, clock)
-            assertTrue(handler.onTap("a"))
+            assertTrue(handler.onTap("a", 7))
             assertEquals(listOf("widget"), data.events.value.map { it.source })
         }
 
@@ -32,7 +37,7 @@ class WidgetLogicTest {
     fun tap_unknownTracker_logsNothing() =
         runBlocking {
             val data = FakeTrackkyData(clock, listOf(testTracker("a")))
-            assertFalse(WidgetTapHandler(data, clock).onTap("gone"))
+            assertFalse(WidgetTapHandler(data, clock).onTap("gone", 7))
             assertTrue(data.events.value.isEmpty())
         }
 
@@ -41,56 +46,89 @@ class WidgetLogicTest {
         runBlocking {
             val data = FakeTrackkyData(clock, listOf(testTracker("a"), testTracker("b", sortOrder = 1)))
             val handler = WidgetTapHandler(data, clock)
-            assertTrue(handler.onTap("a"))
+            assertTrue(handler.onTap("a", 7))
             clock.set(clock.now().plusMillis(WidgetTapHandler.DEBOUNCE_MS - 1))
-            assertFalse(handler.onTap("a"))
-            assertTrue(handler.onTap("b"))
+            assertFalse(handler.onTap("a", 7))
+            assertTrue(handler.onTap("b", 7))
             clock.set(clock.now().plusMillis(WidgetTapHandler.DEBOUNCE_MS))
-            assertTrue(handler.onTap("a"))
+            assertTrue(handler.onTap("a", 7))
             assertEquals(3, data.events.value.size)
+        }
+
+    @Test
+    fun tap_archivedTracker_logsNothing() =
+        runBlocking {
+            val data = FakeTrackkyData(clock, listOf(testTracker("a").copy(archived = true)))
+            assertFalse(WidgetTapHandler(data, clock).onTap("a", 7))
+            assertTrue(data.events.value.isEmpty())
         }
 
     private val trackers =
         listOf(
             testTracker("a", "A", 0),
             testTracker("b", "B", 1).copy(icon = "coffee", color = 0xFFFFEB3B.toInt()),
-            testTracker("c", "C", 2).copy(archived = true),
         )
 
+    /** Regression: the widget used to render a snapshot read once, so a tap never showed up. */
     @Test
-    fun items_defaultAllActive_withCountsAndIcons() {
-        val items = buildWidgetItems(trackers, null, mapOf("a" to 3))
-        assertEquals(listOf("a", "b"), items.map { it.id })
-        assertEquals(listOf(3, 0), items.map { it.count })
-        assertEquals(TrackerIcons.drawableFor("coffee"), items[1].iconRes)
-    }
+    fun model_followsTapsWithoutReloading() =
+        runBlocking {
+            val data = FakeTrackkyData(clock, trackers)
+            val handler = WidgetTapHandler(data, clock)
+            val flow = widgetModelFlow(data, "b")
+            assertEquals(0, (flow.first() as WidgetModel.Tracker).count)
+            val seen = mutableListOf<WidgetModel>()
+            val job = launch(Dispatchers.Unconfined) { flow.toList(seen) }
+            handler.onTap("b", 1)
+            clock.set(clock.now().plusMillis(WidgetTapHandler.DEBOUNCE_MS))
+            handler.onTap("b", 1)
+            assertEquals(listOf(0, 1, 2), seen.map { (it as WidgetModel.Tracker).count })
+            val event = data.events.value.last()
+            data.deleteEvent(event.id)
+            assertEquals(1, (seen.last() as WidgetModel.Tracker).count)
+            job.cancel()
+        }
 
     @Test
-    fun items_selectionFilters_dropsArchivedAndUnknown_keepsTrackerOrder() {
-        val items = buildWidgetItems(trackers, setOf("b", "c", "zzz", "a"), emptyMap())
-        assertEquals(listOf("a", "b"), items.map { it.id })
-        assertTrue(buildWidgetItems(trackers, emptySet(), emptyMap()).isEmpty())
-    }
+    fun model_hasIconColorAndLastTime() =
+        runBlocking {
+            val data = FakeTrackkyData(clock, trackers)
+            assertNull((widgetModelFlow(data, "b").first() as WidgetModel.Tracker).lastAt)
+            data.logEvent("b", EventSource.TILE)
+            val m = widgetModelFlow(data, "b").first() as WidgetModel.Tracker
+            assertEquals(TrackerIcons.drawableFor("coffee"), m.iconRes)
+            assertEquals(0xFFFFEB3B.toInt(), m.color)
+            assertEquals(clock.now(), m.lastAt!!.toInstant())
+        }
 
     @Test
-    fun items_unknownIconFallsBack() {
-        val items = buildWidgetItems(listOf(testTracker("a").copy(icon = "from_newer_app")), null, emptyMap())
-        assertEquals(TrackerIcons.FALLBACK_DRAWABLE, items.single().iconRes)
-    }
+    fun model_unknownIconFallsBack() =
+        runBlocking {
+            val data = FakeTrackkyData(clock, listOf(testTracker("a").copy(icon = "from_newer_app")))
+            assertEquals(
+                TrackerIcons.FALLBACK_DRAWABLE,
+                (widgetModelFlow(data, "a").first() as WidgetModel.Tracker).iconRes,
+            )
+        }
 
     @Test
-    fun selection_toStore_allMeansAbsent() {
-        assertNull(WidgetSelection.toStore(setOf("a", "b"), listOf("a", "b")))
-        assertEquals(setOf("a"), WidgetSelection.toStore(setOf("a", "gone"), listOf("a", "b")))
-        assertEquals(emptySet<String>(), WidgetSelection.toStore(emptySet(), listOf("a", "b")))
-    }
+    fun model_removedWhenArchivedMissingOrUnset() =
+        runBlocking {
+            val data = FakeTrackkyData(clock, trackers)
+            assertTrue(widgetModelFlow(data, "zzz").first() is WidgetModel.Removed)
+            assertTrue(widgetModelFlow(data, null).first() is WidgetModel.Removed)
+            val flow = widgetModelFlow(data, "a")
+            assertTrue(flow.first() is WidgetModel.Tracker)
+            data.setArchived("a", true)
+            assertTrue(flow.first() is WidgetModel.Removed)
+        }
 
     @Test
-    fun selection_read() {
+    fun trackerKey_roundTrips() {
         val prefs = mutablePreferencesOf()
-        assertNull(WidgetSelection.read(prefs))
-        prefs[WidgetSelection.KEY] = setOf("a")
-        assertEquals(setOf("a"), WidgetSelection.read(prefs))
+        assertNull(prefs[WidgetTracker.KEY])
+        prefs[WidgetTracker.KEY] = "a"
+        assertEquals("a", prefs[WidgetTracker.KEY])
     }
 
     @Test
