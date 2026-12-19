@@ -37,6 +37,9 @@ class FakeTrackkyData(
     val events = MutableStateFlow<List<Event>>(emptyList())
     private var counter = 0
 
+    /** Ids passed to [deleteTracker], in call order. */
+    val deleteCalls = mutableListOf<String>()
+
     override fun trackers(): Flow<List<Tracker>> =
         trackerList.map { all ->
             all
@@ -129,10 +132,14 @@ class FakeTrackkyData(
     }
 
     override suspend fun deleteTracker(id: String): Tracker? {
+        deleteCalls += id
         val current = tracker(id) ?: return null
         trackerList.value = trackerList.value.filter { it.id != id }
         return current.copy(deleted = true)
     }
+
+    override suspend fun eventCount(trackerId: String): Int =
+        events.value.count { it.trackerId == trackerId && !it.deleted }
 
     override suspend fun reorderTrackers(orderedIds: List<String>) {
         trackerList.value =

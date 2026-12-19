@@ -166,6 +166,10 @@ interface EventDao {
     @Query("SELECT COUNT(*) FROM event WHERE deleted = 0 AND " + LIVE_TRACKER)
     suspend fun countLive(): Int
 
+    /** Live events ever logged for one tracker (what deleting that tracker would wipe). */
+    @Query("SELECT COUNT(*) FROM event WHERE trackerId = :trackerId AND deleted = 0")
+    suspend fun countForTracker(trackerId: String): Int
+
     @Query("SELECT COUNT(*) FROM event WHERE synced = 0 AND " + LIVE_TRACKER)
     suspend fun countUnsynced(): Int
 

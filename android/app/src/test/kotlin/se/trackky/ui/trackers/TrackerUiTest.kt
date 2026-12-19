@@ -1,6 +1,5 @@
 package se.trackky.ui.trackers
 
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -53,7 +52,6 @@ class TrackerUiTest {
     @Test
     fun createTracker_appearsOnTheMainScreen_withChosenIconAndColor() {
         show()
-        openTrackers()
         compose.onNodeWithTag("add_tracker").performClick()
         compose.onNodeWithTag("name_field").performTextInput("Coffee")
         compose.onNodeWithTag("color_${TrackerColors.palette[3]}").performClick()
@@ -63,20 +61,18 @@ class TrackerUiTest {
         compose.waitForIdle()
 
         // Back on the list, then the main screen.
-        compose.onNodeWithText("Coffee").assertExists()
         compose.onNodeWithTag("nav_main").performClick()
         compose.waitForIdle()
         val created = data.trackerList.value.single { it.name == "Coffee" }
         assertEquals(listOf("coffee", TrackerColors.palette[3]), listOf(created.icon, created.color))
         compose.onNodeWithTag("tracker_${created.id}").assertExists()
-        compose.onNodeWithTag("count_${created.id}", useUnmergedTree = true).assertTextEquals("0")
+        compose.onNodeWithTag("count_${created.id}", useUnmergedTree = true).assertTextEquals("0 today")
         compose.onNodeWithContentDescription("Coffee, 0 entries today. Tap to log one.").assertExists()
     }
 
     @Test
     fun duplicateName_showsErrorAndBlocksSave() {
         show()
-        openTrackers()
         compose.onNodeWithTag("add_tracker").performClick()
         compose.onNodeWithTag("name_field").performTextInput("snus")
         compose.onNodeWithText("Another active tracker already has this name").assertExists()
@@ -94,7 +90,6 @@ class TrackerUiTest {
     @Test
     fun iconSearch_filtersAndShowsEmptyState() {
         show()
-        openTrackers()
         compose.onNodeWithTag("add_tracker").performClick()
         compose.onNodeWithTag("icon_search").performTextInput("wine")
         compose.onNodeWithTag("icon_wine_bar").assertExists()
@@ -104,9 +99,10 @@ class TrackerUiTest {
     }
 
     @Test
-    fun longPressTrackerButton_opensTheEditor_andSavingRenames() {
+    fun longPressTrackerBox_menuEdit_opensTheEditor_andSavingRenames() {
         show()
         compose.onNodeWithTag("tracker_a").performTouchInput { longClick() }
+        compose.onNodeWithTag("menu_edit_a").performClick()
         compose.onNodeWithText("Edit tracker").assertExists()
         compose.onNodeWithTag("name_field").performTextReplacement("Snus 2")
         compose.onNodeWithTag("save").performClick()
@@ -116,13 +112,16 @@ class TrackerUiTest {
     }
 
     @Test
-    fun archiveAndRestore_fromTheList() {
+    fun hideFromHome_thenUnhideInSettings() {
         show()
+        compose.onNodeWithTag("tracker_a").performTouchInput { longClick() }
+        compose.onNodeWithTag("menu_hide_a").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("tracker_a").assertDoesNotExist()
         openTrackers()
-        compose.onNodeWithTag("archive_a").performClick()
-        compose.onNodeWithText("Hidden").assertExists()
         compose.onNodeWithTag("restore_a").performClick()
-        compose.onNodeWithText("Hidden").assertDoesNotExist()
+        compose.waitForIdle()
+        compose.onNodeWithTag("restore_a").assertDoesNotExist()
         assertEquals(
             listOf("b", "a"),
             data.trackerList.value
@@ -133,10 +132,30 @@ class TrackerUiTest {
     }
 
     @Test
-    fun restoreWithNameClash_showsMessage() {
+    fun trackersTab_listsOnlyHiddenTrackers() {
+        data.trackerList.value = data.trackerList.value.map { if (it.id == "a") it.copy(archived = true) else it }
         show()
         openTrackers()
-        compose.onNodeWithTag("archive_a").performClick()
+        compose.onNodeWithTag("row_a").assertExists()
+        compose.onNodeWithTag("restore_a").assertExists()
+        compose.onNodeWithTag("row_b").assertDoesNotExist()
+        compose.onNodeWithTag("add_tracker").assertDoesNotExist()
+    }
+
+    @Test
+    fun trackersTab_withNothingHidden_saysSo() {
+        show()
+        openTrackers()
+        compose.onNodeWithText("No hidden trackers", substring = true).assertExists()
+        compose.onNodeWithTag("row_a").assertDoesNotExist()
+    }
+
+    @Test
+    fun restoreWithNameClash_showsMessage() {
+        show()
+        compose.onNodeWithTag("tracker_a").performTouchInput { longClick() }
+        compose.onNodeWithTag("menu_hide_a").performClick()
+        compose.waitForIdle()
         compose.onNodeWithTag("add_tracker").performClick()
         compose.onNodeWithTag("name_field").performTextInput("Other")
         compose.onNodeWithTag("save").performClick()
@@ -144,53 +163,10 @@ class TrackerUiTest {
         // Rename "Other" to "Snus" is blocked by the archived-name rule only for active ones; restoring clashes.
         data.trackerList.value =
             data.trackerList.value.map { if (it.name == "Other") it.copy(name = "Snus") else it }
+        openTrackers()
         compose.onNodeWithTag("restore_a").performClick()
         compose.onNodeWithText("Cannot restore", substring = true).assertExists()
         compose.onNodeWithText("OK").performClick()
         compose.onNodeWithText("Cannot restore", substring = true).assertDoesNotExist()
-    }
-
-    @Test
-    fun moveAction_reordersRows() {
-        show()
-        openTrackers()
-        val actions =
-            compose
-                .onNodeWithTag("row_a")
-                .fetchSemanticsNode()
-                .config[SemanticsActions.CustomActions]
-        compose.runOnUiThread { actions.first { it.label == "Move down" }.action() }
-        compose.waitForIdle()
-        assertEquals(
-            listOf("b", "a"),
-            data.trackerList.value
-                .sortedBy { it.sortOrder }
-                .map { it.id },
-        )
-    }
-
-    @Test
-    fun dragHandle_reordersRowsAndPersists() {
-        show()
-        openTrackers()
-        compose.onNodeWithTag("handle_a").performTouchInput {
-            down(center)
-            moveBy(
-                androidx.compose.ui.geometry
-                    .Offset(0f, 40f),
-            )
-            moveBy(
-                androidx.compose.ui.geometry
-                    .Offset(0f, 200f),
-            )
-            up()
-        }
-        compose.waitForIdle()
-        assertEquals(
-            listOf("b", "a"),
-            data.trackerList.value
-                .sortedBy { it.sortOrder }
-                .map { it.id },
-        )
     }
 }

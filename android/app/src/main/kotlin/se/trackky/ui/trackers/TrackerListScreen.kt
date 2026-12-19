@@ -2,54 +2,33 @@ package se.trackky.ui.trackers
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import se.trackky.R
@@ -58,31 +37,26 @@ import se.trackky.data.TrackerError
 import se.trackky.data.TrackkyData
 import se.trackky.icons.TrackerIcon
 
+/** Settings → Trackers: the hidden trackers, each with Unhide. New trackers and ordering live on Home. */
 @Composable
 fun TrackerListRoute(
     data: TrackkyData,
-    onNew: () -> Unit,
     onEdit: (String) -> Unit,
 ) {
     val vm: TrackerListViewModel = viewModel(factory = TrackerListViewModel.factory(data))
-    TrackerListRoute(vm, onNew, onEdit)
+    TrackerListRoute(vm, onEdit)
 }
 
 @Composable
 fun TrackerListRoute(
     viewModel: TrackerListViewModel,
-    onNew: () -> Unit,
     onEdit: (String) -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     TrackerListScreen(
         state = state,
-        onNew = onNew,
         onEdit = onEdit,
-        onArchive = viewModel::archive,
         onRestore = viewModel::restore,
-        onReorder = viewModel::reorder,
-        onMove = viewModel::move,
         onDismissError = viewModel::dismissError,
     )
 }
@@ -90,32 +64,24 @@ fun TrackerListRoute(
 @Composable
 fun TrackerListScreen(
     state: TrackerListState,
-    onNew: () -> Unit,
     onEdit: (String) -> Unit,
-    onArchive: (String) -> Unit,
     onRestore: (String) -> Unit,
-    onReorder: (List<String>) -> Unit,
-    onMove: (String, Int) -> Unit,
     onDismissError: () -> Unit,
 ) {
-    Column {
-        TextButton(
-            onClick = onNew,
-            modifier = Modifier.padding(horizontal = 8.dp).testTag("add_tracker"),
-        ) {
-            Icon(painterResource(R.drawable.ic_ui_add), null)
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.trackers_add))
+    LazyColumn(modifier = Modifier.fillMaxWidth().testTag("tracker_list")) {
+        item(key = "hidden-header") {
+            Text(
+                stringResource(R.string.trackers_archived_header),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp),
+            )
         }
-        TrackerRows(
-            state = state,
-            onEdit = onEdit,
-            onArchive = onArchive,
-            onRestore = onRestore,
-            onReorder = onReorder,
-            onMove = onMove,
-            modifier = Modifier.weight(1f),
-        )
+        if (state.loaded && state.archived.isEmpty()) {
+            item(key = "hidden-empty") { Text(stringResource(R.string.trackers_hidden_empty), Modifier.padding(16.dp)) }
+        }
+        items(state.archived, key = { it.id }) { tracker ->
+            HiddenTrackerRow(tracker, onClick = { onEdit(tracker.id) }, onRestore = { onRestore(tracker.id) })
+        }
     }
     state.error?.let { error ->
         AlertDialog(
@@ -135,148 +101,14 @@ fun TrackerListScreen(
 }
 
 @Composable
-private fun TrackerRows(
-    state: TrackerListState,
-    onEdit: (String) -> Unit,
-    onArchive: (String) -> Unit,
-    onRestore: (String) -> Unit,
-    onReorder: (List<String>) -> Unit,
-    onMove: (String, Int) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val listState = rememberLazyListState()
-    // The order is edited locally while a drag is in progress and committed when the finger lifts.
-    val order = remember(state.active) { mutableStateListOf<Tracker>().apply { addAll(state.active) } }
-    var dragging by remember { mutableStateOf<String?>(null) }
-    var offset by remember { mutableFloatStateOf(0f) }
-
-    fun swapIfPastHalf() {
-        val id = dragging ?: return
-        val index = order.indexOfFirst { it.id == id }
-        val height = listState.heightOf(id) ?: return
-        if (index < 0) return
-        if (offset > height / 2 && index < order.lastIndex) {
-            order.add(index + 1, order.removeAt(index))
-            offset -= height
-        } else if (offset < -height / 2 && index > 0) {
-            order.add(index - 1, order.removeAt(index))
-            offset += height
-        }
-    }
-
-    fun finishDrag(commit: Boolean) {
-        dragging = null
-        offset = 0f
-        if (commit) {
-            val ids = order.map { it.id }
-            if (ids != state.active.map { it.id }) onReorder(ids)
-        } else {
-            order.clear()
-            order.addAll(state.active)
-        }
-    }
-
-    LazyColumn(state = listState, modifier = modifier.fillMaxWidth().testTag("tracker_list")) {
-        if (state.loaded &&
-            order.isEmpty()
-        ) {
-            item { Text(stringResource(R.string.trackers_empty), Modifier.padding(16.dp)) }
-        }
-        items(order, key = { it.id }) { tracker ->
-            val index = order.indexOfFirst { it.id == tracker.id }
-            val isDragged = dragging == tracker.id
-            TrackerRow(
-                tracker = tracker,
-                modifier =
-                    Modifier
-                        .zIndex(if (isDragged) 1f else 0f)
-                        .graphicsLayer { translationY = if (isDragged) offset else 0f },
-                onMoveUp = if (index > 0) ({ onMove(tracker.id, -1) }) else null,
-                onMoveDown = if (index < order.lastIndex) ({ onMove(tracker.id, 1) }) else null,
-                onClick = { onEdit(tracker.id) },
-                trailing = {
-                    IconButton(
-                        onClick = { onArchive(tracker.id) },
-                        modifier = Modifier.testTag("archive_${tracker.id}"),
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.ic_ui_archive),
-                            stringResource(R.string.trackers_archive, tracker.name),
-                        )
-                    }
-                    Box(
-                        modifier =
-                            Modifier
-                                .size(48.dp)
-                                .testTag("handle_${tracker.id}")
-                                .pointerInput(tracker.id) {
-                                    detectDragGestures(
-                                        onDragStart = {
-                                            dragging = tracker.id
-                                            offset = 0f
-                                        },
-                                        onDrag = { change, amount ->
-                                            change.consume()
-                                            offset += amount.y
-                                            swapIfPastHalf()
-                                        },
-                                        onDragEnd = { finishDrag(commit = true) },
-                                        onDragCancel = { finishDrag(commit = false) },
-                                    )
-                                },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.ic_ui_drag_handle),
-                            stringResource(R.string.trackers_drag_handle, tracker.name),
-                        )
-                    }
-                },
-            )
-        }
-        if (state.archived.isNotEmpty()) {
-            item(key = "archived-header") {
-                Text(
-                    stringResource(R.string.trackers_archived_header),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(start = 16.dp, top = 24.dp, bottom = 8.dp),
-                )
-            }
-            items(state.archived, key = { "archived-" + it.id }) { tracker ->
-                TrackerRow(
-                    tracker = tracker,
-                    modifier = Modifier.alpha(ARCHIVED_ALPHA),
-                    onMoveUp = null,
-                    onMoveDown = null,
-                    onClick = { onEdit(tracker.id) },
-                    trailing = {
-                        TextButton(
-                            onClick = { onRestore(tracker.id) },
-                            modifier = Modifier.testTag("restore_${tracker.id}"),
-                        ) { Text(stringResource(R.string.trackers_unhide)) }
-                    },
-                )
-            }
-        }
-    }
-}
-
-private fun LazyListState.heightOf(id: String): Int? = layoutInfo.visibleItemsInfo.firstOrNull { it.key == id }?.size
-
-@Composable
-private fun TrackerRow(
+private fun HiddenTrackerRow(
     tracker: Tracker,
-    modifier: Modifier,
-    onMoveUp: (() -> Unit)?,
-    onMoveDown: (() -> Unit)?,
     onClick: () -> Unit,
-    trailing: @Composable () -> Unit,
+    onRestore: () -> Unit,
 ) {
     val color = Color(tracker.color)
     val onColor = if (color.luminance() > LUMINANCE_SPLIT) Color.Black else Color.White
-    val up = stringResource(R.string.trackers_move_up)
-    val down = stringResource(R.string.trackers_move_down)
-    Surface(modifier = modifier.fillMaxWidth()) {
+    Surface(modifier = Modifier.fillMaxWidth().alpha(HIDDEN_ALPHA)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -290,24 +122,7 @@ private fun TrackerRow(
                         .weight(1f)
                         .heightIn(min = 48.dp)
                         .testTag("row_${tracker.id}")
-                        .clickable(onClick = onClick)
-                        .semantics {
-                            customActions =
-                                listOfNotNull(
-                                    onMoveUp?.let { move ->
-                                        CustomAccessibilityAction(up) {
-                                            move()
-                                            true
-                                        }
-                                    },
-                                    onMoveDown?.let { move ->
-                                        CustomAccessibilityAction(down) {
-                                            move()
-                                            true
-                                        }
-                                    },
-                                )
-                        },
+                        .clickable(onClick = onClick),
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
@@ -322,10 +137,12 @@ private fun TrackerRow(
                 }
                 Text(tracker.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
             }
-            trailing()
+            TextButton(onClick = onRestore, modifier = Modifier.testTag("restore_${tracker.id}")) {
+                Text(stringResource(R.string.trackers_unhide))
+            }
         }
     }
 }
 
 private const val LUMINANCE_SPLIT = 0.5f
-private const val ARCHIVED_ALPHA = 0.7f
+private const val HIDDEN_ALPHA = 0.7f

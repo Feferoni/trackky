@@ -1,7 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">trackky</string>
-    <string name="main_no_trackers">No trackers yet</string>
+    <plurals name="main_count_today">
+        <item quantity="one">%1$d today</item>
+        <item quantity="other">%1$d today</item>
+    </plurals>
+    <string name="main_last_time">last %1$s</string>
+    <string name="main_move_earlier">Move earlier</string>
+    <string name="main_move_later">Move later</string>
+    <string name="main_menu_label">Show options</string>
+    <string name="main_menu_edit">Edit</string>
+    <string name="main_menu_hide">Hide</string>
+    <string name="main_menu_delete">Delete</string>
+    <plurals name="main_delete_tracker_message">
+        <item quantity="one">Delete \"%1$s\"? This also deletes its %2$d entry, here and on the server. This cannot be undone.</item>
+        <item quantity="other">Delete \"%1$s\"? This also deletes its %2$d entries, here and on the server. This cannot be undone.</item>
+    </plurals>
     <string name="main_today_events">Today</string>
     <string name="main_no_events">Nothing logged today</string>
     <plurals name="main_tracker_button">
@@ -24,16 +38,11 @@
     <string name="settings_tab_sync">Sync</string>
     <string name="settings_tab_diagnostics">Diagnostics</string>
     <string name="settings_sync_unavailable">Sync is not available.</string>
-    <string name="main_edit_tracker_label">Edit this tracker</string>
     <string name="trackers_back">Back</string>
     <string name="trackers_add">New tracker</string>
-    <string name="trackers_empty">No active trackers</string>
     <string name="trackers_archived_header">Hidden</string>
     <string name="trackers_unhide">Unhide</string>
-    <string name="trackers_drag_handle">Drag to reorder %1$s</string>
-    <string name="trackers_move_up">Move up</string>
-    <string name="trackers_move_down">Move down</string>
-    <string name="trackers_archive">Archive %1$s</string>
+    <string name="trackers_hidden_empty">No hidden trackers. Hide a tracker from Home with a long press.</string>
     <string name="trackers_restore_failed_name">Cannot restore: an active tracker already has this name. Rename one of them first.</string>
     <string name="trackers_error_generic">That change could not be saved.</string>
     <string name="trackers_error_dismiss">OK</string>

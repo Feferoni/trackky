@@ -29,6 +29,15 @@ import java.time.ZoneOffset
 data class TrackerTile(
     val tracker: Tracker,
     val count: Int,
+    /** Local time of today's latest entry, null when nothing was logged today. */
+    val lastTime: LocalTime? = null,
+)
+
+/** A tracker waiting for delete confirmation, with how many entries the delete would wipe. */
+data class PendingTrackerDelete(
+    val id: String,
+    val name: String,
+    val entryCount: Int,
 )
 
 data class EventRow(
@@ -44,6 +53,8 @@ data class MainUiState(
     val events: List<EventRow> = emptyList(),
     /** The event awaiting delete confirmation, if any. */
     val pendingDelete: EventRow? = null,
+    /** The tracker awaiting delete confirmation, if any. */
+    val pendingTrackerDelete: PendingTrackerDelete? = null,
 )
 
 /** One-shot UI messages. */
@@ -59,6 +70,7 @@ class MainViewModel(
     private val data: TrackkyData,
 ) : ViewModel() {
     private val pendingDeleteId = MutableStateFlow<String?>(null)
+    private val pendingTracker = MutableStateFlow<PendingTrackerDelete?>(null)
     private val messageChannel = Channel<MainMessage>(Channel.BUFFERED)
 
     val messages: Flow<MainMessage> = messageChannel.receiveAsFlow()
@@ -74,15 +86,22 @@ class MainViewModel(
         }
 
     val state: StateFlow<MainUiState> =
-        combine(tiles, data.todayEvents(), pendingDeleteId) { tiles, events, pendingId ->
+        combine(
+            tiles,
+            data.todayEvents(),
+            pendingDeleteId,
+            pendingTracker,
+        ) { tiles, events, pendingId, pendingTracker ->
             val names = tiles.associate { it.tracker.id to it.tracker.name }
+            val latest = events.groupBy { it.trackerId }.mapValues { (_, list) -> list.maxBy { it.timestampUtc } }
             // Events of archived trackers have no name to show, so they are left out of the list.
             val rows = events.mapNotNull { e -> names[e.trackerId]?.let { e.toRow(it) } }
             MainUiState(
                 loaded = true,
-                tiles = tiles,
+                tiles = tiles.map { t -> t.copy(lastTime = latest[t.tracker.id]?.toRow(t.tracker.name)?.time) },
                 events = rows,
                 pendingDelete = rows.firstOrNull { it.id == pendingId },
+                pendingTrackerDelete = pendingTracker?.takeIf { p -> tiles.any { it.tracker.id == p.id } },
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), MainUiState())
 
@@ -114,6 +133,50 @@ class MainViewModel(
         val id = pendingDeleteId.value ?: return
         pendingDeleteId.value = null
         viewModelScope.launch { data.deleteEvent(id) }
+    }
+
+    /** Saves the order of the Home grid; [orderedIds] is every shown tracker, first to last. */
+    fun reorder(orderedIds: List<String>) {
+        if (orderedIds == state.value.tiles.map { it.tracker.id }) return
+        Timber.i("home: reorder trackers count=%d", orderedIds.size)
+        viewModelScope.launch { data.reorderTrackers(orderedIds) }
+    }
+
+    /** Moves [id] by [delta] places (negative is earlier); the TalkBack alternative to dragging. */
+    fun move(
+        id: String,
+        delta: Int,
+    ) {
+        val ids = state.value.tiles.map { it.tracker.id }
+        val from = ids.indexOf(id)
+        val to = (from + delta).coerceIn(0, (ids.size - 1).coerceAtLeast(0))
+        if (from < 0 || from == to) return
+        reorder(ids.toMutableList().apply { add(to, removeAt(from)) })
+    }
+
+    /** Hides (archives) a tracker; it can be unhidden under Settings → Trackers. */
+    fun hide(id: String) {
+        Timber.i("home: hide tracker id=%s", id)
+        viewModelScope.launch { data.setArchived(id, true) }
+    }
+
+    fun requestDeleteTracker(id: String) {
+        val tracker =
+            state.value.tiles
+                .firstOrNull { it.tracker.id == id }
+                ?.tracker ?: return
+        viewModelScope.launch { pendingTracker.value = PendingTrackerDelete(id, tracker.name, data.eventCount(id)) }
+    }
+
+    fun dismissDeleteTracker() {
+        pendingTracker.value = null
+    }
+
+    fun confirmDeleteTracker() {
+        val pending = pendingTracker.value ?: return
+        pendingTracker.value = null
+        Timber.i("home: delete tracker id=%s entries=%d", pending.id, pending.entryCount)
+        viewModelScope.launch { data.deleteTracker(pending.id) }
     }
 
     companion object {

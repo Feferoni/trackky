@@ -38,6 +38,9 @@ interface TrackkyData {
      */
     suspend fun deleteTracker(id: String): Tracker?
 
+    /** How many entries [trackerId] has in total (all days); what deleting the tracker would wipe. */
+    suspend fun eventCount(trackerId: String): Int
+
     /** Persists the display order of the active trackers. */
     suspend fun reorderTrackers(orderedIds: List<String>)
 

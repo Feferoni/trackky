@@ -98,6 +98,8 @@ class TrackkyRepository(
         return tombstone
     }
 
+    override suspend fun eventCount(trackerId: String): Int = eventDao.countForTracker(trackerId)
+
     override suspend fun reorderTrackers(orderedIds: List<String>) {
         trackerDao.applyOrder(orderedIds, clock.now().toEpochMilli())
         Timber.i("trackers reordered")

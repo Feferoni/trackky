@@ -219,4 +219,117 @@ class MainViewModelTest {
                     .count,
             )
         }
+
+    private fun order() =
+        data.trackerList.value
+            .filter { !it.archived }
+            .sortedBy { it.sortOrder }
+            .map { it.id }
+
+    @Test
+    fun tile_hasLastTime_ofTodaysLatestEntry() =
+        runTest(mainRule.dispatcher) {
+            collectState()
+            assertNull(
+                vm.state.value.tiles
+                    .first()
+                    .lastTime,
+            )
+            vm.onTap(a)
+            clock.set(Instant.parse("2026-06-01T12:32:00Z")) // 14:32 local
+            vm.onTap(a)
+            assertEquals(
+                LocalTime.of(14, 32),
+                vm.state.value.tiles
+                    .first()
+                    .lastTime,
+            )
+            assertNull(
+                vm.state.value.tiles
+                    .last()
+                    .lastTime,
+            )
+        }
+
+    @Test
+    fun reorder_savesTheOrder_andIgnoresAnUnchangedOne() =
+        runTest(mainRule.dispatcher) {
+            collectState()
+            vm.reorder(listOf("b", "a"))
+            assertEquals(listOf("b", "a"), order())
+            assertEquals(
+                listOf("b", "a"),
+                vm.state.value.tiles
+                    .map { it.tracker.id },
+            )
+            val before = data.trackerList.value
+            vm.reorder(listOf("b", "a"))
+            assertEquals(before, data.trackerList.value)
+        }
+
+    @Test
+    fun move_shiftsOnePlace_clampedAtTheEnds() =
+        runTest(mainRule.dispatcher) {
+            collectState()
+            vm.move("a", -1) // already first
+            assertEquals(listOf("a", "b"), order())
+            vm.move("a", 1)
+            assertEquals(listOf("b", "a"), order())
+            vm.move("a", 5) // already last
+            assertEquals(listOf("b", "a"), order())
+            vm.move("a", -1)
+            assertEquals(listOf("a", "b"), order())
+            vm.move("zzz", 1) // unknown id: no change
+            assertEquals(listOf("a", "b"), order())
+        }
+
+    @Test
+    fun hide_archivesTheTracker_andDropsItFromTiles() =
+        runTest(mainRule.dispatcher) {
+            collectState()
+            vm.hide("a")
+            assertTrue(
+                data.trackerList.value
+                    .single { it.id == "a" }
+                    .archived,
+            )
+            assertEquals(
+                listOf("b"),
+                vm.state.value.tiles
+                    .map { it.tracker.id },
+            )
+        }
+
+    @Test
+    fun deleteTracker_asksFirst_withTheEntryCount_thenDeletesOnConfirm() =
+        runTest(mainRule.dispatcher) {
+            collectState()
+            vm.onTap(a)
+            vm.onTap(a)
+            vm.onTap(b)
+            vm.requestDeleteTracker("a")
+            assertEquals(PendingTrackerDelete("a", "Snus", 2), vm.state.value.pendingTrackerDelete)
+            assertTrue(data.deleteCalls.isEmpty())
+            vm.confirmDeleteTracker()
+            assertNull(vm.state.value.pendingTrackerDelete)
+            assertEquals(listOf("a"), data.deleteCalls)
+            assertEquals(
+                listOf("b"),
+                vm.state.value.tiles
+                    .map { it.tracker.id },
+            )
+        }
+
+    @Test
+    fun deleteTracker_dismissDeletesNothing_andUnknownIdAsksNothing() =
+        runTest(mainRule.dispatcher) {
+            collectState()
+            vm.requestDeleteTracker("a")
+            vm.dismissDeleteTracker()
+            assertNull(vm.state.value.pendingTrackerDelete)
+            vm.confirmDeleteTracker() // nothing pending
+            vm.requestDeleteTracker("zzz")
+            assertNull(vm.state.value.pendingTrackerDelete)
+            assertTrue(data.deleteCalls.isEmpty())
+        }
 }

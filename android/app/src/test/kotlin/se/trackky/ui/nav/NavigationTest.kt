@@ -147,9 +147,8 @@ class NavigationTest {
     }
 
     @Test
-    fun trackerEditor_opensFullScreen_withoutTheBottomBar() {
+    fun trackerEditor_fromTheHomeNewBox_opensFullScreen_withoutTheBottomBar() {
         show()
-        goTo("settings")
         compose.onNodeWithTag("add_tracker").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("name_field").assertExists()

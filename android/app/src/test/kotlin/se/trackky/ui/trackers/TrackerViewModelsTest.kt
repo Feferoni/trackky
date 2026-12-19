@@ -199,24 +199,4 @@ class TrackerViewModelsTest {
             vm.dismissError()
             assertNull(vm.state.value.error)
         }
-
-    @Test
-    fun reorder_andMove_persistTheOrder() =
-        runTest(mainRule.dispatcher) {
-            val vm = list()
-            vm.reorder(listOf("c", "a", "b"))
-            assertEquals(listOf("Tea", "Snus", "Leaf"), names())
-            vm.move("c", 1)
-            assertEquals(listOf("Snus", "Tea", "Leaf"), names())
-            vm.move("c", 5) // clamped to the end
-            assertEquals(listOf("Snus", "Leaf", "Tea"), names())
-            vm.move("a", -1) // already first: no change
-            assertEquals(listOf("Snus", "Leaf", "Tea"), names())
-            assertEquals(
-                listOf("a", "b", "c"),
-                vm.state.value.active
-                    .map { it.id }
-                    .sorted(),
-            )
-        }
 }

@@ -23,7 +23,7 @@ data class TrackerListState(
     val error: TrackerError? = null,
 )
 
-/** The "Trackers" management screen: reorder, archive and restore. */
+/** The Settings → Trackers tab: the hidden trackers and unhiding them (ordering and hiding live on Home). */
 class TrackerListViewModel(
     private val data: TrackkyData,
 ) : ViewModel() {
@@ -38,22 +38,6 @@ class TrackerListViewModel(
                 error = err,
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), TrackerListState())
-
-    fun reorder(orderedIds: List<String>) {
-        viewModelScope.launch { data.reorderTrackers(orderedIds) }
-    }
-
-    /** Moves [id] by [delta] places (negative is up); the keyboard/accessibility alternative to dragging. */
-    fun move(
-        id: String,
-        delta: Int,
-    ) {
-        val ids = state.value.active.map { it.id }
-        val from = ids.indexOf(id)
-        val to = (from + delta).coerceIn(0, (ids.size - 1).coerceAtLeast(0))
-        if (from < 0 || from == to) return
-        reorder(ids.toMutableList().apply { add(to, removeAt(from)) })
-    }
 
     fun archive(id: String) {
         viewModelScope.launch { report(data.setArchived(id, true)) }

@@ -153,7 +153,6 @@ fun TrackkyNavHost(
                         SettingsTab.TRACKERS -> {
                             TrackerListRoute(
                                 data = data,
-                                onNew = { nav.navigate(Routes.editTracker()) },
                                 onEdit = { id -> nav.navigate(Routes.editTracker(id)) },
                             )
                         }
