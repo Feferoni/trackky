@@ -27,6 +27,8 @@ type Tracker struct {
 	Color     string `json:"color"`
 	SortOrder int    `json:"sort_order"`
 	Archived  bool   `json:"archived"`
+	// Deleted is a tombstone: the tracker and all its events are gone. Final (cannot be undone).
+	Deleted   bool   `json:"deleted,omitempty"`
 	CreatedAt string `json:"created_at"`
 	UpdatedAt string `json:"updated_at"`
 	// DeviceID is set by the server (the device that last wrote the row); ignored in requests.

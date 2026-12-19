@@ -39,6 +39,25 @@ func TestLoad(t *testing.T) {
 		{name: "short token", env: map[string]string{"API_TOKEN": "short"}, wantErr: "too short"},
 		{name: "bad level", env: map[string]string{"API_TOKEN": goodToken, "LOG_LEVEL": "loud"}, wantErr: "LOG_LEVEL"},
 		{name: "bad bool", env: map[string]string{"API_TOKEN": goodToken, "TRUST_PROXY": "maybe"}, wantErr: "TRUST_PROXY"},
+		{name: "retention default", env: map[string]string{"API_TOKEN": goodToken}, check: func(t *testing.T, c Config) {
+			if c.TombstoneRetentionDays != 30 {
+				t.Fatalf("retention = %d", c.TombstoneRetentionDays)
+			}
+		}},
+		{name: "retention set", env: map[string]string{"API_TOKEN": goodToken, "TOMBSTONE_RETENTION_DAYS": "7"}, check: func(t *testing.T, c Config) {
+			if c.TombstoneRetentionDays != 7 {
+				t.Fatalf("retention = %d", c.TombstoneRetentionDays)
+			}
+		}},
+		{name: "retention max", env: map[string]string{"API_TOKEN": goodToken, "TOMBSTONE_RETENTION_DAYS": "3650"}, check: func(t *testing.T, c Config) {
+			if c.TombstoneRetentionDays != 3650 {
+				t.Fatalf("retention = %d", c.TombstoneRetentionDays)
+			}
+		}},
+		{name: "retention zero", env: map[string]string{"API_TOKEN": goodToken, "TOMBSTONE_RETENTION_DAYS": "0"}, wantErr: "TOMBSTONE_RETENTION_DAYS"},
+		{name: "retention negative", env: map[string]string{"API_TOKEN": goodToken, "TOMBSTONE_RETENTION_DAYS": "-5"}, wantErr: "TOMBSTONE_RETENTION_DAYS"},
+		{name: "retention too big", env: map[string]string{"API_TOKEN": goodToken, "TOMBSTONE_RETENTION_DAYS": "3651"}, wantErr: "TOMBSTONE_RETENTION_DAYS"},
+		{name: "retention not a number", env: map[string]string{"API_TOKEN": goodToken, "TOMBSTONE_RETENTION_DAYS": "30d"}, wantErr: "TOMBSTONE_RETENTION_DAYS"},
 		{name: "all problems reported", env: map[string]string{"API_TOKEN": "x", "LOG_LEVEL": "loud"}, wantErr: "LOG_LEVEL"},
 	}
 	for _, tc := range tests {

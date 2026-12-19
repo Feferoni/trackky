@@ -10,6 +10,17 @@
       "archived": false,
       "created_at": "2026-12-01T08:00:00.000Z",
       "updated_at": "2026-12-01T08:00:00.000Z"
+    },
+    {
+      "id": "b7e9d1f3-2c46-4a58-8d70-1e3f5a7b9c2d",
+      "name": "Old habit",
+      "icon": "snus",
+      "color": "#9E9E9E",
+      "sort_order": 2,
+      "archived": false,
+      "deleted": true,
+      "created_at": "2026-11-01T08:00:00.000Z",
+      "updated_at": "2026-12-19T09:30:00.000Z"
     }
   ],
   "events": [

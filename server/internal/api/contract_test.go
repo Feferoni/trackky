@@ -103,7 +103,7 @@ func TestContractEndToEnd(t *testing.T) {
 	var want model.SyncResponse
 	strictDecode(t, readFixture(t, "sync_response.json"), &want)
 
-	if w := e.sync(model.SyncRequest{DeviceID: devA, Trackers: a.Trackers}, nil); w.Code != http.StatusOK {
+	if w := e.sync(model.SyncRequest{DeviceID: devA, Trackers: a.Trackers[:1]}, nil); w.Code != http.StatusOK {
 		t.Fatalf("seed A: %d %s", w.Code, w.Body)
 	}
 	seedB := model.SyncRequest{DeviceID: devB, Trackers: want.Changes.Trackers, Events: want.Changes.Events}

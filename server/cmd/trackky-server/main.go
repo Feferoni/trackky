@@ -73,6 +73,17 @@ func run(ctx context.Context, lookup func(string) (string, bool), stdout, stderr
 		"migrations_applied", st.Applied(),
 	)
 
+	cleanupCtx, stopCleanup := context.WithCancel(ctx)
+	defer stopCleanup()
+	cleanupDone := make(chan struct{})
+	ticker := time.NewTicker(24 * time.Hour)
+	defer ticker.Stop()
+	go func() {
+		defer close(cleanupDone)
+		st.RunCleanup(cleanupCtx, log, time.Duration(cfg.TombstoneRetentionDays)*24*time.Hour, ticker.C)
+	}()
+	defer func() { stopCleanup(); <-cleanupDone }()
+
 	handler := api.New(api.Options{
 		Token: cfg.APIToken, Version: version, Commit: commit, TrustProxy: cfg.TrustProxy,
 	}, st, log, clk)

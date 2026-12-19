@@ -46,7 +46,7 @@
         "sort": 0,
         "hide": 0,
         "skipUrlSync": false,
-        "query": "SELECT name AS __text, id AS __value FROM trackers WHERE archived = 0 ORDER BY sort_order, name",
+        "query": "SELECT name AS __text, id AS __value FROM trackers WHERE archived = 0 AND deleted = 0 ORDER BY sort_order, name",
         "current": {
           "selected": true,
           "text": [

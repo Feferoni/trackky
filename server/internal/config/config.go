@@ -23,7 +23,16 @@ type Config struct {
 	// TrustProxy makes the server use the last X-Forwarded-For entry as the client IP
 	// (for rate limiting). Enable only when the server sits behind a proxy such as Caddy.
 	TrustProxy bool
+	// TombstoneRetentionDays is how long deleted trackers/events are kept before the nightly
+	// cleanup removes them for good.
+	TombstoneRetentionDays int
 }
+
+// DefaultTombstoneRetentionDays is used when TOMBSTONE_RETENTION_DAYS is unset.
+const DefaultTombstoneRetentionDays = 30
+
+// MaxTombstoneRetentionDays bounds TOMBSTONE_RETENTION_DAYS.
+const MaxTombstoneRetentionDays = 3650
 
 // Load reads the configuration through lookup (os.LookupEnv in production). All problems
 // are reported together in one error.
@@ -39,6 +48,8 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		DBPath:     get("DB_PATH", "trackky.db"),
 		APIToken:   get("API_TOKEN", ""),
 		LogLevel:   get("LOG_LEVEL", "info"),
+
+		TombstoneRetentionDays: DefaultTombstoneRetentionDays,
 	}
 	var errs []error
 	if c.APIToken == "" {
@@ -55,6 +66,14 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 			errs = append(errs, fmt.Errorf("TRUST_PROXY: %q is not a boolean", v))
 		}
 		c.TrustProxy = b
+	}
+	if v := get("TOMBSTONE_RETENTION_DAYS", ""); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > MaxTombstoneRetentionDays {
+			errs = append(errs, fmt.Errorf("TOMBSTONE_RETENTION_DAYS: %q must be a whole number of days from 1 to %d", v, MaxTombstoneRetentionDays))
+		} else {
+			c.TombstoneRetentionDays = n
+		}
 	}
 	if err := errors.Join(errs...); err != nil {
 		return Config{}, err
@@ -78,13 +97,14 @@ func (c Config) LogValue() slog.Value {
 		slog.String("api_token", c.masked()),
 		slog.String("log_level", c.LogLevel),
 		slog.Bool("trust_proxy", c.TrustProxy),
+		slog.Int("tombstone_retention_days", c.TombstoneRetentionDays),
 	)
 }
 
 // String implements fmt.Stringer with the token masked.
 func (c Config) String() string {
-	return fmt.Sprintf("listen_addr=%s db_path=%s api_token=%s log_level=%s trust_proxy=%t",
-		c.ListenAddr, c.DBPath, c.masked(), c.LogLevel, c.TrustProxy)
+	return fmt.Sprintf("listen_addr=%s db_path=%s api_token=%s log_level=%s trust_proxy=%t tombstone_retention_days=%d",
+		c.ListenAddr, c.DBPath, c.masked(), c.LogLevel, c.TrustProxy, c.TombstoneRetentionDays)
 }
 
 // GoString implements fmt.GoStringer so %#v and %+v-style dumps cannot leak the token.

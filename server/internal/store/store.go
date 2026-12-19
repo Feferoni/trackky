@@ -80,7 +80,7 @@ func (s *Store) Health(ctx context.Context) Health {
 	}
 	err := s.db.QueryRowContext(ctx, `SELECT
 		(SELECT COALESCE(MAX(version), 0) FROM schema_version),
-		(SELECT COUNT(*) FROM trackers),
+		(SELECT COUNT(*) FROM trackers WHERE deleted = 0),
 		(SELECT COUNT(*) FROM events WHERE deleted = 0),
 		(SELECT COUNT(*) FROM sync_log)`).Scan(&h.SchemaVersion, &h.Trackers, &h.Events, &h.SyncLog)
 	h.DBOK = err == nil

@@ -90,7 +90,8 @@ func (s *Store) Sync(ctx context.Context, in SyncInput) (SyncOutput, error) {
 			out.AcceptedTrackerIDs = append(out.AcceptedTrackerIDs, t.ID)
 		}
 		var existing string
-		err := tx.QueryRowContext(ctx, `SELECT updated_at FROM trackers WHERE id = ?`, t.ID).Scan(&existing)
+		var existingDeleted int
+		err := tx.QueryRowContext(ctx, `SELECT updated_at, deleted FROM trackers WHERE id = ?`, t.ID).Scan(&existing, &existingDeleted)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			seq, err := nextSeq(ctx, tx)
@@ -98,25 +99,42 @@ func (s *Store) Sync(ctx context.Context, in SyncInput) (SyncOutput, error) {
 				return out, err
 			}
 			if _, err := tx.ExecContext(ctx, `INSERT INTO trackers
-				(id, name, icon, color, sort_order, archived, created_at, updated_at, device_id, server_seq)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				t.ID, t.Name, t.Icon, t.Color, t.SortOrder, b2i(t.Archived), t.CreatedAt, t.UpdatedAt, in.DeviceID, seq); err != nil {
+				(id, name, icon, color, sort_order, archived, deleted, created_at, updated_at, device_id, server_seq)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				t.ID, t.Name, t.Icon, t.Color, t.SortOrder, b2i(t.Archived), b2i(t.Deleted), t.CreatedAt, t.UpdatedAt, in.DeviceID, seq); err != nil {
 				return out, fmt.Errorf("insert tracker: %w", err)
 			}
 			out.Inserted++
+			if t.Deleted {
+				if err := cascadeDelete(ctx, tx, t, in.DeviceID); err != nil {
+					return out, err
+				}
+			}
 		case err != nil:
 			return out, fmt.Errorf("select tracker: %w", err)
+		case existingDeleted != 0:
+			// A tombstone is final: a non-deleted write (however new) or an older one is ignored
+			// and the stored tombstone goes back so the client converges. A repeated tombstone
+			// (equal or newer) changes nothing.
+			if !t.Deleted || t.UpdatedAt < existing {
+				staleTrackers = append(staleTrackers, t.ID)
+			}
 		case t.UpdatedAt > existing:
 			seq, err := nextSeq(ctx, tx)
 			if err != nil {
 				return out, err
 			}
 			if _, err := tx.ExecContext(ctx, `UPDATE trackers SET name = ?, icon = ?, color = ?, sort_order = ?,
-				archived = ?, updated_at = ?, device_id = ?, server_seq = ? WHERE id = ?`,
-				t.Name, t.Icon, t.Color, t.SortOrder, b2i(t.Archived), t.UpdatedAt, in.DeviceID, seq, t.ID); err != nil {
+				archived = ?, deleted = ?, updated_at = ?, device_id = ?, server_seq = ? WHERE id = ?`,
+				t.Name, t.Icon, t.Color, t.SortOrder, b2i(t.Archived), b2i(t.Deleted), t.UpdatedAt, in.DeviceID, seq, t.ID); err != nil {
 				return out, fmt.Errorf("update tracker: %w", err)
 			}
 			out.Updated++
+			if t.Deleted {
+				if err := cascadeDelete(ctx, tx, t, in.DeviceID); err != nil {
+					return out, err
+				}
+			}
 		case t.UpdatedAt < existing:
 			staleTrackers = append(staleTrackers, t.ID)
 		}
@@ -124,12 +142,15 @@ func (s *Store) Sync(ctx context.Context, in SyncInput) (SyncOutput, error) {
 	}
 
 	for i, e := range in.Events {
-		var one int
-		err := tx.QueryRowContext(ctx, `SELECT 1 FROM trackers WHERE id = ?`, e.TrackerID).Scan(&one)
+		var trackerDeleted int
+		err := tx.QueryRowContext(ctx, `SELECT deleted FROM trackers WHERE id = ?`, e.TrackerID).Scan(&trackerDeleted)
 		if errors.Is(err, sql.ErrNoRows) {
 			return out, &RefError{Field: fmt.Sprintf("events[%d].tracker_id", i), Message: "unknown tracker (send it in trackers[] or sync it first)"}
 		} else if err != nil {
 			return out, fmt.Errorf("check tracker: %w", err)
+		}
+		if trackerDeleted != 0 {
+			e.Deleted = true // events of a deleted tracker are tombstones too
 		}
 		if !seen["e"+e.ID] {
 			seen["e"+e.ID] = true
@@ -254,7 +275,7 @@ type eventRow struct {
 }
 
 func queryTrackers(ctx context.Context, tx dbtx, where string, args ...any) ([]trackerRow, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id, name, icon, color, sort_order, archived, created_at, updated_at, device_id, server_seq FROM trackers `+where, args...)
+	rows, err := tx.QueryContext(ctx, `SELECT id, name, icon, color, sort_order, archived, deleted, created_at, updated_at, device_id, server_seq FROM trackers `+where, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query trackers: %w", err)
 	}
@@ -262,11 +283,12 @@ func queryTrackers(ctx context.Context, tx dbtx, where string, args ...any) ([]t
 	var out []trackerRow
 	for rows.Next() {
 		var r trackerRow
-		var archived int
-		if err := rows.Scan(&r.ID, &r.Name, &r.Icon, &r.Color, &r.SortOrder, &archived, &r.CreatedAt, &r.UpdatedAt, &r.DeviceID, &r.seq); err != nil {
+		var archived, deleted int
+		if err := rows.Scan(&r.ID, &r.Name, &r.Icon, &r.Color, &r.SortOrder, &archived, &deleted, &r.CreatedAt, &r.UpdatedAt, &r.DeviceID, &r.seq); err != nil {
 			return nil, err
 		}
 		r.Archived = archived != 0
+		r.Deleted = deleted != 0
 		out = append(out, r)
 	}
 	return out, rows.Err()
@@ -296,4 +318,41 @@ func b2i(b bool) int {
 		return 1
 	}
 	return 0
+}
+
+// cascadeDelete tombstones every live event of the (just tombstoned) tracker t, giving each a
+// new server_seq so other devices receive them through a normal pull. The event's updated_at
+// becomes the tracker's tombstone time unless the event is already newer.
+func cascadeDelete(ctx context.Context, tx dbtx, t model.Tracker, deviceID string) error {
+	rows, err := tx.QueryContext(ctx, `SELECT id, updated_at FROM events WHERE tracker_id = ? AND deleted = 0`, t.ID)
+	if err != nil {
+		return fmt.Errorf("cascade select: %w", err)
+	}
+	type ev struct{ id, updated string }
+	var evs []ev
+	for rows.Next() {
+		var e ev
+		if err := rows.Scan(&e.id, &e.updated); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		evs = append(evs, e)
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, e := range evs {
+		seq, err := nextSeq(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE events SET deleted = 1, updated_at = ?, device_id = ?, server_seq = ? WHERE id = ?`,
+			max(e.updated, t.UpdatedAt), deviceID, seq, e.id); err != nil {
+			return fmt.Errorf("cascade update: %w", err)
+		}
+	}
+	return nil
 }

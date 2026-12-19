@@ -39,13 +39,13 @@ No authentication. `HEAD` also works.
   "status": "ok",
   "version": "1.0.0",
   "commit": "abc1234",
-  "schema_version": 2,
+  "schema_version": 3,
   "db_ok": true,
   "counts": { "trackers": 2, "events": 3, "sync_log": 1 }
 }
 ```
 
-- `status`: `"ok"` or `"degraded"`. `counts.events` excludes soft-deleted events.
+- `status`: `"ok"` or `"degraded"`. `counts.trackers` excludes deleted trackers and `counts.events` excludes soft-deleted events.
 - HTTP 200 when the database answers, **503** (`status: "degraded"`, `db_ok: false`) otherwise.
 
 Fixture: `contract/health_response.json`.
@@ -85,6 +85,7 @@ Fixture: `contract/sync_request.json`.
 | `color` | string | `#RRGGBB` (hex digits of either case) |
 | `sort_order` | integer | 0..1000000 (omitted = 0) |
 | `archived` | boolean | omitted = false |
+| `deleted` | boolean | `true` = tombstone: the tracker is deleted for good (see "Deleting a tracker"). Omitted = false |
 | `created_at` | timestamp | required |
 | `updated_at` | timestamp | required; drives conflict resolution |
 
@@ -139,11 +140,48 @@ Fixture: `contract/sync_response.json`.
 - `created_at` and `id` never change after the first insert. For an existing row all other
   fields (including an event's `tracker_id`, `timestamp_utc`, `utc_offset_minutes`) are
   replaced as a unit.
-- Deleting is an update with `deleted: true` and a new `updated_at`; rows are never
-  physically removed. A newer update can un-delete.
+- Deleting is an update with `deleted: true` and a new `updated_at`. An event tombstone can be
+  undone by a newer update; a tracker tombstone cannot (see "Deleting a tracker"). Tombstones
+  are only physically removed by the retention cleanup below.
 - If the incoming row is **older** than the stored one it is ignored, and the stored (winning)
   row is returned in `changes` so the client converges.
 - A pushed row that wins gets `device_id` = the pushing device.
+
+### Deleting a tracker
+
+A tracker is deleted by sending it with `deleted: true` and a newer `updated_at` (the other
+fields are stored as sent). The server, in the same transaction:
+
+- stores the tombstone (last-write-wins like any update; an older or equal tombstone does not
+  override a newer stored row);
+- tombstones **all of the tracker's events** (`deleted: true`, `updated_at` = the tracker's
+  `updated_at` unless the event is already newer, `device_id` = the pushing device, a new
+  `server_seq` each), so other devices learn about them through a normal pull. These cascaded
+  events are not echoed to the pushing device (it deletes them locally);
+- hides the tracker and its events from `/api/health` counts and every Grafana view.
+
+**A tracker tombstone is final.** A later write for the same tracker id with `deleted` false
+(or omitted) is **ignored**, whatever its `updated_at`: the request still succeeds, the id is
+in `accepted_tracker_ids`, nothing is stored, and the stored tombstone is returned in
+`changes.trackers` so the client converges (and drops its copy). Repeating a tombstone
+(equal or newer `updated_at`) changes nothing. Events pushed for a deleted tracker are stored
+as tombstones (`deleted: true`) regardless of what they say. To "bring a tracker back", create a
+new one with a new id.
+
+### Retention cleanup
+
+Once at startup and then every 24 h the server physically removes rows tombstoned more than
+`TOMBSTONE_RETENTION_DAYS` ago (default 30, whole days 1..3650; invalid values stop the server
+at startup), judged by the row's `updated_at`: trackers with `deleted: true`, **all events of
+those trackers**, and event tombstones of live trackers. A tombstone exactly the retention old is
+kept. The count removed is logged (`tombstone cleanup`, `trackers_removed`, `events_removed`).
+The job runs beside request handling and never blocks sync on anything but SQLite's short
+write lock.
+
+Consequence: a device that stays offline longer than the retention and then pushes a purged id
+will have it accepted as a **new** row (nothing remembers the deletion), and an event for a
+purged tracker that is not in the same request is a 422 (`unknown tracker`). The app should
+drop local tombstones once the server has acknowledged them.
 
 ### Cursor semantics
 
@@ -209,12 +247,12 @@ are handled by the app.
 
 ## Server-side views (for Grafana)
 
-Created by migration 002 in the SQLite file; a local "day" is 00:00-24:00 in the **event's
+Created by migration 002 (recreated by 003 to exclude deleted trackers and their events) in the SQLite file; a local "day" is 00:00-24:00 in the **event's
 own** `utc_offset_minutes`, so DST changes and travel are handled per event.
 
 | View | Columns |
 |---|---|
-| `events_local` | `id, tracker_id, tracker (name), timestamp_utc, utc_offset_minutes, source, device_id, epoch_s, local_datetime ('YYYY-MM-DD HH:MM:SS'), date ('YYYY-MM-DD'), hour (0-23), weekday (0=Sunday..6)`; non-deleted events only |
+| `events_local` | `id, tracker_id, tracker (name), timestamp_utc, utc_offset_minutes, source, device_id, epoch_s, local_datetime ('YYYY-MM-DD HH:MM:SS'), date ('YYYY-MM-DD'), hour (0-23), weekday (0=Sunday..6)`; non-deleted events of non-deleted trackers only |
 | `daily_counts` | `tracker_id, tracker, date, count` |
 | `last_event_per_day` | `tracker_id, tracker, date, local_time ('HH:MM:SS')` |
 
