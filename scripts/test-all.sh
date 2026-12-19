@@ -77,6 +77,8 @@ elif [ ! -x "$ROOT/scripts/smoke.sh" ]; then
   skip "smoke" "scripts/smoke.sh not found"
 else
   run smoke "$ROOT/scripts/smoke.sh"
+  run gen-env "$ROOT/scripts/test-gen-env.sh"
+  run backup "$ROOT/scripts/test-backup.sh"
 fi
 
 if [ "${#FAILED[@]}" -gt 0 ]; then

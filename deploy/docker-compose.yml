@@ -64,6 +64,7 @@ services:
       TRUST_PROXY: "true" # Caddy is the only client; use its X-Forwarded-For for rate limiting
     volumes:
       - data:/data
+      - backups:/backups # `-backup` writes here (deploy/scripts/backup.sh); read-write for the server only
     healthcheck:
       test: ["CMD", "/trackky-server", "-healthcheck"]
       interval: 15s
@@ -104,7 +105,25 @@ services:
     tmpfs:
       - /tmp
 
+  # Maintenance one-shot, never started by `up` (profile "tools"): used by backup.sh (prune and
+  # verify copies) and restore.sh (copy a backup into the data volume). Runs as the server's
+  # uid so file ownership stays right; same pinned image as caddy-init; no network, no caps.
+  tools:
+    profiles: ["tools"]
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    user: "65532:65532"
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    network_mode: none
+    restart: "no"
+    entrypoint: ["sh", "-c"]
+    volumes:
+      - data:/data
+      - backups:/backups
+
 volumes:
   data:
+  backups:
   caddy-data:
   grafana-data:

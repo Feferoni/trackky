@@ -1,0 +1,15 @@
+[Unit]
+Description=trackky database backup
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+# Edit User= and the paths if the repo is not at /home/pi/trackky (see docs/pi-setup.md).
+# The user must be in the docker group.
+User=pi
+WorkingDirectory=/home/pi/trackky
+ExecStart=/home/pi/trackky/deploy/scripts/backup.sh
+# Hardening for the wrapper (the work happens in containers).
+NoNewPrivileges=true
+PrivateTmp=true

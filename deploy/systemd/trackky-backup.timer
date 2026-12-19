@@ -1,0 +1,11 @@
+[Unit]
+Description=Nightly trackky database backup
+
+[Timer]
+OnCalendar=*-*-* 03:15:00
+# Run a missed backup at the next boot (the Pi was off at 03:15).
+Persistent=true
+RandomizedDelaySec=15min
+
+[Install]
+WantedBy=timers.target

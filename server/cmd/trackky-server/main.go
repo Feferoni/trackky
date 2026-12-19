@@ -31,6 +31,13 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "-healthcheck" {
 		os.Exit(healthcheck(os.LookupEnv, os.Stderr, &http.Client{Timeout: 3 * time.Second}))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "-backup" {
+		if len(os.Args) != 3 {
+			fmt.Fprintln(os.Stderr, "usage: trackky-server -backup <path>")
+			os.Exit(2)
+		}
+		os.Exit(backup(context.Background(), os.LookupEnv, os.Args[2], os.Stdout, os.Stderr))
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	os.Exit(run(ctx, os.LookupEnv, os.Stdout, os.Stderr, nil))
@@ -130,5 +137,35 @@ func healthcheck(lookup func(string) (string, bool), stderr io.Writer, client *h
 		fmt.Fprintf(stderr, "healthcheck: status %d\n", resp.StatusCode)
 		return 1
 	}
+	return 0
+}
+
+// backup writes a consistent copy of the database (DB_PATH, default /data/trackky.db) to path
+// with VACUUM INTO. Safe while the server runs. Fails if path already exists.
+func backup(ctx context.Context, lookup func(string) (string, bool), path string, stdout, stderr io.Writer) int {
+	dbPath := "/data/trackky.db"
+	if v, ok := lookup("DB_PATH"); ok && strings.TrimSpace(v) != "" {
+		dbPath = strings.TrimSpace(v)
+	}
+	if _, err := os.Stat(dbPath); err != nil {
+		fmt.Fprintf(stderr, "backup: database %q: %v\n", dbPath, err)
+		return 1
+	}
+	st, err := store.Open(ctx, dbPath, clock.System{})
+	if err != nil {
+		fmt.Fprintf(stderr, "backup: %v\n", err)
+		return 1
+	}
+	defer func() { _ = st.Close() }()
+	if err := st.Backup(ctx, path); err != nil {
+		fmt.Fprintf(stderr, "backup: %v\n", err)
+		return 1
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		fmt.Fprintf(stderr, "backup: %v\n", err)
+		return 1
+	}
+	fmt.Fprintf(stdout, "backup ok: %s (%d bytes)\n", path, fi.Size())
 	return 0
 }

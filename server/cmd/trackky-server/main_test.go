@@ -7,11 +7,15 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/feferoni/trackky/server/internal/clock"
+	"github.com/feferoni/trackky/server/internal/store"
 )
 
 const token = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -179,5 +183,37 @@ func TestHealthcheck(t *testing.T) {
 				t.Fatalf("stderr = %q, want containing %q", errOut.String(), tc.errSub)
 			}
 		})
+	}
+}
+
+func TestBackup(t *testing.T) {
+	dir := t.TempDir()
+	db := filepath.Join(dir, "trackky.db")
+	st, err := store.Open(context.Background(), db, clock.NewFake(time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	env := lookup(map[string]string{"DB_PATH": db})
+	dst := filepath.Join(dir, "out.db")
+
+	var out, errb bytes.Buffer
+	if rc := backup(context.Background(), env, dst, &out, &errb); rc != 0 {
+		t.Fatalf("rc=%d stderr=%s", rc, errb.String())
+	}
+	if !strings.Contains(out.String(), "backup ok") {
+		t.Errorf("stdout = %q", out.String())
+	}
+	errb.Reset()
+	if rc := backup(context.Background(), env, dst, &out, &errb); rc == 0 || !strings.Contains(errb.String(), "already exists") {
+		t.Errorf("existing target: rc=%d stderr=%q", rc, errb.String())
+	}
+	errb.Reset()
+	missing := lookup(map[string]string{"DB_PATH": filepath.Join(dir, "none.db")})
+	if rc := backup(context.Background(), missing, filepath.Join(dir, "o2.db"), &out, &errb); rc == 0 {
+		t.Error("missing database should fail")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "none.db")); err == nil {
+		t.Error("backup must not create the database")
 	}
 }
