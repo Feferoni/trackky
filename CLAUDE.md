@@ -6,7 +6,7 @@ data. Everything runs on the home LAN via docker-compose (`deploy/`) behind Cadd
 
 ## Layout
 
-- `server/` Go module (`go 1.23`), pure-Go SQLite (`modernc.org/sqlite`, no cgo)
+- `server/` Go module (`go 1.27`), pure-Go SQLite (`modernc.org/sqlite`, no cgo)
 - `android/` Gradle project, minSdk 29
 - `deploy/` docker-compose, Caddyfile, Grafana provisioning, `.env.example`
 - `contract/` shared JSON fixtures for the sync API, checked by Go AND Kotlin tests

@@ -9,7 +9,7 @@ sync endpoint, with health reporting, structured logging and request tracing.
 - Out: Dockerfile and compose (003), Grafana (004), Android (005+).
 
 ## Design
-- Module `github.com/feferoni/trackky/server`, `go 1.23`, `cmd/trackky-server/main.go`,
+- Module `github.com/feferoni/trackky/server`, `go 1.27`, `cmd/trackky-server/main.go`,
   packages under `internal/` (config, store, api, clock, logging). Pure-Go SQLite
   `modernc.org/sqlite`; WAL mode, `busy_timeout`, foreign keys on.
 - Config from env: `LISTEN_ADDR` (default `:8080`), `DB_PATH`, `API_TOKEN` (required,
