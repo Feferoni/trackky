@@ -10,7 +10,16 @@ data. Everything runs on the home LAN via docker-compose (`deploy/`) behind Cadd
 - `android/` Gradle project, minSdk 29
 - `deploy/` docker-compose, Caddyfile, Grafana provisioning, `.env.example`
 - `contract/` shared JSON fixtures for the sync API, checked by Go AND Kotlin tests
-- `docs/api.md` the sync API spec; `docs/tasks/` task files; `scripts/` test and smoke scripts
+- `docs/api.md` the sync API spec; `docs/tasks/` task files; `scripts/` test, smoke, phone and Pi scripts
+- `mise.toml` pinned tools (go, java 21, shellcheck, staticcheck, govulncheck), non-secret settings
+  (`ANDROID_HOME`, `PI_SSH`, `PI_REPO`) and all tasks; personal overrides in git-ignored `mise.local.toml`
+
+## Running things
+
+Use `mise run <task>` (list them with `mise tasks`): `test`, `test:smoke`, `lint`, `ci`, `server:up`,
+`server:down`, `phone`, `phone:logs`, `phone:connect`, `pi:update`, `pi:status`, `pi:logs`, `doctor`
+(checks the machine, `--offline` skips network), `deps` (report-only: vulnerabilities and newer versions).
+Run ad-hoc tool commands with `mise exec -- <cmd>` so the pinned versions are used.
 
 ## Task file format (docs/tasks/NNN-name.md)
 

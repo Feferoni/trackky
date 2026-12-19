@@ -8,6 +8,7 @@ PI="$ROOT/scripts/pi.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 FAILURES=0
+DEFAULTS=()   # extra env for every run (PI_SSH/PI_REPO are unset unless listed)
 pass() { echo "PASS: $1"; }
 fail() { echo "FAIL: $1"; FAILURES=$((FAILURES + 1)); }
 
@@ -67,8 +68,8 @@ run() {
   local envs=()
   while [ "$1" != -- ]; do envs+=("$1"); shift; done; shift
   set +e
-  OUT="$(env "${envs[@]}" FAKE_STATE="$STATE" PATH="$BIN:$PATH" UPDATE_WAIT_SECONDS=2 \
-    TRACKKY_LOCAL_CONF="$TMP/local.conf" "$script" "$@" 2>&1)"
+  OUT="$(env -u PI_SSH -u PI_REPO "${DEFAULTS[@]}" "${envs[@]}" FAKE_STATE="$STATE" PATH="$BIN:$PATH" UPDATE_WAIT_SECONDS=2 \
+    "$script" "$@" 2>&1)"
   RC=$?
   set -e
 }
@@ -108,10 +109,20 @@ run "$UPDATE" FAKE_UP_RC=1 --
 
 # --- pi.sh
 run "$PI" X=1 -- update
-[ "$RC" -eq 2 ] && r=0 || r=1; yes_if "pi: missing local.conf exits 2 (rc=$RC)" "$r"
-case "$OUT" in *local.conf.example*) r=0 ;; *) r=1 ;; esac; yes_if "pi: missing local.conf tells how to create it" "$r"
+[ "$RC" -eq 2 ] && r=0 || r=1; yes_if "pi: unset PI_SSH exits 2 (rc=$RC)" "$r"
+case "$OUT" in *PI_SSH*mise.local.toml*) r=0 ;; *) r=1 ;; esac; yes_if "pi: unset PI_SSH tells where to set it" "$r"
+run "$PI" PI_SSH=user@192.168.1.250 -- update
+[ "$RC" -eq 2 ] && r=0 || r=1; yes_if "pi: unset PI_REPO exits 2 (rc=$RC)" "$r"
+run "$PI" 'PI_SSH=user@host;rm' 'PI_REPO=~/x' -- status
+[ "$RC" -eq 2 ] && r=0 || r=1; yes_if "pi: rejects odd characters in PI_SSH (rc=$RC)" "$r"
 
-printf 'PI_SSH=user@192.168.1.250\nPI_REPO=~/git/trackky\n' > "$TMP/local.conf"
+# An old scripts/local.conf gets a one-line migration hint (use a copy of the script in a temp tree).
+mkdir -p "$TMP/tree/scripts"; cp "$PI" "$TMP/tree/scripts/pi.sh"; : > "$TMP/tree/scripts/local.conf"
+run "$TMP/tree/scripts/pi.sh" PI_SSH=user@192.168.1.250 'PI_REPO=~/git/trackky' -- status
+case "$OUT" in *"local.conf is no longer read"*mise.local.toml*) r=0 ;; *) r=1 ;; esac; yes_if "pi: old local.conf prints a migration hint" "$r"
+yes_if "pi: old local.conf does not stop the command (rc=$RC)" "$RC"
+
+DEFAULTS=(PI_SSH=user@192.168.1.250 'PI_REPO=~/git/trackky')
 run "$PI" FAKE_AHEAD=2 -- update
 [ "$RC" -eq 1 ] && r=0 || r=1; yes_if "pi: unpushed commits refuse (rc=$RC)" "$r"
 case "$OUT" in *"push first"*) r=0 ;; *) r=1 ;; esac; yes_if "pi: refusal says 'push first'" "$r"
@@ -134,8 +145,7 @@ run "$PI" X=1 -- logs 'caddy;rm'
 run "$PI" X=1 -- bogus
 [ "$RC" -eq 2 ] && r=0 || r=1; yes_if "pi: unknown command exits 2" "$r"
 
-printf 'PI_SSH=\nPI_REPO=~/git/trackky\n' > "$TMP/local.conf"
-run "$PI" X=1 -- status
+run "$PI" PI_SSH= -- status
 [ "$RC" -eq 2 ] && r=0 || r=1; yes_if "pi: empty PI_SSH exits 2" "$r"
 
 if [ "$FAILURES" -gt 0 ]; then echo "test-pi: $FAILURES check(s) FAILED"; exit 1; fi

@@ -35,5 +35,6 @@ backups/
 *.swp
 .DS_Store
 
-# Local script settings
-scripts/local.conf
+
+# Local mise overrides
+mise.local.toml

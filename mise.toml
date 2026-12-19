@@ -1,0 +1,91 @@
+# trackky dev toolchain, settings and tasks. Run `mise install` once, then `mise tasks`.
+# No secrets here. Personal overrides go in mise.local.toml (git-ignored, see mise.local.toml.example).
+# The Pi's secrets stay in deploy/.env on the Pi.
+
+[tools]
+go = "1.27.5"
+java = "temurin-21.0.13+9.0.LTS"
+shellcheck = "0.12.0"
+"go:honnef.co/go/tools/cmd/staticcheck" = "0.8.2"
+"go:golang.org/x/vuln/cmd/govulncheck" = "1.11.0"
+
+[env]
+ANDROID_HOME = "{{env.HOME}}/Android/Sdk"
+# The Pi's shell expands a leading ~, so keep it literal.
+PI_REPO = "~/git/trackky"
+# shellcheck reports warnings and errors (the style/info notes on the older test scripts are not enforced).
+SHELLCHECK_OPTS = "-S warning"
+# PI_SSH (user@host of the Pi) has no default: set it in mise.local.toml.
+# mise loads mise.local.toml automatically and it overrides the values above.
+
+[tasks.test]
+description = "Run every test suite this machine has tools for (Go, Android, script tests)"
+run = "scripts/test-all.sh"
+
+[tasks."test:smoke"]
+description = "Run all suites plus the docker smoke test"
+run = "scripts/test-all.sh --smoke"
+
+[tasks."lint:go"]
+description = "go vet and staticcheck on the server"
+dir = "server"
+run = ["go vet ./...", "staticcheck ./..."]
+
+[tasks."lint:android"]
+description = "Android lint and ktlint"
+dir = "android"
+run = "./gradlew lint ktlintCheck"
+
+[tasks."lint:shell"]
+description = "shellcheck on scripts/*.sh and deploy/scripts/*.sh"
+run = "shellcheck scripts/*.sh deploy/scripts/*.sh"
+
+[tasks.lint]
+description = "go vet, staticcheck, Android lint + ktlint, shellcheck"
+depends = ["lint:go", "lint:android", "lint:shell"]
+
+[tasks.ci]
+description = "lint, then test"
+depends = ["lint", "test"]
+
+[tasks."server:up"]
+description = "Start the docker compose stack (deploy/)"
+dir = "deploy"
+run = "docker compose up -d --build"
+
+[tasks."server:down"]
+description = "Stop the docker compose stack (deploy/)"
+dir = "deploy"
+run = "docker compose down"
+
+[tasks.phone]
+description = "Install the debug app on the phone over wireless adb and launch it"
+run = "scripts/phone.sh install"
+
+[tasks."phone:logs"]
+description = "logcat for the running app on the phone"
+run = "scripts/phone.sh logs"
+
+[tasks."phone:connect"]
+description = "Connect adb to the phone (starts the adb server, finds it via mDNS)"
+run = "scripts/phone.sh connect"
+
+[tasks."pi:update"]
+description = "Update the Pi from GitHub (refuses if local master is ahead of origin)"
+run = "scripts/pi.sh update"
+
+[tasks."pi:status"]
+description = "docker compose ps on the Pi"
+run = "scripts/pi.sh status"
+
+[tasks."pi:logs"]
+description = "Last 100 log lines from the Pi (optional service name)"
+run = "scripts/pi.sh logs"
+
+[tasks.doctor]
+description = "Check tools, Android SDK, docker, phone and Pi access (--offline skips network checks)"
+run = "scripts/doctor.sh"
+
+[tasks.deps]
+description = "Report-only: vulnerabilities and newer versions of Go, Android, Docker and mise tools"
+run = "scripts/deps.sh"

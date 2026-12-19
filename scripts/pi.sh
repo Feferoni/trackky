@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Drive the Raspberry Pi stack from the PC over ssh. Settings (PI_SSH, PI_REPO) come from the
-# git-ignored scripts/local.conf (see scripts/local.conf.example). Never pushes.
+# environment: `mise run pi:update` sets them from mise.toml / mise.local.toml. Never pushes.
 #   pi.sh update          refuse if local master is ahead of origin/master, then run
 #                         deploy/scripts/update.sh on the Pi
 #   pi.sh status          docker compose ps on the Pi
@@ -8,12 +8,11 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CONF="${TRACKKY_LOCAL_CONF:-$ROOT/scripts/local.conf}"
 
 usage() {
   cat <<'EOT'
 usage: scripts/pi.sh update | status | logs [service]
-Needs scripts/local.conf with PI_SSH and PI_REPO (copy scripts/local.conf.example).
+Needs PI_SSH and PI_REPO in the environment (mise sets them; see mise.local.toml.example).
 Exit codes: 0 ok, 1 failure (or unpushed commits), 2 usage or missing config.
 EOT
 }
@@ -25,18 +24,14 @@ case "$cmd" in
   *) usage >&2; exit 2 ;;
 esac
 
-if [ ! -f "$CONF" ]; then
-  echo "pi: $CONF not found; copy scripts/local.conf.example to scripts/local.conf and edit it" >&2
-  exit 2
+if [ -f "$ROOT/scripts/local.conf" ]; then
+  echo "pi: scripts/local.conf is no longer read; move PI_SSH and PI_REPO to mise.local.toml (see mise.local.toml.example)" >&2
 fi
-# Parsed, not sourced: a `~` in PI_REPO must reach the Pi's shell unexpanded.
-PI_SSH="$(sed -n 's/^PI_SSH=//p' "$CONF" | tail -n 1)"
-PI_REPO="$(sed -n 's/^PI_REPO=//p' "$CONF" | tail -n 1)"
-[ -n "$PI_SSH" ] || { echo "pi: PI_SSH is not set in $CONF" >&2; exit 2; }
-[ -n "$PI_REPO" ] || { echo "pi: PI_REPO is not set in $CONF" >&2; exit 2; }
+# A `~` in PI_REPO is left unexpanded locally so the Pi's shell expands it.
+[ -n "${PI_SSH:-}" ] || { echo "pi: PI_SSH is not set (set it in mise.local.toml, see mise.local.toml.example, and run via mise)" >&2; exit 2; }
+[ -n "${PI_REPO:-}" ] || { echo "pi: PI_REPO is not set (see mise.toml)" >&2; exit 2; }
 case "$PI_SSH$PI_REPO" in *[!A-Za-z0-9@._:/~-]*) echo "pi: PI_SSH/PI_REPO contain unexpected characters" >&2; exit 2 ;; esac
 
-# PI_REPO may start with ~: leave it unexpanded locally so the Pi's shell expands it.
 remote() { ssh -o BatchMode=yes -o ConnectTimeout=10 "$PI_SSH" "$@"; }
 
 case "$cmd" in

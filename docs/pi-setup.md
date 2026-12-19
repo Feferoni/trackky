@@ -148,16 +148,18 @@ prints status and the health JSON, and shows the failing services' logs on error
 ~/git/trackky/deploy/scripts/update.sh
 ```
 
-From the PC after pushing to GitHub (set `PI_SSH` and `PI_REPO` in `scripts/local.conf`, see
-`scripts/local.conf.example`; needs an ssh key login):
+From the PC after pushing to GitHub (needs an ssh key login; copy `mise.local.toml.example` to
+`mise.local.toml` and set `PI_SSH`, `PI_REPO` defaults to `~/git/trackky`; `mise run doctor` checks it):
 
 ```sh
-scripts/pi.sh update      # refuses with "push first" if local master is ahead of origin/master
-scripts/pi.sh status      # docker compose ps on the Pi
-scripts/pi.sh logs caddy  # last 100 lines, one service or all
+mise run pi:update        # refuses with "push first" if local master is ahead of origin/master
+mise run pi:status        # docker compose ps on the Pi
+mise run pi:logs caddy    # last 100 lines, one service or all
 ```
 
-To install the app on the phone: `scripts/phone.sh` (Wireless debugging on).
+To install the app on the phone: `mise run phone` (Wireless debugging on; `mise run phone:connect`
+only connects adb). `scripts/pi.sh` and `scripts/phone.sh` also work without mise if `PI_SSH`,
+`PI_REPO` and `ANDROID_HOME` are exported.
 
 Database migrations run at server start and are logged. Take a backup first (below) when the
 update includes a migration. Container base images are pinned by digest; updating a digest is a

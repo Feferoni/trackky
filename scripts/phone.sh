@@ -3,6 +3,7 @@
 #   phone.sh connect          make sure adb has a device (start the adb server, find the phone via mDNS)
 #   phone.sh [install]        connect, ./gradlew installDebug, launch se.trackky
 #   phone.sh logs             adb logcat filtered to the app's pid
+# adb comes from $ANDROID_HOME/platform-tools (set by mise.toml) or, failing that, PATH.
 # Every adb call has a timeout. On WSL2 with mirrored networking `adb start-server` hangs
 # (connecting to a closed localhost port never fails), so the server is started in the
 # foreground-mode `adb nodaemon server` instead, in the background.
@@ -49,7 +50,15 @@ start_server() {
 has_device() { adb_t devices 2>/dev/null | awk 'NR>1 && $2=="device" {found=1} END {exit !found}'; }
 
 connect() {
-  command -v adb >/dev/null 2>&1 || die "adb not found on PATH (install Android platform-tools)"
+  if [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/platform-tools/adb" ]; then
+    PATH="$ANDROID_HOME/platform-tools:$PATH"
+  fi
+  if ! command -v adb >/dev/null 2>&1; then
+    if [ -z "${ANDROID_HOME:-}" ]; then
+      die "ANDROID_HOME is not set and adb is not on PATH (run via mise, or export ANDROID_HOME=~/Android/Sdk)"
+    fi
+    die "adb not found in $ANDROID_HOME/platform-tools (install Android platform-tools)"
+  fi
   start_server
   if has_device; then echo "phone: device already connected"; return 0; fi
   local svc addr

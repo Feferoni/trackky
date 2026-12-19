@@ -71,6 +71,8 @@ fi
 # Script tests (fakes only, no network, no docker)
 run phone-script "$ROOT/scripts/test-phone.sh"
 run pi-script "$ROOT/scripts/test-pi.sh"
+run doctor-script "$ROOT/scripts/test-doctor.sh"
+run deps-script "$ROOT/scripts/test-deps.sh"
 
 # Smoke
 if [ "$SMOKE" -eq 0 ]; then

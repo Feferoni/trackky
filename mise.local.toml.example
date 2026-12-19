@@ -1,0 +1,6 @@
+# Copy to mise.local.toml (git-ignored) and adjust. mise loads it automatically.
+# No secrets here: ssh uses your key.
+[env]
+PI_SSH = "user@192.168.1.250"
+# PI_REPO = "~/git/trackky"
+# ANDROID_HOME = "/path/to/Android/Sdk"

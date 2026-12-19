@@ -25,8 +25,8 @@ Last updated 2026-12-19 (after task 010). Task specs are in this folder; project
 - WSL is set to mirrored networking (C:\Users\ollel\.wslconfig) for adb wireless debugging; takes effect after `wsl --shutdown`.
 
 ## Environment facts
-- Go 1.27.5 is in /usr/local/go. staticcheck and govulncheck are not installed; run them with `go run honnef.co/go/tools/cmd/staticcheck@latest ./...` and `go run golang.org/x/vuln/cmd/govulncheck@latest ./...`.
-- Android SDK: ~/Android/Sdk (`android/local.properties` points there and is git-ignored). Gradle runs on JDK 25 but compiles with JDK 21 (/usr/lib/jvm/java-21-openjdk-amd64). JDK 25 has no javac, so keep JDK 21 installed.
+- Tools are pinned in `mise.toml` (go 1.27.5, java temurin 21, shellcheck 0.12.0, staticcheck 0.8.2, govulncheck 1.11.0). mise lives in ~/.local/bin and is not activated in non-interactive shells: use `~/.local/bin/mise run <task>` or `mise exec -- <cmd>`. Run `mise trust` once per checkout. `mise run doctor --offline` checks the machine. `PI_SSH` goes in the git-ignored `mise.local.toml` (see `mise.local.toml.example`).
+- Android SDK: ~/Android/Sdk (`android/local.properties` points there and is git-ignored). Under mise Gradle runs on the pinned Temurin 21; without mise it falls back to the system JDKs (JDK 25 has no javac, keep JDK 21 installed).
 - No emulator. UI tests run on the JVM with Robolectric.
 - Docker 29 works without sudo (docker.io, compose v2, buildx; no QEMU, so arm64 images are cross-compiled).
 - Permission rules deny reading `**/.env` and `**/.env.*`, and that includes `deploy/.env.example`. The user edits that file.

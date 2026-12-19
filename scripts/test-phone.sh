@@ -48,7 +48,7 @@ run() {
   local envs=()
   while [ "$1" != -- ]; do envs+=("$1"); shift; done; shift
   set +e
-  OUT="$(env "${envs[@]}" FAKE_STATE="$STATE" PATH="$BIN:$PATH" PHONE_ANDROID_DIR="$ANDROID" \
+  OUT="$(env -u ANDROID_HOME "${envs[@]}" FAKE_STATE="$STATE" PATH="$BIN:$PATH" PHONE_ANDROID_DIR="$ANDROID" \
     PHONE_ADB_TIMEOUT=5 PHONE_RETRY_SLEEP=0 "$PHONE" "$@" 2>&1)"
   RC=$?
   set -e
@@ -72,7 +72,7 @@ has_call 'monkey -p se.trackky' && r=0 || r=1; expect "install launches se.track
 run X=1 -- connect
 expect "connect succeeds without a device (rc=$RC)" "$RC"
 rm -rf "$STATE"; mkdir -p "$STATE"; touch "$STATE/server" "$STATE/connected"
-set +e; OUT="$(FAKE_STATE="$STATE" PATH="$BIN:$PATH" PHONE_ADB_TIMEOUT=5 "$PHONE" connect 2>&1)"; RC=$?; set -e
+set +e; OUT="$(env -u ANDROID_HOME FAKE_STATE="$STATE" PATH="$BIN:$PATH" PHONE_ADB_TIMEOUT=5 "$PHONE" connect 2>&1)"; RC=$?; set -e
 expect "attached device: connect succeeds" "$RC"
 has_call 'mdns|^connect' && r=1 || r=0; expect "attached device: no mdns lookup or connect" "$r"
 has_call 'nodaemon' && r=1 || r=0; expect "running server: not restarted" "$r"
@@ -102,6 +102,18 @@ run X=1 -- bogus
 [ "$RC" -eq 2 ] && r=0 || r=1; expect "unknown command exits 2" "$r"
 run X=1 -- --help
 [ "$RC" -eq 0 ] && r=0 || r=1; expect "--help exits 0" "$r"
+
+# 8. ANDROID_HOME: adb is taken from $ANDROID_HOME/platform-tools; clear errors when it is missing.
+mkdir -p "$TMP/sdk/platform-tools"; cp "$BIN/adb" "$TMP/sdk/platform-tools/adb"
+rm -rf "$STATE"; mkdir -p "$STATE"; touch "$STATE/server" "$STATE/connected"
+set +e; OUT="$(ANDROID_HOME="$TMP/sdk" FAKE_STATE="$STATE" PATH="/usr/bin:/bin" PHONE_ADB_TIMEOUT=5 "$PHONE" connect 2>&1)"; RC=$?; set -e
+expect "ANDROID_HOME: adb found in platform-tools without PATH (rc=$RC)" "$RC"
+set +e; OUT="$(env -u ANDROID_HOME FAKE_STATE="$STATE" PATH="/usr/bin:/bin" "$PHONE" connect 2>&1)"; RC=$?; set -e
+[ "$RC" -eq 1 ] && r=0 || r=1; expect "no adb, no ANDROID_HOME: exit 1" "$r"
+case "$OUT" in *ANDROID_HOME*) r=0 ;; *) r=1 ;; esac; expect "no adb, no ANDROID_HOME: message names ANDROID_HOME" "$r"
+set +e; OUT="$(ANDROID_HOME="$TMP/nosdk" FAKE_STATE="$STATE" PATH="/usr/bin:/bin" "$PHONE" connect 2>&1)"; RC=$?; set -e
+[ "$RC" -eq 1 ] && r=0 || r=1; expect "ANDROID_HOME without adb: exit 1" "$r"
+case "$OUT" in *"$TMP/nosdk/platform-tools"*) r=0 ;; *) r=1 ;; esac; expect "ANDROID_HOME without adb: message names the directory" "$r"
 
 # 7. logs: filtered to the app's pid; not running -> error.
 run X=1 -- logs
