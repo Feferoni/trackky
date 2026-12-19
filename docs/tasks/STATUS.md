@@ -33,4 +33,4 @@ Last updated 2026-12-19. Task specs are in this folder; project rules are in /CL
 
 ## How the work is run
 - Each task goes to a Sonnet subagent, one task per agent. The prompt names CLAUDE.md, the task file, the files in scope, and the machine facts above.
-- The agent does not commit. The main session re-runs Verify, reports back, and commits only when the user asks. Commit messages carry no AI attribution.
+- The subagent commits its own work once Verify passes, following the Commits section of CLAUDE.md. The main session re-runs Verify and reviews the result. Nobody pushes except the user.

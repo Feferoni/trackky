@@ -21,7 +21,19 @@ data. Everything runs on the home LAN via docker-compose (`deploy/`) behind Cadd
 - Depends on: task IDs
 
 Work only on files in scope. If a task needs something out of scope, stop and say so.
-Do not commit or push; the user does that.
+
+## Commits
+- A subagent that finished a task commits its own work, once its Verify commands pass.
+- Stage only the files you changed, by explicit path (`git add <paths>`), never `git add -A` or
+  `git add .`: other agents may be working in the same tree at the same time.
+- Before committing, check `git diff --cached --name-only`: no `.env`, `local.properties`,
+  keystores, `*.db` or build output.
+- One commit per task (follow-up fixes may be a separate commit). Subject like
+  `Add home-screen widget (task 008)`, then a short bullet list of what changed. No AI
+  attribution lines (no Co-Authored-By, no "Generated with").
+- If the commit fails on `index.lock`, wait a moment and retry; never delete the lock file.
+- Never push, amend, rebase or touch commits you did not make. Pushing is up to the user.
+- Report the commit hash.
 
 ## Rules for every task
 
