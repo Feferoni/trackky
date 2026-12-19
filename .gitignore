@@ -1,0 +1,36 @@
+# Go
+/server/bin/
+*.exe
+*.test
+*.out
+coverage.*
+vendor/
+
+# Gradle / Android
+build/
+.gradle/
+local.properties
+*.jks
+*.keystore
+*.apk
+*.aab
+captures/
+.cxx/
+
+# Secrets and runtime data
+deploy/.env
+.env
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.bak
+*.backup
+backups/
+
+# IDE / OS
+.idea/
+*.iml
+.vscode/
+*.swp
+.DS_Store
