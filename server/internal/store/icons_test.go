@@ -141,7 +141,15 @@ func TestMigration004WithData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mustSync(t, old, SyncInput{DeviceID: devA, Trackers: []model.Tracker{tracker(trk1, "Snus", testNow.Add(-time.Hour))}})
+	ts0 := ts(testNow.Add(-time.Hour))
+	for _, q := range []string{
+		`INSERT INTO trackers (id, name, icon, color, created_at, updated_at, device_id, server_seq) VALUES ('` + trk1 + `', 'Snus', 'snus', '#112233', '` + ts0 + `', '` + ts0 + `', '` + devA + `', 1)`,
+		`UPDATE server_state SET seq = 1`,
+	} {
+		if _, err := old.db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
 	_ = old.Close()
 
 	s, err := Open(ctx, path, clk)
@@ -149,7 +157,7 @@ func TestMigration004WithData(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = s.Close() }()
-	if got := s.Applied(); len(got) != 2 || got[0] != 4 || got[1] != 5 {
+	if got := s.Applied(); len(got) != 3 || got[0] != 4 || got[1] != 5 || got[2] != 6 {
 		t.Fatalf("applied = %v", got)
 	}
 	var n int
@@ -159,7 +167,7 @@ func TestMigration004WithData(t *testing.T) {
 	if out := pull(t, s, devB, 0); len(out.Trackers) != 1 {
 		t.Fatalf("trackers lost: %+v", out)
 	}
-	if LatestVersion() != 5 {
+	if LatestVersion() != 6 {
 		t.Fatalf("LatestVersion = %d", LatestVersion())
 	}
 }

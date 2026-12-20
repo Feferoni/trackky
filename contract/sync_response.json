@@ -19,6 +19,21 @@
         "archived": false,
         "created_at": "2026-12-02T09:00:00.000Z",
         "updated_at": "2026-12-02T09:00:00.000Z",
+        "fields": [
+          {
+            "id": "4b2e1d63-9e58-4f2a-8c71-6d3f0e82a915",
+            "name": "Cost per coffee",
+            "kind": "money",
+            "value": "5"
+          }
+        ],
+        "cost_formula": {
+          "items": [
+            {
+              "field": "4b2e1d63-9e58-4f2a-8c71-6d3f0e82a915"
+            }
+          ]
+        },
         "device_id": "9b2e4a71-3c58-4f1d-8a60-d7e5c3b19f24"
       },
       {
@@ -31,6 +46,8 @@
         "deleted": true,
         "created_at": "2026-12-03T09:00:00.000Z",
         "updated_at": "2026-12-19T07:00:00.000Z",
+        "fields": [],
+        "cost_formula": null,
         "device_id": "9b2e4a71-3c58-4f1d-8a60-d7e5c3b19f24"
       }
     ],
@@ -44,6 +61,8 @@
         "deleted": false,
         "created_at": "2026-12-19T08:00:00.100Z",
         "updated_at": "2026-12-19T08:00:00.100Z",
+        "cost_micros": 5000000,
+        "currency": "SEK",
         "device_id": "9b2e4a71-3c58-4f1d-8a60-d7e5c3b19f24"
       }
     ]

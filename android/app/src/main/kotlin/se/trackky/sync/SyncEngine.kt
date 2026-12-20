@@ -164,6 +164,14 @@ class SyncEngine(
                         val tombstones = trackers.filter { it.deleted }
                         for (t in tombstones) Timber.i("sync: pushing tombstone tracker=%s", t.id)
                         val sent = events.filter { it.id in accepted }
+                        Timber.i(
+                            "sync: request=%s events pushed=%d with_cost=%d pulled=%d with_cost=%d",
+                            requestId,
+                            sent.size,
+                            sent.count { it.costMicros != null },
+                            response.changes.events.size,
+                            response.changes.events.count { it.costMicros != null },
+                        )
                         local.markPushed(sent)
                         local.purgeTombstones(tombstones.map { it.id }.filter { it in acceptedTrackers })
                         pushed += sent.size

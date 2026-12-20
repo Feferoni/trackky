@@ -72,6 +72,10 @@ fun DiagnosticsScreen(
                     Text(stringResource(R.string.diagnostics_device, snap.app.deviceModel))
                     Text(stringResource(R.string.diagnostics_device_id, snap.deviceId))
                     Text(
+                        stringResource(R.string.diagnostics_currency, snap.currency),
+                        Modifier.testTag("diag_currency"),
+                    )
+                    Text(
                         stringResource(
                             R.string.diagnostics_counts,
                             snap.counts.trackers,

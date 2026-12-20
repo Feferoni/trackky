@@ -148,6 +148,7 @@ func Validate(req *model.SyncRequest, now time.Time) []model.FieldError {
 		}
 		validateTime(&fe, p+"created_at", t.CreatedAt, maxTS)
 		validateTime(&fe, p+"updated_at", t.UpdatedAt, maxTS)
+		validateTrackerCost(&fe, p, &t)
 	}
 	for i, e := range req.Events {
 		if i >= MaxEventsPerRequest {
@@ -173,8 +174,46 @@ func Validate(req *model.SyncRequest, now time.Time) []model.FieldError {
 		}
 		validateTime(&fe, p+"created_at", e.CreatedAt, maxTS)
 		validateTime(&fe, p+"updated_at", e.UpdatedAt, maxTS)
+		validateEventCost(&fe, p, &e)
 	}
 	return fe.list
+}
+
+// validateTrackerCost checks fields and cost_formula (task 043). They are sent together or not at
+// all, so a formula can never point at a field the same push removed.
+func validateTrackerCost(fe *fieldErrors, p string, t *model.Tracker) {
+	if t.FieldsPresent != t.FormulaPresent {
+		fe.add(p+"fields", "fields and cost_formula must be sent together")
+		return
+	}
+	if !t.FieldsPresent {
+		return
+	}
+	if t.Fields == nil {
+		fe.add(p+"fields", "must be an array")
+		return
+	}
+	for _, pr := range model.ValidateFields(t.Fields) {
+		fe.add(p+"fields"+pr.Path, pr.Message)
+	}
+	if t.CostFormula != nil {
+		for _, pr := range model.ValidateFormula(t.CostFormula, t.Fields) {
+			fe.add(p+"cost_formula."+pr.Path, pr.Message)
+		}
+	}
+}
+
+func validateEventCost(fe *fieldErrors, p string, e *model.Event) {
+	if (e.CostMicros == nil) != (e.Currency == nil) {
+		fe.add(p+"cost_micros", "cost_micros and currency must both be set or both be null")
+		return
+	}
+	if e.CostMicros != nil && (*e.CostMicros < 0 || *e.CostMicros > model.MaxCostMicros) {
+		fe.add(p+"cost_micros", fmt.Sprintf("must be between 0 and %d", int64(model.MaxCostMicros)))
+	}
+	if e.Currency != nil && !model.ValidCurrency(*e.Currency) {
+		fe.add(p+"currency", "must be 3 upper-case letters (ISO 4217)")
+	}
 }
 
 func validateName(fe *fieldErrors, field, name string) {

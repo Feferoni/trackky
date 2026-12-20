@@ -1,6 +1,7 @@
 package se.trackky.data
 
 import kotlinx.coroutines.flow.Flow
+import se.trackky.cost.CostSetup
 
 /** What the UI needs from the data layer; [TrackkyRepository] is the real implementation. */
 interface TrackkyData {
@@ -12,18 +13,24 @@ interface TrackkyData {
 
     suspend fun tracker(id: String): Tracker?
 
-    /** Adds an active tracker at the end of the list. Every refusal is reported as [TrackerResult.Invalid]. */
+    /**
+     * Adds an active tracker at the end of the list. Every refusal is reported as [TrackerResult.Invalid].
+     * [cost] sets the tracker's fields and cost formula (task 043); null means none.
+     */
     suspend fun createTracker(
         name: String,
         icon: String,
         color: Int,
+        cost: CostSetup? = null,
     ): TrackerResult
 
+    /** [cost] replaces the fields and the cost formula; null leaves them as they are. */
     suspend fun updateTracker(
         id: String,
         name: String,
         icon: String,
         color: Int,
+        cost: CostSetup? = null,
     ): TrackerResult
 
     suspend fun setArchived(

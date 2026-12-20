@@ -45,6 +45,8 @@ data class DiagnosticsSnapshot(
     val timeFormat: String = "phone",
     /** The stored Settings layout (`tabs` or `list`). */
     val settingsLayout: String = "tabs",
+    /** The currency code stamped on new taps (task 043). */
+    val currency: String = "",
 )
 
 /** What the Diagnostics screen needs; the real one is [DefaultDiagnostics]. */
@@ -84,6 +86,7 @@ class DefaultDiagnostics(
     private val lockScreen: () -> LockScreenStatus = { LockScreenStatus(false, 0, false) },
     private val timeFormat: () -> String = { "phone" },
     private val settingsLayout: () -> String = { "tabs" },
+    private val currency: () -> String = { "" },
 ) : DiagnosticsSource {
     override suspend fun snapshot(): DiagnosticsSnapshot =
         withContext(Dispatchers.IO) {
@@ -96,6 +99,7 @@ class DefaultDiagnostics(
                 lockScreen(),
                 timeFormat(),
                 settingsLayout(),
+                currency(),
             )
         }
 
@@ -142,6 +146,7 @@ object InfoText {
             appendLine("notifications granted: ${s.lockScreen.notificationsGranted}")
             appendLine("time format: ${s.timeFormat}")
             appendLine("settings layout: ${s.settingsLayout}")
+            appendLine("currency: ${s.currency}")
             appendLine()
             appendLine("last sync:")
             appendLine(s.lastSync?.toDisplayText() ?: "none yet")

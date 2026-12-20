@@ -45,6 +45,37 @@ class MigrationTest {
     }
 
     @Test
+    fun migration2to3_addsFieldsAndCost_keepingEveryRow_withNullCost() {
+        helper.createDatabase("migration-23.db", 2).apply {
+            execSQL(
+                "INSERT INTO tracker (id, name, icon, color, sortOrder, archived, createdAt, updatedAt, deleted) " +
+                    "VALUES ('t1', 'Snus', 'snus', 0, 0, 0, 1, 1, 0)",
+            )
+            execSQL(
+                "INSERT INTO event (id, trackerId, timestampUtc, utcOffsetMinutes, source, deleted, synced, " +
+                    "createdAt, updatedAt) VALUES ('e1', 't1', 5, 60, 'app', 0, 1, 5, 5)",
+            )
+            close()
+        }
+        val db = helper.runMigrationsAndValidate("migration-23.db", 3, true, TrackkyDatabase.MIGRATION_2_3)
+        db.query("SELECT name, fields, costFormula FROM tracker").use {
+            assertTrue(it.moveToFirst())
+            assertEquals("Snus", it.getString(0))
+            assertEquals("[]", it.getString(1))
+            assertTrue(it.isNull(2))
+        }
+        db.query("SELECT id, timestampUtc, utcOffsetMinutes, costMicros, currency FROM event").use {
+            assertTrue(it.moveToFirst())
+            assertEquals("e1", it.getString(0))
+            assertEquals(5L, it.getLong(1))
+            assertEquals(60, it.getInt(2))
+            assertTrue(it.isNull(3))
+            assertTrue(it.isNull(4))
+        }
+        db.close()
+    }
+
+    @Test
     fun version1_schemaIsValid_andReopens() {
         helper.createDatabase("migration-test.db", 1).close()
         helper.runMigrationsAndValidate("migration-test.db", 1, true).close()
@@ -94,14 +125,14 @@ class MigrationTest {
     /** Every exported version that can hold rows is migrated to the current one: nothing is added, removed or changed. */
     @Test
     fun updatingFromEveryVersion_keepsEveryTrackerAndEventUnchanged_andSeedsNothing() {
-        for (from in listOf(1, 2)) {
+        for (from in listOf(1, 2, 3)) {
             val name = "keep-v$from.db"
             val before =
                 helper.createDatabase(name, from).let { db ->
                     insertUserData(db, withDeleted = from >= 2)
                     dump(db).also { db.close() }
                 }
-            val migrated = helper.runMigrationsAndValidate(name, 2, true, *TrackkyDatabase.MIGRATIONS)
+            val migrated = helper.runMigrationsAndValidate(name, 3, true, *TrackkyDatabase.MIGRATIONS)
             // The tracker table is unchanged, tombstone flags aside (the 1 -> 2 column defaults to live).
             assertEquals("v$from trackers", before.first, dump(migrated).first)
             assertEquals("v$from events", before.second, dump(migrated).second)

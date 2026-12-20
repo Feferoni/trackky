@@ -13,6 +13,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.rules.TestWatcher
 import org.junit.runner.Description
 import se.trackky.FakeClock
+import se.trackky.cost.CostSetup
 import se.trackky.data.Event
 import se.trackky.data.EventQuery
 import se.trackky.data.EventSource
@@ -71,8 +72,10 @@ class FakeTrackkyData(
         name: String,
         icon: String,
         color: Int,
+        cost: CostSetup?,
     ): TrackerResult {
         check(null, name, icon, color)?.let { return invalid(it) }
+        TrackerRules.costError(cost)?.let { return invalid(it) }
         val t =
             Tracker(
                 "n${counter++}",
@@ -83,6 +86,8 @@ class FakeTrackkyData(
                 false,
                 clock.now().toEpochMilli(),
                 clock.now().toEpochMilli(),
+                fields = cost?.fields.orEmpty(),
+                costFormula = cost?.formula,
             )
         trackerList.value = trackerList.value + t
         return TrackerResult.Saved(t)
@@ -93,15 +98,19 @@ class FakeTrackkyData(
         name: String,
         icon: String,
         color: Int,
+        cost: CostSetup?,
     ): TrackerResult {
         val current = tracker(id) ?: return invalid(TrackerError.NOT_FOUND)
         check(id, name, icon, color)?.let { return invalid(it) }
+        TrackerRules.costError(cost)?.let { return invalid(it) }
         val t =
             current.copy(
                 name = TrackerRules.normalizeName(name),
                 icon = icon,
                 color = color,
                 updatedAt = clock.now().toEpochMilli(),
+                fields = cost?.fields ?: current.fields,
+                costFormula = if (cost != null) cost.formula else current.costFormula,
             )
         trackerList.value = trackerList.value.map { if (it.id == id) t else it }
         return TrackerResult.Saved(t)

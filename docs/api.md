@@ -86,6 +86,8 @@ Fixture: `contract/sync_request.json`.
 | `sort_order` | integer | 0..1000000 (omitted = 0) |
 | `archived` | boolean | omitted = false |
 | `deleted` | boolean | `true` = tombstone: the tracker is deleted for good (see "Deleting a tracker"). Omitted = false |
+| `fields` | array of Field | 0-10 user fields (task 043, see "Fields and cost"). **Sent together with `cost_formula` or not at all**; when both keys are missing the stored values are left unchanged (old clients). Responses always carry both. |
+| `cost_formula` | Group or `null` | How the cost per tap is worked out from `fields`; `null` = no cost. |
 | `created_at` | timestamp | required |
 | `updated_at` | timestamp | required; drives conflict resolution |
 
@@ -99,6 +101,8 @@ Fixture: `contract/sync_request.json`.
 | `utc_offset_minutes` | integer | The device's UTC offset **at that moment**, -840..840 (e.g. 60 for CET, 120 for CEST, 330 for India). **Required**: a missing or `null` value is a 422 (`events[i].utc_offset_minutes`: `is required`); an explicit `0` is valid. |
 | `source` | string | `app`, `widget`, `tile` or `notification` (the lock-screen buttons, added in task 041) |
 | `deleted` | boolean | `true` = soft delete (tombstone). Omitted = false |
+| `cost_micros` | integer or `null` | What the tap cost when it was logged, in 1/1,000,000 of the currency unit (2.30 SEK = `2300000`), 0..10^12. `null` or omitted = no cost. Set together with `currency`. |
+| `currency` | string or `null` | ISO 4217 code of `cost_micros`: exactly 3 upper-case ASCII letters. `null` exactly when `cost_micros` is `null`. |
 | `created_at` | timestamp | required |
 | `updated_at` | timestamp | required; drives conflict resolution |
 
@@ -106,6 +110,48 @@ Fixture: `contract/sync_request.json`.
 
 **Changelog.** Source `notification` (task 041) is new: a server older than migration 005 answers 422 or 500 for
 it, so deploy the server before an app that sends it (`full:deploy:*` already deploys the Pi first).
+
+**Changelog (task 043).** Trackers gain `fields` and `cost_formula`, events gain `cost_micros` and `currency`
+(migration 006; deploy the server before an app that sends them). Compatibility with old clients: a tracker
+without both keys keeps its stored fields and formula, an event update without the cost keys keeps its stored
+cost, and a new event without them stores null.
+
+### Fields and cost
+
+**Field** `{id, name, kind, value}`:
+
+| Member | Rules |
+|---|---|
+| `id` | UUID, unique within the tracker (a rename keeps references to it) |
+| `name` | 1-40 characters, no control characters, not blank; unique within the tracker when trimmed and lower-cased |
+| `kind` | `money`, `number` or `text`. At most one `money` field per tracker; it is in the app's currency |
+| `value` | `money`/`number`: a non-negative decimal string (digits, optionally `.` and more digits; at most 40 characters and at most 18 significant digits, i.e. the digits left after removing the point and leading zeros), or `""` for "not set". `text`: at most 200 characters, no control characters |
+
+**Cost formula** (`cost_formula`) is structured JSON, never a string to parse:
+
+```
+group   = {"items": [operand, op, operand, op, operand, ...]}   // odd length, at least 1 operand
+operand = {"field": "<uuid>"} | {"const": "<decimal>"} | {"group": group}
+op      = {"op": "add" | "sub" | "mul" | "div"}
+```
+
+- A `field` is the `id` of a `money` or `number` field of the same tracker; a `const` is a non-negative decimal
+  (same rule as a value, not empty). Each item has exactly one member. Groups are never empty and items
+  alternate operand, op, operand. At most 20 operands in total (brackets not counted) and bracket depth at
+  most 4 (the outer group is depth 0).
+- Evaluation (the app does it when it logs a tap; the server only validates the shape and has the same
+  evaluator, `model.ComputeCost`, for its tests): exact fractions, usual precedence (brackets, then `mul`/`div`,
+  then `add`/`sub`, left to right within a level), one `HALF_EVEN` rounding to micros at the end. The result
+  must be >= 0 and <= 10^12 micros; division by zero (also through a bracket), an empty value or a missing field
+  make the cost not computable, and then the event gets `cost_micros: null`. The server does **not** reject a
+  stored formula that is not computable right now (a value may have been cleared on another device).
+- `contract/cost_cases.json` pins the results and error codes (`division_by_zero`, `negative`, `over_cap`,
+  `missing_field`, `empty_value`, `invalid`) and the decimal rule for both Go and Kotlin.
+- A price change affects new taps only: the cost is stamped on each event when it is created and never
+  recomputed on sync; editing an event's time keeps it. Changing the currency setting stamps the new code on
+  new events only.
+- Validation errors are the normal 422 with `details` paths such as `trackers[0].fields[1].kind`,
+  `trackers[0].cost_formula.items[2].field`, `events[0].cost_micros` and `events[0].currency`.
 
 The whole request is **atomic and validated up front**: if anything is invalid nothing is
 stored (422), and a request that is accepted is stored completely.
@@ -311,14 +357,16 @@ are handled by the app.
 
 ## Server-side views (for Grafana)
 
-Created by migration 002 (recreated by 003 to exclude deleted trackers and their events, and by 005 when `events` was rebuilt for the `notification` source) in the SQLite file; a local "day" is 00:00-24:00 in the **event's
+Created by migration 002 (recreated by 003 to exclude deleted trackers and their events, by 005 when `events` was rebuilt for the `notification` source, and by 006 for the cost columns) in the SQLite file; a local "day" is 00:00-24:00 in the **event's
 own** `utc_offset_minutes`, so DST changes and travel are handled per event.
 
 | View | Columns |
 |---|---|
-| `events_local` | `id, tracker_id, tracker (name), timestamp_utc, utc_offset_minutes, source, device_id, epoch_s, local_datetime ('YYYY-MM-DD HH:MM:SS'), date ('YYYY-MM-DD'), hour (0-23), weekday (0=Sunday..6)`; non-deleted events of non-deleted trackers only |
+| `events_local` | `id, tracker_id, tracker (name), timestamp_utc, utc_offset_minutes, source, device_id, cost_micros, currency, epoch_s, local_datetime ('YYYY-MM-DD HH:MM:SS'), date ('YYYY-MM-DD'), hour (0-23), weekday (0=Sunday..6)`; non-deleted events of non-deleted trackers only |
 | `daily_counts` | `tracker_id, tracker, date, count` |
 | `last_event_per_day` | `tracker_id, tracker, date, local_time ('HH:MM:SS')` |
+| `daily_cost` | `tracker_id, tracker, date, currency, cost_micros (sum), count`; one row per tracker, local date and currency, only events that have a cost (`count` = how many). Divide `cost_micros` by 1,000,000 for the currency unit. |
+| `tracker_fields` | `tracker_id, tracker, field_id, field, kind, value_text, value_num, position`; one row per field of each non-deleted tracker. `value_text` is the exact string, `value_num` the decimal as REAL (display only; NULL for text and for an empty value), `position` the 0-based order |
 
 ## Limits and operational limits
 

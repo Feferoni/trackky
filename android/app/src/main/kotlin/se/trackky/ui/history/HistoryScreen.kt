@@ -32,6 +32,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -48,6 +49,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import se.trackky.Clock
 import se.trackky.R
 import se.trackky.SystemClock
+import se.trackky.cost.MoneyFormat
 import se.trackky.data.EventSource
 import se.trackky.data.TrackkyData
 import se.trackky.display.currentTimeFormatter
@@ -289,7 +291,10 @@ private fun HistoryRowView(
     val haptic = LocalHapticFeedback.current
     val time = currentTimeFormatter().time(row.time)
     val source = row.source?.let { stringResource(sourceLabel(it)) }.orEmpty()
-    val description = stringResource(R.string.history_row, row.trackerName, time, source)
+    val locale = LocalConfiguration.current.locales[0]
+    val cost = row.cost?.let { MoneyFormat.format(it.micros, it.currency, locale) }
+    val base = stringResource(R.string.history_row, row.trackerName, time, source)
+    val description = if (cost == null) base else "$base, $cost"
     val tap = { if (selecting) actions.onToggle(row.id) }
     val hold = {
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -326,10 +331,15 @@ private fun HistoryRowView(
             TrackerIcon(row.icon)
         }
         Text(row.trackerName, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        Text(
-            if (source.isEmpty()) time else "$time · $source",
-            style = MaterialTheme.typography.bodyMedium,
-        )
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                if (source.isEmpty()) time else "$time · $source",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            if (cost != null) {
+                Text(cost, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("cost_${row.id}"))
+            }
+        }
     }
 }
 

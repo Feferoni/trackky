@@ -237,6 +237,7 @@ private fun TrackkyNavGraph(
                     data = data,
                     trackerId = entry.arguments?.getString(Routes.ID_ARG),
                     onDone = { nav.popBackStack() },
+                    currency = display.timeFormats.currency,
                 )
             }
         }

@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -134,5 +135,32 @@ class DisplaySettingsTest {
             Timber.uproot(tree)
         }
         assertEquals(listOf("Settings layout: list"), lines)
+    }
+
+    @Test
+    fun currency_isStored_andChangesNothingElse() =
+        runTest(UnconfinedTestDispatcher()) {
+            val vm = DisplaySettingsViewModel(services)
+            backgroundScope.launch { vm.state.collect {} }
+            assertEquals("SEK", vm.state.value.currency)
+            vm.onCurrency("EUR")
+            vm.onCurrency("not-a-code")
+            vm.onCurrency("XXQ")
+            assertEquals("EUR", store.currency.value)
+            assertEquals("EUR", vm.state.value.currency)
+            assertEquals(0, changes) // only new taps are affected: no redraw
+        }
+
+    @Test
+    fun currencyList_isSearchable_andPicksACode() {
+        val picked = mutableListOf<String>()
+        compose.setContent {
+            TrackkyTheme { DisplayGeneral(DisplayState(currency = "SEK"), {}, {}, { picked += it }) }
+        }
+        compose.onNodeWithTag("currency_current").assertExists()
+        compose.onNodeWithTag("currency_change").performClick()
+        compose.onNodeWithTag("currency_search").performTextInput("kuwait")
+        compose.onNodeWithTag("currency_KWD").performClick()
+        assertEquals(listOf("KWD"), picked)
     }
 }

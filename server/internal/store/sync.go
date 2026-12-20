@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -98,10 +99,14 @@ func (s *Store) Sync(ctx context.Context, in SyncInput) (SyncOutput, error) {
 			if err != nil {
 				return out, err
 			}
+			fieldsJSON, formulaJSON, err := costColumns(t)
+			if err != nil {
+				return out, err
+			}
 			if _, err := tx.ExecContext(ctx, `INSERT INTO trackers
-				(id, name, icon, color, sort_order, archived, deleted, created_at, updated_at, device_id, server_seq)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				t.ID, t.Name, t.Icon, t.Color, t.SortOrder, b2i(t.Archived), b2i(t.Deleted), t.CreatedAt, t.UpdatedAt, in.DeviceID, seq); err != nil {
+				(id, name, icon, color, sort_order, archived, deleted, created_at, updated_at, device_id, server_seq, fields, cost_formula)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				t.ID, t.Name, t.Icon, t.Color, t.SortOrder, b2i(t.Archived), b2i(t.Deleted), t.CreatedAt, t.UpdatedAt, in.DeviceID, seq, fieldsJSON, formulaJSON); err != nil {
 				return out, fmt.Errorf("insert tracker: %w", err)
 			}
 			out.Inserted++
@@ -128,6 +133,23 @@ func (s *Store) Sync(ctx context.Context, in SyncInput) (SyncOutput, error) {
 				archived = ?, deleted = ?, updated_at = ?, device_id = ?, server_seq = ? WHERE id = ?`,
 				t.Name, t.Icon, t.Color, t.SortOrder, b2i(t.Archived), b2i(t.Deleted), t.UpdatedAt, in.DeviceID, seq, t.ID); err != nil {
 				return out, fmt.Errorf("update tracker: %w", err)
+			}
+			// Only explicit keys replace the stored fields and formula (old clients omit them).
+			if t.FieldsPresent || t.FormulaPresent {
+				fieldsJSON, formulaJSON, err := costColumns(t)
+				if err != nil {
+					return out, err
+				}
+				if t.FieldsPresent {
+					if _, err := tx.ExecContext(ctx, `UPDATE trackers SET fields = ? WHERE id = ?`, fieldsJSON, t.ID); err != nil {
+						return out, fmt.Errorf("update tracker fields: %w", err)
+					}
+				}
+				if t.FormulaPresent {
+					if _, err := tx.ExecContext(ctx, `UPDATE trackers SET cost_formula = ? WHERE id = ?`, formulaJSON, t.ID); err != nil {
+						return out, fmt.Errorf("update tracker formula: %w", err)
+					}
+				}
 			}
 			out.Updated++
 			if t.Deleted {
@@ -165,9 +187,9 @@ func (s *Store) Sync(ctx context.Context, in SyncInput) (SyncOutput, error) {
 				return out, err
 			}
 			if _, err := tx.ExecContext(ctx, `INSERT INTO events
-				(id, tracker_id, timestamp_utc, utc_offset_minutes, source, deleted, created_at, updated_at, device_id, server_seq)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				e.ID, e.TrackerID, e.TimestampUTC, e.UTCOffsetMinutes, e.Source, b2i(e.Deleted), e.CreatedAt, e.UpdatedAt, in.DeviceID, seq); err != nil {
+				(id, tracker_id, timestamp_utc, utc_offset_minutes, source, deleted, created_at, updated_at, device_id, server_seq, cost_micros, currency)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				e.ID, e.TrackerID, e.TimestampUTC, e.UTCOffsetMinutes, e.Source, b2i(e.Deleted), e.CreatedAt, e.UpdatedAt, in.DeviceID, seq, e.CostMicros, e.Currency); err != nil {
 				return out, fmt.Errorf("insert event: %w", err)
 			}
 			out.Inserted++
@@ -182,6 +204,11 @@ func (s *Store) Sync(ctx context.Context, in SyncInput) (SyncOutput, error) {
 				source = ?, deleted = ?, updated_at = ?, device_id = ?, server_seq = ? WHERE id = ?`,
 				e.TrackerID, e.TimestampUTC, e.UTCOffsetMinutes, e.Source, b2i(e.Deleted), e.UpdatedAt, in.DeviceID, seq, e.ID); err != nil {
 				return out, fmt.Errorf("update event: %w", err)
+			}
+			if e.CostPresent { // an old client's update keeps the stored cost
+				if _, err := tx.ExecContext(ctx, `UPDATE events SET cost_micros = ?, currency = ? WHERE id = ?`, e.CostMicros, e.Currency, e.ID); err != nil {
+					return out, fmt.Errorf("update event cost: %w", err)
+				}
 			}
 			out.Updated++
 		case e.UpdatedAt < existing:
@@ -275,7 +302,7 @@ type eventRow struct {
 }
 
 func queryTrackers(ctx context.Context, tx dbtx, where string, args ...any) ([]trackerRow, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id, name, icon, color, sort_order, archived, deleted, created_at, updated_at, device_id, server_seq FROM trackers `+where, args...)
+	rows, err := tx.QueryContext(ctx, `SELECT id, name, icon, color, sort_order, archived, deleted, created_at, updated_at, device_id, server_seq, fields, cost_formula FROM trackers `+where, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query trackers: %w", err)
 	}
@@ -284,8 +311,22 @@ func queryTrackers(ctx context.Context, tx dbtx, where string, args ...any) ([]t
 	for rows.Next() {
 		var r trackerRow
 		var archived, deleted int
-		if err := rows.Scan(&r.ID, &r.Name, &r.Icon, &r.Color, &r.SortOrder, &archived, &deleted, &r.CreatedAt, &r.UpdatedAt, &r.DeviceID, &r.seq); err != nil {
+		var fieldsJSON string
+		var formulaJSON sql.NullString
+		if err := rows.Scan(&r.ID, &r.Name, &r.Icon, &r.Color, &r.SortOrder, &archived, &deleted, &r.CreatedAt, &r.UpdatedAt, &r.DeviceID, &r.seq, &fieldsJSON, &formulaJSON); err != nil {
 			return nil, err
+		}
+		if err := json.Unmarshal([]byte(fieldsJSON), &r.Fields); err != nil {
+			return nil, fmt.Errorf("stored fields of %s: %w", r.ID, err)
+		}
+		if r.Fields == nil {
+			r.Fields = []model.Field{}
+		}
+		if formulaJSON.Valid {
+			r.CostFormula = &model.Group{}
+			if err := json.Unmarshal([]byte(formulaJSON.String), r.CostFormula); err != nil {
+				return nil, fmt.Errorf("stored cost formula of %s: %w", r.ID, err)
+			}
 		}
 		r.Archived = archived != 0
 		r.Deleted = deleted != 0
@@ -295,7 +336,7 @@ func queryTrackers(ctx context.Context, tx dbtx, where string, args ...any) ([]t
 }
 
 func queryEvents(ctx context.Context, tx dbtx, where string, args ...any) ([]eventRow, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id, tracker_id, timestamp_utc, utc_offset_minutes, source, deleted, created_at, updated_at, device_id, server_seq FROM events `+where, args...)
+	rows, err := tx.QueryContext(ctx, `SELECT id, tracker_id, timestamp_utc, utc_offset_minutes, source, deleted, created_at, updated_at, device_id, server_seq, cost_micros, currency FROM events `+where, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query events: %w", err)
 	}
@@ -304,13 +345,41 @@ func queryEvents(ctx context.Context, tx dbtx, where string, args ...any) ([]eve
 	for rows.Next() {
 		var r eventRow
 		var deleted int
-		if err := rows.Scan(&r.ID, &r.TrackerID, &r.TimestampUTC, &r.UTCOffsetMinutes, &r.Source, &deleted, &r.CreatedAt, &r.UpdatedAt, &r.DeviceID, &r.seq); err != nil {
+		var micros sql.NullInt64
+		var currency sql.NullString
+		if err := rows.Scan(&r.ID, &r.TrackerID, &r.TimestampUTC, &r.UTCOffsetMinutes, &r.Source, &deleted, &r.CreatedAt, &r.UpdatedAt, &r.DeviceID, &r.seq, &micros, &currency); err != nil {
 			return nil, err
+		}
+		if micros.Valid {
+			r.CostMicros = &micros.Int64
+		}
+		if currency.Valid {
+			r.Currency = &currency.String
 		}
 		r.Deleted = deleted != 0
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// costColumns is the JSON text stored for a tracker's fields and cost formula: [] and NULL when absent.
+func costColumns(t model.Tracker) (fields string, formula any, err error) {
+	fs := t.Fields
+	if fs == nil {
+		fs = []model.Field{}
+	}
+	b, err := json.Marshal(fs)
+	if err != nil {
+		return "", nil, fmt.Errorf("encode fields: %w", err)
+	}
+	if t.CostFormula == nil {
+		return string(b), nil, nil
+	}
+	fb, err := json.Marshal(t.CostFormula)
+	if err != nil {
+		return "", nil, fmt.Errorf("encode cost formula: %w", err)
+	}
+	return string(b), string(fb), nil
 }
 
 func b2i(b bool) int {

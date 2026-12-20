@@ -54,7 +54,10 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import se.trackky.R
+import se.trackky.cost.Currencies
 import se.trackky.data.TrackerColors
 import se.trackky.data.TrackerError
 import se.trackky.data.TrackkyData
@@ -69,10 +72,11 @@ fun TrackerEditRoute(
     data: TrackkyData,
     trackerId: String?,
     onDone: () -> Unit,
+    currency: StateFlow<String> = MutableStateFlow(Currencies.FALLBACK),
 ) {
     val icons = LocalIconImports.current
     val vm: TrackerEditViewModel =
-        viewModel(key = "edit-$trackerId", factory = TrackerEditViewModel.factory(data, trackerId, icons))
+        viewModel(key = "edit-$trackerId", factory = TrackerEditViewModel.factory(data, trackerId, icons, currency))
     TrackerEditRoute(vm, onDone)
 }
 
@@ -98,6 +102,23 @@ fun TrackerEditRoute(
         onCropConfirm = viewModel::confirmCrop,
         onCropCancel = viewModel::cancelCrop,
         onDismissIconError = viewModel::dismissIconError,
+        cost =
+            CostEditCallbacks(
+                onAddField = { viewModel.addField() },
+                onFieldName = viewModel::setFieldName,
+                onFieldKind = viewModel::setFieldKind,
+                onFieldValue = viewModel::setFieldValue,
+                onMoveField = viewModel::moveField,
+                onRemoveField = viewModel::removeField,
+                onConfirmFieldDelete = viewModel::confirmFieldDelete,
+                onCancelFieldDelete = viewModel::cancelFieldDelete,
+                onAddOperand = viewModel::addOperand,
+                onAddOperator = viewModel::addOperator,
+                onAddBracket = viewModel::addBracket,
+                onReplaceChip = viewModel::replaceChip,
+                onRemoveChip = viewModel::removeChip,
+                onClearFormula = viewModel::clearFormula,
+            ),
     )
 }
 
@@ -114,6 +135,7 @@ fun TrackerEditScreen(
     onCropConfirm: (CropRect) -> Unit = {},
     onCropCancel: () -> Unit = {},
     onDismissIconError: () -> Unit = {},
+    cost: CostEditCallbacks = CostEditCallbacks(),
 ) {
     state.cropImage?.let { CropDialog(it, state.iconBusy, onCropConfirm, onCropCancel) }
     state.iconError?.let { IconErrorDialog(it, onDismissIconError) }
@@ -139,7 +161,7 @@ fun TrackerEditScreen(
         when {
             state.notFound -> Text(stringResource(R.string.edit_not_found), Modifier.padding(padding).padding(16.dp))
             !state.loaded -> Box(Modifier.fillMaxSize().padding(padding))
-            else -> EditForm(state, padding, onName, onIcon, onColor, onUpload)
+            else -> EditForm(state, padding, onName, onIcon, onColor, onUpload, cost)
         }
     }
 }
@@ -152,6 +174,7 @@ private fun EditForm(
     onIcon: (String) -> Unit,
     onColor: (Int) -> Unit,
     onUpload: () -> Unit,
+    cost: CostEditCallbacks,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val icons = remember(query) { TrackerIcons.search(query) }
@@ -165,6 +188,8 @@ private fun EditForm(
         fullSpan {
             NameField(state, onName)
         }
+        fullSpan { FieldsSection(state, cost) }
+        fullSpan { CostSection(state, cost) }
         fullSpan { SectionHeader(R.string.edit_color_header) }
         items(TrackerColors.palette, key = { "color-$it" }) { color ->
             ColorSwatch(color, selected = color == state.color, index = TrackerColors.palette.indexOf(color) + 1) {
@@ -341,7 +366,14 @@ private fun LazyGridScope.fullSpan(content: @Composable () -> Unit) {
 fun TrackerError.messageRes(): Int =
     when (this) {
         TrackerError.NAME_EMPTY -> R.string.edit_name_error_empty
+
         TrackerError.NAME_TOO_LONG -> R.string.edit_name_error_too_long
+
         TrackerError.NAME_TAKEN -> R.string.edit_name_error_taken
-        TrackerError.ICON_INVALID, TrackerError.COLOR_INVALID, TrackerError.NOT_FOUND -> R.string.trackers_error_generic
+
+        TrackerError.ICON_INVALID,
+        TrackerError.COLOR_INVALID,
+        TrackerError.NOT_FOUND,
+        TrackerError.COST_INVALID,
+        -> R.string.trackers_error_generic
     }

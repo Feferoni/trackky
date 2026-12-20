@@ -1,0 +1,2585 @@
+{
+  "decimals": {
+    "valid": [
+      "0",
+      "1",
+      "1.5",
+      "46",
+      "0.000001",
+      "123456789012345678",
+      "0.0000000000000000001",
+      "007",
+      "12345678901234567.8"
+    ],
+    "invalid": [
+      "",
+      "-1",
+      "1.",
+      ".5",
+      "1e3",
+      "1,5",
+      " 1",
+      "1 ",
+      "abc",
+      "1234567890123456789",
+      "12345678901234567.89",
+      "1.2.3",
+      "+1"
+    ]
+  },
+  "cases": [
+    {
+      "name": "price over pouches",
+      "fields": [
+        {
+          "id": "f0000001-0000-4000-8000-000000000001",
+          "name": "Price per box",
+          "kind": "money",
+          "value": "46"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000002",
+          "name": "Pouches per box",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000003",
+          "name": "Deposit",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000004",
+          "name": "Spoiled per box",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000005",
+          "name": "Cans per pack",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000006",
+          "name": "Note",
+          "kind": "text",
+          "value": "hello"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000007",
+          "name": "Unset",
+          "kind": "number",
+          "value": ""
+        }
+      ],
+      "formula": {
+        "items": [
+          {
+            "field": "f0000001-0000-4000-8000-000000000001"
+          },
+          {
+            "op": "div"
+          },
+          {
+            "field": "f0000001-0000-4000-8000-000000000002"
+          }
+        ]
+      },
+      "shape_valid": true,
+      "cost_micros": 2300000
+    },
+    {
+      "name": "money field alone",
+      "fields": [
+        {
+          "id": "f0000001-0000-4000-8000-000000000001",
+          "name": "Price per box",
+          "kind": "money",
+          "value": "46"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000002",
+          "name": "Pouches per box",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000003",
+          "name": "Deposit",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000004",
+          "name": "Spoiled per box",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000005",
+          "name": "Cans per pack",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000006",
+          "name": "Note",
+          "kind": "text",
+          "value": "hello"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000007",
+          "name": "Unset",
+          "kind": "number",
+          "value": ""
+        }
+      ],
+      "formula": {
+        "items": [
+          {
+            "field": "f0000001-0000-4000-8000-000000000001"
+          }
+        ]
+      },
+      "shape_valid": true,
+      "cost_micros": 46000000
+    },
+    {
+      "name": "10 / 3 rounded once at the end",
+      "fields": [
+        {
+          "id": "f0000001-0000-4000-8000-000000000001",
+          "name": "Price per box",
+          "kind": "money",
+          "value": "46"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000002",
+          "name": "Pouches per box",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000003",
+          "name": "Deposit",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000004",
+          "name": "Spoiled per box",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000005",
+          "name": "Cans per pack",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000006",
+          "name": "Note",
+          "kind": "text",
+          "value": "hello"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000007",
+          "name": "Unset",
+          "kind": "number",
+          "value": ""
+        }
+      ],
+      "formula": {
+        "items": [
+          {
+            "const": "10"
+          },
+          {
+            "op": "div"
+          },
+          {
+            "const": "3"
+          }
+        ]
+      },
+      "shape_valid": true,
+      "cost_micros": 3333333
+    },
+    {
+      "name": "2 / 3 rounds up",
+      "fields": [
+        {
+          "id": "f0000001-0000-4000-8000-000000000001",
+          "name": "Price per box",
+          "kind": "money",
+          "value": "46"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000002",
+          "name": "Pouches per box",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000003",
+          "name": "Deposit",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000004",
+          "name": "Spoiled per box",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000005",
+          "name": "Cans per pack",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000006",
+          "name": "Note",
+          "kind": "text",
+          "value": "hello"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000007",
+          "name": "Unset",
+          "kind": "number",
+          "value": ""
+        }
+      ],
+      "formula": {
+        "items": [
+          {
+            "const": "2"
+          },
+          {
+            "op": "div"
+          },
+          {
+            "const": "3"
+          }
+        ]
+      },
+      "shape_valid": true,
+      "cost_micros": 666667
+    },
+    {
+      "name": "half micro rounds to even (down)",
+      "fields": [
+        {
+          "id": "f0000001-0000-4000-8000-000000000001",
+          "name": "Price per box",
+          "kind": "money",
+          "value": "46"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000002",
+          "name": "Pouches per box",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000003",
+          "name": "Deposit",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000004",
+          "name": "Spoiled per box",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000005",
+          "name": "Cans per pack",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000006",
+          "name": "Note",
+          "kind": "text",
+          "value": "hello"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000007",
+          "name": "Unset",
+          "kind": "number",
+          "value": ""
+        }
+      ],
+      "formula": {
+        "items": [
+          {
+            "const": "1"
+          },
+          {
+            "op": "div"
+          },
+          {
+            "const": "2000000"
+          }
+        ]
+      },
+      "shape_valid": true,
+      "cost_micros": 0
+    },
+    {
+      "name": "one and a half micro rounds to even (up)",
+      "fields": [
+        {
+          "id": "f0000001-0000-4000-8000-000000000001",
+          "name": "Price per box",
+          "kind": "money",
+          "value": "46"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000002",
+          "name": "Pouches per box",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000003",
+          "name": "Deposit",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000004",
+          "name": "Spoiled per box",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000005",
+          "name": "Cans per pack",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000006",
+          "name": "Note",
+          "kind": "text",
+          "value": "hello"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000007",
+          "name": "Unset",
+          "kind": "number",
+          "value": ""
+        }
+      ],
+      "formula": {
+        "items": [
+          {
+            "const": "3"
+          },
+          {
+            "op": "div"
+          },
+          {
+            "const": "2000000"
+          }
+        ]
+      },
+      "shape_valid": true,
+      "cost_micros": 2
+    },
+    {
+      "name": "two and a half micro rounds to even (down)",
+      "fields": [
+        {
+          "id": "f0000001-0000-4000-8000-000000000001",
+          "name": "Price per box",
+          "kind": "money",
+          "value": "46"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000002",
+          "name": "Pouches per box",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000003",
+          "name": "Deposit",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000004",
+          "name": "Spoiled per box",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000005",
+          "name": "Cans per pack",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000006",
+          "name": "Note",
+          "kind": "text",
+          "value": "hello"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000007",
+          "name": "Unset",
+          "kind": "number",
+          "value": ""
+        }
+      ],
+      "formula": {
+        "items": [
+          {
+            "const": "5"
+          },
+          {
+            "op": "div"
+          },
+          {
+            "const": "2000000"
+          }
+        ]
+      },
+      "shape_valid": true,
+      "cost_micros": 2
+    },
+    {
+      "name": "precedence 2 + 3 x 4",
+      "fields": [
+        {
+          "id": "f0000001-0000-4000-8000-000000000001",
+          "name": "Price per box",
+          "kind": "money",
+          "value": "46"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000002",
+          "name": "Pouches per box",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000003",
+          "name": "Deposit",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000004",
+          "name": "Spoiled per box",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000005",
+          "name": "Cans per pack",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000006",
+          "name": "Note",
+          "kind": "text",
+          "value": "hello"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000007",
+          "name": "Unset",
+          "kind": "number",
+          "value": ""
+        }
+      ],
+      "formula": {
+        "items": [
+          {
+            "const": "2"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "3"
+          },
+          {
+            "op": "mul"
+          },
+          {
+            "const": "4"
+          }
+        ]
+      },
+      "shape_valid": true,
+      "cost_micros": 14000000
+    },
+    {
+      "name": "brackets (2 + 3) x 4",
+      "fields": [
+        {
+          "id": "f0000001-0000-4000-8000-000000000001",
+          "name": "Price per box",
+          "kind": "money",
+          "value": "46"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000002",
+          "name": "Pouches per box",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000003",
+          "name": "Deposit",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000004",
+          "name": "Spoiled per box",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000005",
+          "name": "Cans per pack",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000006",
+          "name": "Note",
+          "kind": "text",
+          "value": "hello"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000007",
+          "name": "Unset",
+          "kind": "number",
+          "value": ""
+        }
+      ],
+      "formula": {
+        "items": [
+          {
+            "group": {
+              "items": [
+                {
+                  "const": "2"
+                },
+                {
+                  "op": "add"
+                },
+                {
+                  "const": "3"
+                }
+              ]
+            }
+          },
+          {
+            "op": "mul"
+          },
+          {
+            "const": "4"
+          }
+        ]
+      },
+      "shape_valid": true,
+      "cost_micros": 20000000
+    },
+    {
+      "name": "(price + deposit) / cans",
+      "fields": [
+        {
+          "id": "f0000001-0000-4000-8000-000000000001",
+          "name": "Price per box",
+          "kind": "money",
+          "value": "46"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000002",
+          "name": "Pouches per box",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000003",
+          "name": "Deposit",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000004",
+          "name": "Spoiled per box",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000005",
+          "name": "Cans per pack",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000006",
+          "name": "Note",
+          "kind": "text",
+          "value": "hello"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000007",
+          "name": "Unset",
+          "kind": "number",
+          "value": ""
+        }
+      ],
+      "formula": {
+        "items": [
+          {
+            "group": {
+              "items": [
+                {
+                  "field": "f0000001-0000-4000-8000-000000000001"
+                },
+                {
+                  "op": "add"
+                },
+                {
+                  "field": "f0000001-0000-4000-8000-000000000003"
+                }
+              ]
+            }
+          },
+          {
+            "op": "div"
+          },
+          {
+            "field": "f0000001-0000-4000-8000-000000000005"
+          }
+        ]
+      },
+      "shape_valid": true,
+      "cost_micros": 2400000
+    },
+    {
+      "name": "price / (pouches - spoiled)",
+      "fields": [
+        {
+          "id": "f0000001-0000-4000-8000-000000000001",
+          "name": "Price per box",
+          "kind": "money",
+          "value": "46"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000002",
+          "name": "Pouches per box",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000003",
+          "name": "Deposit",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000004",
+          "name": "Spoiled per box",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000005",
+          "name": "Cans per pack",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000006",
+          "name": "Note",
+          "kind": "text",
+          "value": "hello"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000007",
+          "name": "Unset",
+          "kind": "number",
+          "value": ""
+        }
+      ],
+      "formula": {
+        "items": [
+          {
+            "field": "f0000001-0000-4000-8000-000000000001"
+          },
+          {
+            "op": "div"
+          },
+          {
+            "group": {
+              "items": [
+                {
+                  "field": "f0000001-0000-4000-8000-000000000002"
+                },
+                {
+                  "op": "sub"
+                },
+                {
+                  "field": "f0000001-0000-4000-8000-000000000004"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "shape_valid": true,
+      "cost_micros": 2555556
+    },
+    {
+      "name": "three brackets deep",
+      "fields": [
+        {
+          "id": "f0000001-0000-4000-8000-000000000001",
+          "name": "Price per box",
+          "kind": "money",
+          "value": "46"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000002",
+          "name": "Pouches per box",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000003",
+          "name": "Deposit",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000004",
+          "name": "Spoiled per box",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000005",
+          "name": "Cans per pack",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000006",
+          "name": "Note",
+          "kind": "text",
+          "value": "hello"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000007",
+          "name": "Unset",
+          "kind": "number",
+          "value": ""
+        }
+      ],
+      "formula": {
+        "items": [
+          {
+            "group": {
+              "items": [
+                {
+                  "group": {
+                    "items": [
+                      {
+                        "group": {
+                          "items": [
+                            {
+                              "const": "1"
+                            },
+                            {
+                              "op": "add"
+                            },
+                            {
+                              "const": "2"
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "op": "mul"
+                      },
+                      {
+                        "const": "3"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "op": "add"
+                },
+                {
+                  "const": "1"
+                }
+              ]
+            }
+          },
+          {
+            "op": "mul"
+          },
+          {
+            "const": "2"
+          }
+        ]
+      },
+      "shape_valid": true,
+      "cost_micros": 20000000
+    },
+    {
+      "name": "constant alone",
+      "fields": [
+        {
+          "id": "f0000001-0000-4000-8000-000000000001",
+          "name": "Price per box",
+          "kind": "money",
+          "value": "46"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000002",
+          "name": "Pouches per box",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000003",
+          "name": "Deposit",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000004",
+          "name": "Spoiled per box",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000005",
+          "name": "Cans per pack",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000006",
+          "name": "Note",
+          "kind": "text",
+          "value": "hello"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000007",
+          "name": "Unset",
+          "kind": "number",
+          "value": ""
+        }
+      ],
+      "formula": {
+        "items": [
+          {
+            "const": "2.30"
+          }
+        ]
+      },
+      "shape_valid": true,
+      "cost_micros": 2300000
+    },
+    {
+      "name": "left to right 8 - 3 - 2",
+      "fields": [
+        {
+          "id": "f0000001-0000-4000-8000-000000000001",
+          "name": "Price per box",
+          "kind": "money",
+          "value": "46"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000002",
+          "name": "Pouches per box",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000003",
+          "name": "Deposit",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000004",
+          "name": "Spoiled per box",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000005",
+          "name": "Cans per pack",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000006",
+          "name": "Note",
+          "kind": "text",
+          "value": "hello"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000007",
+          "name": "Unset",
+          "kind": "number",
+          "value": ""
+        }
+      ],
+      "formula": {
+        "items": [
+          {
+            "const": "8"
+          },
+          {
+            "op": "sub"
+          },
+          {
+            "const": "3"
+          },
+          {
+            "op": "sub"
+          },
+          {
+            "const": "2"
+          }
+        ]
+      },
+      "shape_valid": true,
+      "cost_micros": 3000000
+    },
+    {
+      "name": "left to right 8 / 4 / 2",
+      "fields": [
+        {
+          "id": "f0000001-0000-4000-8000-000000000001",
+          "name": "Price per box",
+          "kind": "money",
+          "value": "46"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000002",
+          "name": "Pouches per box",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000003",
+          "name": "Deposit",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000004",
+          "name": "Spoiled per box",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000005",
+          "name": "Cans per pack",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000006",
+          "name": "Note",
+          "kind": "text",
+          "value": "hello"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000007",
+          "name": "Unset",
+          "kind": "number",
+          "value": ""
+        }
+      ],
+      "formula": {
+        "items": [
+          {
+            "const": "8"
+          },
+          {
+            "op": "div"
+          },
+          {
+            "const": "4"
+          },
+          {
+            "op": "div"
+          },
+          {
+            "const": "2"
+          }
+        ]
+      },
+      "shape_valid": true,
+      "cost_micros": 1000000
+    },
+    {
+      "name": "mixed 10 - 4 / 2 x 3",
+      "fields": [
+        {
+          "id": "f0000001-0000-4000-8000-000000000001",
+          "name": "Price per box",
+          "kind": "money",
+          "value": "46"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000002",
+          "name": "Pouches per box",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000003",
+          "name": "Deposit",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000004",
+          "name": "Spoiled per box",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000005",
+          "name": "Cans per pack",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000006",
+          "name": "Note",
+          "kind": "text",
+          "value": "hello"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000007",
+          "name": "Unset",
+          "kind": "number",
+          "value": ""
+        }
+      ],
+      "formula": {
+        "items": [
+          {
+            "const": "10"
+          },
+          {
+            "op": "sub"
+          },
+          {
+            "const": "4"
+          },
+          {
+            "op": "div"
+          },
+          {
+            "const": "2"
+          },
+          {
+            "op": "mul"
+          },
+          {
+            "const": "3"
+          }
+        ]
+      },
+      "shape_valid": true,
+      "cost_micros": 4000000
+    },
+    {
+      "name": "result at the cap",
+      "fields": [
+        {
+          "id": "f0000001-0000-4000-8000-000000000001",
+          "name": "Price per box",
+          "kind": "money",
+          "value": "46"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000002",
+          "name": "Pouches per box",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000003",
+          "name": "Deposit",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000004",
+          "name": "Spoiled per box",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000005",
+          "name": "Cans per pack",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000006",
+          "name": "Note",
+          "kind": "text",
+          "value": "hello"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000007",
+          "name": "Unset",
+          "kind": "number",
+          "value": ""
+        }
+      ],
+      "formula": {
+        "items": [
+          {
+            "const": "1000000"
+          }
+        ]
+      },
+      "shape_valid": true,
+      "cost_micros": 1000000000000
+    },
+    {
+      "name": "zero is fine",
+      "fields": [
+        {
+          "id": "f0000001-0000-4000-8000-000000000001",
+          "name": "Price per box",
+          "kind": "money",
+          "value": "46"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000002",
+          "name": "Pouches per box",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000003",
+          "name": "Deposit",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000004",
+          "name": "Spoiled per box",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000005",
+          "name": "Cans per pack",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000006",
+          "name": "Note",
+          "kind": "text",
+          "value": "hello"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000007",
+          "name": "Unset",
+          "kind": "number",
+          "value": ""
+        }
+      ],
+      "formula": {
+        "items": [
+          {
+            "const": "0"
+          }
+        ]
+      },
+      "shape_valid": true,
+      "cost_micros": 0
+    },
+    {
+      "name": "division by zero",
+      "fields": [
+        {
+          "id": "f0000001-0000-4000-8000-000000000001",
+          "name": "Price per box",
+          "kind": "money",
+          "value": "46"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000002",
+          "name": "Pouches per box",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000003",
+          "name": "Deposit",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000004",
+          "name": "Spoiled per box",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000005",
+          "name": "Cans per pack",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000006",
+          "name": "Note",
+          "kind": "text",
+          "value": "hello"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000007",
+          "name": "Unset",
+          "kind": "number",
+          "value": ""
+        }
+      ],
+      "formula": {
+        "items": [
+          {
+            "const": "1"
+          },
+          {
+            "op": "div"
+          },
+          {
+            "const": "0"
+          }
+        ]
+      },
+      "shape_valid": true,
+      "error": "division_by_zero"
+    },
+    {
+      "name": "division by a bracket that is zero",
+      "fields": [
+        {
+          "id": "f0000001-0000-4000-8000-000000000001",
+          "name": "Price per box",
+          "kind": "money",
+          "value": "46"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000002",
+          "name": "Pouches per box",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000003",
+          "name": "Deposit",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000004",
+          "name": "Spoiled per box",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000005",
+          "name": "Cans per pack",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000006",
+          "name": "Note",
+          "kind": "text",
+          "value": "hello"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000007",
+          "name": "Unset",
+          "kind": "number",
+          "value": ""
+        }
+      ],
+      "formula": {
+        "items": [
+          {
+            "const": "1"
+          },
+          {
+            "op": "div"
+          },
+          {
+            "group": {
+              "items": [
+                {
+                  "const": "2"
+                },
+                {
+                  "op": "sub"
+                },
+                {
+                  "const": "2"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "shape_valid": true,
+      "error": "division_by_zero"
+    },
+    {
+      "name": "negative result",
+      "fields": [
+        {
+          "id": "f0000001-0000-4000-8000-000000000001",
+          "name": "Price per box",
+          "kind": "money",
+          "value": "46"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000002",
+          "name": "Pouches per box",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000003",
+          "name": "Deposit",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000004",
+          "name": "Spoiled per box",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000005",
+          "name": "Cans per pack",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000006",
+          "name": "Note",
+          "kind": "text",
+          "value": "hello"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000007",
+          "name": "Unset",
+          "kind": "number",
+          "value": ""
+        }
+      ],
+      "formula": {
+        "items": [
+          {
+            "const": "2"
+          },
+          {
+            "op": "sub"
+          },
+          {
+            "const": "3"
+          }
+        ]
+      },
+      "shape_valid": true,
+      "error": "negative"
+    },
+    {
+      "name": "over the cap",
+      "fields": [
+        {
+          "id": "f0000001-0000-4000-8000-000000000001",
+          "name": "Price per box",
+          "kind": "money",
+          "value": "46"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000002",
+          "name": "Pouches per box",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000003",
+          "name": "Deposit",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000004",
+          "name": "Spoiled per box",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000005",
+          "name": "Cans per pack",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000006",
+          "name": "Note",
+          "kind": "text",
+          "value": "hello"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000007",
+          "name": "Unset",
+          "kind": "number",
+          "value": ""
+        }
+      ],
+      "formula": {
+        "items": [
+          {
+            "const": "1000000.000001"
+          }
+        ]
+      },
+      "shape_valid": true,
+      "error": "over_cap"
+    },
+    {
+      "name": "unknown field",
+      "fields": [
+        {
+          "id": "f0000001-0000-4000-8000-000000000001",
+          "name": "Price per box",
+          "kind": "money",
+          "value": "46"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000002",
+          "name": "Pouches per box",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000003",
+          "name": "Deposit",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000004",
+          "name": "Spoiled per box",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000005",
+          "name": "Cans per pack",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000006",
+          "name": "Note",
+          "kind": "text",
+          "value": "hello"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000007",
+          "name": "Unset",
+          "kind": "number",
+          "value": ""
+        }
+      ],
+      "formula": {
+        "items": [
+          {
+            "field": "f0000001-0000-4000-8000-000000000099"
+          }
+        ]
+      },
+      "shape_valid": false,
+      "error": "missing_field"
+    },
+    {
+      "name": "text field is not usable",
+      "fields": [
+        {
+          "id": "f0000001-0000-4000-8000-000000000001",
+          "name": "Price per box",
+          "kind": "money",
+          "value": "46"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000002",
+          "name": "Pouches per box",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000003",
+          "name": "Deposit",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000004",
+          "name": "Spoiled per box",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000005",
+          "name": "Cans per pack",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000006",
+          "name": "Note",
+          "kind": "text",
+          "value": "hello"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000007",
+          "name": "Unset",
+          "kind": "number",
+          "value": ""
+        }
+      ],
+      "formula": {
+        "items": [
+          {
+            "field": "f0000001-0000-4000-8000-000000000006"
+          }
+        ]
+      },
+      "shape_valid": false,
+      "error": "missing_field"
+    },
+    {
+      "name": "empty field value",
+      "fields": [
+        {
+          "id": "f0000001-0000-4000-8000-000000000001",
+          "name": "Price per box",
+          "kind": "money",
+          "value": "46"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000002",
+          "name": "Pouches per box",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000003",
+          "name": "Deposit",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000004",
+          "name": "Spoiled per box",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000005",
+          "name": "Cans per pack",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000006",
+          "name": "Note",
+          "kind": "text",
+          "value": "hello"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000007",
+          "name": "Unset",
+          "kind": "number",
+          "value": ""
+        }
+      ],
+      "formula": {
+        "items": [
+          {
+            "field": "f0000001-0000-4000-8000-000000000007"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          }
+        ]
+      },
+      "shape_valid": true,
+      "error": "empty_value"
+    },
+    {
+      "name": "empty bracket",
+      "fields": [
+        {
+          "id": "f0000001-0000-4000-8000-000000000001",
+          "name": "Price per box",
+          "kind": "money",
+          "value": "46"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000002",
+          "name": "Pouches per box",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000003",
+          "name": "Deposit",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000004",
+          "name": "Spoiled per box",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000005",
+          "name": "Cans per pack",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000006",
+          "name": "Note",
+          "kind": "text",
+          "value": "hello"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000007",
+          "name": "Unset",
+          "kind": "number",
+          "value": ""
+        }
+      ],
+      "formula": {
+        "items": [
+          {
+            "group": {
+              "items": []
+            }
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          }
+        ]
+      },
+      "shape_valid": false,
+      "error": "invalid"
+    },
+    {
+      "name": "two operators in a row",
+      "fields": [
+        {
+          "id": "f0000001-0000-4000-8000-000000000001",
+          "name": "Price per box",
+          "kind": "money",
+          "value": "46"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000002",
+          "name": "Pouches per box",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000003",
+          "name": "Deposit",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000004",
+          "name": "Spoiled per box",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000005",
+          "name": "Cans per pack",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000006",
+          "name": "Note",
+          "kind": "text",
+          "value": "hello"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000007",
+          "name": "Unset",
+          "kind": "number",
+          "value": ""
+        }
+      ],
+      "formula": {
+        "items": [
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          }
+        ]
+      },
+      "shape_valid": false,
+      "error": "invalid"
+    },
+    {
+      "name": "ends with an operator",
+      "fields": [
+        {
+          "id": "f0000001-0000-4000-8000-000000000001",
+          "name": "Price per box",
+          "kind": "money",
+          "value": "46"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000002",
+          "name": "Pouches per box",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000003",
+          "name": "Deposit",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000004",
+          "name": "Spoiled per box",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000005",
+          "name": "Cans per pack",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000006",
+          "name": "Note",
+          "kind": "text",
+          "value": "hello"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000007",
+          "name": "Unset",
+          "kind": "number",
+          "value": ""
+        }
+      ],
+      "formula": {
+        "items": [
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          }
+        ]
+      },
+      "shape_valid": false,
+      "error": "invalid"
+    },
+    {
+      "name": "two operands in a row",
+      "fields": [
+        {
+          "id": "f0000001-0000-4000-8000-000000000001",
+          "name": "Price per box",
+          "kind": "money",
+          "value": "46"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000002",
+          "name": "Pouches per box",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000003",
+          "name": "Deposit",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000004",
+          "name": "Spoiled per box",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000005",
+          "name": "Cans per pack",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000006",
+          "name": "Note",
+          "kind": "text",
+          "value": "hello"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000007",
+          "name": "Unset",
+          "kind": "number",
+          "value": ""
+        }
+      ],
+      "formula": {
+        "items": [
+          {
+            "const": "1"
+          },
+          {
+            "const": "2"
+          }
+        ]
+      },
+      "shape_valid": false,
+      "error": "invalid"
+    },
+    {
+      "name": "depth 5",
+      "fields": [
+        {
+          "id": "f0000001-0000-4000-8000-000000000001",
+          "name": "Price per box",
+          "kind": "money",
+          "value": "46"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000002",
+          "name": "Pouches per box",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000003",
+          "name": "Deposit",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000004",
+          "name": "Spoiled per box",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000005",
+          "name": "Cans per pack",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000006",
+          "name": "Note",
+          "kind": "text",
+          "value": "hello"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000007",
+          "name": "Unset",
+          "kind": "number",
+          "value": ""
+        }
+      ],
+      "formula": {
+        "items": [
+          {
+            "group": {
+              "items": [
+                {
+                  "group": {
+                    "items": [
+                      {
+                        "group": {
+                          "items": [
+                            {
+                              "group": {
+                                "items": [
+                                  {
+                                    "group": {
+                                      "items": [
+                                        {
+                                          "const": "1"
+                                        },
+                                        {
+                                          "op": "add"
+                                        },
+                                        {
+                                          "const": "1"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  {
+                                    "op": "add"
+                                  },
+                                  {
+                                    "const": "1"
+                                  }
+                                ]
+                              }
+                            },
+                            {
+                              "op": "add"
+                            },
+                            {
+                              "const": "1"
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "op": "add"
+                      },
+                      {
+                        "const": "1"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "op": "add"
+                },
+                {
+                  "const": "1"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "shape_valid": false,
+      "error": "invalid"
+    },
+    {
+      "name": "depth 4 is fine",
+      "fields": [
+        {
+          "id": "f0000001-0000-4000-8000-000000000001",
+          "name": "Price per box",
+          "kind": "money",
+          "value": "46"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000002",
+          "name": "Pouches per box",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000003",
+          "name": "Deposit",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000004",
+          "name": "Spoiled per box",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000005",
+          "name": "Cans per pack",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000006",
+          "name": "Note",
+          "kind": "text",
+          "value": "hello"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000007",
+          "name": "Unset",
+          "kind": "number",
+          "value": ""
+        }
+      ],
+      "formula": {
+        "items": [
+          {
+            "group": {
+              "items": [
+                {
+                  "group": {
+                    "items": [
+                      {
+                        "group": {
+                          "items": [
+                            {
+                              "group": {
+                                "items": [
+                                  {
+                                    "const": "1"
+                                  },
+                                  {
+                                    "op": "add"
+                                  },
+                                  {
+                                    "const": "1"
+                                  }
+                                ]
+                              }
+                            },
+                            {
+                              "op": "add"
+                            },
+                            {
+                              "const": "1"
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "op": "add"
+                      },
+                      {
+                        "const": "1"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "op": "add"
+                },
+                {
+                  "const": "1"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "shape_valid": true,
+      "cost_micros": 5000000
+    },
+    {
+      "name": "21 operands",
+      "fields": [
+        {
+          "id": "f0000001-0000-4000-8000-000000000001",
+          "name": "Price per box",
+          "kind": "money",
+          "value": "46"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000002",
+          "name": "Pouches per box",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000003",
+          "name": "Deposit",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000004",
+          "name": "Spoiled per box",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000005",
+          "name": "Cans per pack",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000006",
+          "name": "Note",
+          "kind": "text",
+          "value": "hello"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000007",
+          "name": "Unset",
+          "kind": "number",
+          "value": ""
+        }
+      ],
+      "formula": {
+        "items": [
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          }
+        ]
+      },
+      "shape_valid": false,
+      "error": "invalid"
+    },
+    {
+      "name": "20 operands",
+      "fields": [
+        {
+          "id": "f0000001-0000-4000-8000-000000000001",
+          "name": "Price per box",
+          "kind": "money",
+          "value": "46"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000002",
+          "name": "Pouches per box",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000003",
+          "name": "Deposit",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000004",
+          "name": "Spoiled per box",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000005",
+          "name": "Cans per pack",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000006",
+          "name": "Note",
+          "kind": "text",
+          "value": "hello"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000007",
+          "name": "Unset",
+          "kind": "number",
+          "value": ""
+        }
+      ],
+      "formula": {
+        "items": [
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          },
+          {
+            "op": "add"
+          },
+          {
+            "const": "1"
+          }
+        ]
+      },
+      "shape_valid": true,
+      "cost_micros": 20000000
+    },
+    {
+      "name": "unknown op",
+      "fields": [
+        {
+          "id": "f0000001-0000-4000-8000-000000000001",
+          "name": "Price per box",
+          "kind": "money",
+          "value": "46"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000002",
+          "name": "Pouches per box",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000003",
+          "name": "Deposit",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000004",
+          "name": "Spoiled per box",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000005",
+          "name": "Cans per pack",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000006",
+          "name": "Note",
+          "kind": "text",
+          "value": "hello"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000007",
+          "name": "Unset",
+          "kind": "number",
+          "value": ""
+        }
+      ],
+      "formula": {
+        "items": [
+          {
+            "const": "1"
+          },
+          {
+            "op": "pow"
+          },
+          {
+            "const": "2"
+          }
+        ]
+      },
+      "shape_valid": false,
+      "error": "invalid"
+    },
+    {
+      "name": "negative constant",
+      "fields": [
+        {
+          "id": "f0000001-0000-4000-8000-000000000001",
+          "name": "Price per box",
+          "kind": "money",
+          "value": "46"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000002",
+          "name": "Pouches per box",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000003",
+          "name": "Deposit",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000004",
+          "name": "Spoiled per box",
+          "kind": "number",
+          "value": "2"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000005",
+          "name": "Cans per pack",
+          "kind": "number",
+          "value": "20"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000006",
+          "name": "Note",
+          "kind": "text",
+          "value": "hello"
+        },
+        {
+          "id": "f0000001-0000-4000-8000-000000000007",
+          "name": "Unset",
+          "kind": "number",
+          "value": ""
+        }
+      ],
+      "formula": {
+        "items": [
+          {
+            "const": "-1"
+          }
+        ]
+      },
+      "shape_valid": false,
+      "error": "invalid"
+    }
+  ]
+}

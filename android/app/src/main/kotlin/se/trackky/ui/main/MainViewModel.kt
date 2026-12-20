@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import se.trackky.cost.Money
 import se.trackky.data.Event
 import se.trackky.data.EventSource
 import se.trackky.data.Tracker
@@ -33,6 +34,8 @@ data class TrackerTile(
     val count: Int,
     /** Local time of today's latest entry, null when nothing was logged today. */
     val lastTime: LocalTime? = null,
+    /** Today's cost per currency (task 043); only for a tracker with a cost formula, empty when nothing cost anything. */
+    val costs: List<Money> = emptyList(),
 )
 
 data class EventRow(
@@ -89,11 +92,18 @@ class MainViewModel(
         ) { tiles, events, pendingId, pendingTracker ->
             val names = tiles.associate { it.tracker.id to it.tracker.name }
             val latest = events.groupBy { it.trackerId }.mapValues { (_, list) -> list.maxBy { it.timestampUtc } }
+            val costs = events.groupBy { it.trackerId }.mapValues { (_, list) -> list.todayCosts() }
             // Events of archived trackers have no name to show, so they are left out of the list.
             val rows = events.mapNotNull { e -> names[e.trackerId]?.let { e.toRow(it) } }
             MainUiState(
                 loaded = true,
-                tiles = tiles.map { t -> t.copy(lastTime = latest[t.tracker.id]?.toRow(t.tracker.name)?.time) },
+                tiles =
+                    tiles.map { t ->
+                        t.copy(
+                            lastTime = latest[t.tracker.id]?.toRow(t.tracker.name)?.time,
+                            costs = if (t.tracker.costFormula != null) costs[t.tracker.id].orEmpty() else emptyList(),
+                        )
+                    },
                 events = rows,
                 pendingDelete = rows.firstOrNull { it.id == pendingId },
                 pendingTrackerDelete = pendingTracker?.takeIf { p -> tiles.any { it.tracker.id == p.id } },
@@ -170,6 +180,13 @@ class MainViewModel(
         fun factory(data: TrackkyData) = viewModelFactory { initializer { MainViewModel(data) } }
     }
 }
+
+/** The stamped costs of these events summed per currency, by currency code. Events without a cost add nothing. */
+internal fun List<Event>.todayCosts(): List<Money> =
+    mapNotNull { e -> e.costMicros?.let { micros -> e.currency?.let { Money(micros, it) } } }
+        .groupBy { it.currency }
+        .map { (currency, list) -> Money(list.sumOf { it.micros }, currency) }
+        .sortedBy { it.currency }
 
 private fun Event.toRow(trackerName: String) =
     EventRow(

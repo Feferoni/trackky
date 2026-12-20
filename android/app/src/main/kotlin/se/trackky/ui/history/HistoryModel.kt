@@ -1,5 +1,6 @@
 package se.trackky.ui.history
 
+import se.trackky.cost.Money
 import se.trackky.data.Event
 import se.trackky.data.EventQuery
 import se.trackky.data.EventSource
@@ -96,6 +97,8 @@ data class HistoryRow(
     /** Local time of day, taken from the event's own stored UTC offset. */
     val time: LocalTime,
     val source: EventSource?,
+    /** What this tap cost when it was logged; null when it had no cost. */
+    val cost: Money? = null,
 )
 
 enum class DayKind { TODAY, YESTERDAY, OTHER }
@@ -143,9 +146,12 @@ fun groupByDay(
             items += HistoryItem.Header(day, kind)
         }
         val source = EventSource.entries.firstOrNull { it.wireName == e.source }
-        items += HistoryItem.Row(HistoryRow(e.id, tracker.name, tracker.icon, local.toLocalTime(), source))
+        items +=
+            HistoryItem.Row(HistoryRow(e.id, tracker.name, tracker.icon, local.toLocalTime(), source, e.stampedCost()))
     }
     return items
 }
+
+private fun Event.stampedCost(): Money? = costMicros?.let { micros -> currency?.let { Money(micros, it) } }
 
 private const val SECONDS_PER_MINUTE = 60

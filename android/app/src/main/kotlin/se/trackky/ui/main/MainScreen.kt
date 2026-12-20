@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -75,6 +76,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
 import se.trackky.R
+import se.trackky.cost.MoneyFormat
 import se.trackky.data.Tracker
 import se.trackky.data.TrackkyData
 import se.trackky.display.currentTimeFormatter
@@ -323,6 +325,18 @@ private fun TrackerBox(
                     style = MaterialTheme.typography.headlineSmall,
                     modifier = Modifier.testTag("count_${tracker.id}"),
                 )
+                if (tile.costs.isNotEmpty()) {
+                    val locale = LocalConfiguration.current.locales[0]
+                    Text(
+                        text =
+                            stringResource(
+                                R.string.main_cost_today,
+                                tile.costs.joinToString(" + ") { MoneyFormat.format(it.micros, it.currency, locale) },
+                            ),
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.testTag("cost_${tracker.id}"),
+                    )
+                }
                 tile.lastTime?.let {
                     Text(
                         text = stringResource(R.string.main_last_time, currentTimeFormatter().time(it)),

@@ -5,6 +5,10 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import androidx.room.TypeConverter
+import se.trackky.cost.CostJson
+import se.trackky.cost.FormulaGroup
+import se.trackky.cost.TrackerField
 
 /** Where an event was logged from. Stored as the lowercase [wireName]. */
 enum class EventSource(
@@ -38,7 +42,26 @@ data class Tracker(
      * stays only until the server has acknowledged the deletion. Never reset to false.
      */
     @ColumnInfo(defaultValue = "0") val deleted: Boolean = false,
+    /** The user's own fields (task 043), at most 10. */
+    @ColumnInfo(defaultValue = "'[]'") val fields: List<TrackerField> = emptyList(),
+    /** How the cost per tap is worked out from [fields]; null = no cost. */
+    val costFormula: FormulaGroup? = null,
 )
+
+/** Room stores the fields and the cost formula as the same JSON text the sync API carries. */
+class CostConverters {
+    @TypeConverter
+    fun fieldsToText(fields: List<TrackerField>): String = CostJson.fieldsToText(fields)
+
+    @TypeConverter
+    fun fieldsFromText(text: String): List<TrackerField> = CostJson.fieldsFromText(text)
+
+    @TypeConverter
+    fun formulaToText(formula: FormulaGroup?): String? = CostJson.formulaToText(formula)
+
+    @TypeConverter
+    fun formulaFromText(text: String?): FormulaGroup? = CostJson.formulaFromText(text)
+}
 
 @Entity(
     tableName = "event",
@@ -67,4 +90,11 @@ data class Event(
     val synced: Boolean,
     val createdAt: Long,
     val updatedAt: Long,
+    /**
+     * What this tap cost when it was logged, in 1/1,000,000 of the currency unit; null when the tracker had no
+     * cost formula or it could not be computed. Never recomputed: a price change affects new taps only.
+     */
+    val costMicros: Long? = null,
+    /** ISO 4217 code of [costMicros]; null exactly when [costMicros] is. */
+    val currency: String? = null,
 )

@@ -33,6 +33,33 @@ type Tracker struct {
 	UpdatedAt string `json:"updated_at"`
 	// DeviceID is set by the server (the device that last wrote the row); ignored in requests.
 	DeviceID string `json:"device_id,omitempty"`
+	// Fields are the user's own fields (task 043); CostFormula says how the cost per tap is worked out
+	// from them (nil = no cost).
+	Fields      []Field `json:"fields"`
+	CostFormula *Group  `json:"cost_formula"`
+	// FieldsPresent and FormulaPresent are set by UnmarshalJSON when the keys were in the body, so an old
+	// client that omits them leaves the stored values alone. Never serialized.
+	FieldsPresent  bool `json:"-"`
+	FormulaPresent bool `json:"-"`
+}
+
+// UnmarshalJSON decodes a Tracker and records whether fields and cost_formula were provided.
+func (t *Tracker) UnmarshalJSON(b []byte) error {
+	type plain Tracker // no methods: avoids recursion
+	*t = Tracker{}
+	if err := json.Unmarshal(b, (*plain)(t)); err != nil {
+		return err
+	}
+	var keys struct {
+		Fields      json.RawMessage `json:"fields"`
+		CostFormula json.RawMessage `json:"cost_formula"`
+	}
+	if err := json.Unmarshal(b, &keys); err != nil {
+		return err
+	}
+	t.FieldsPresent = keys.Fields != nil
+	t.FormulaPresent = keys.CostFormula != nil
+	return nil
 }
 
 // Event is one logged occurrence.
@@ -47,6 +74,12 @@ type Event struct {
 	UpdatedAt        string `json:"updated_at"`
 	// DeviceID is set by the server (the device that last wrote the row); ignored in requests.
 	DeviceID string `json:"device_id,omitempty"`
+	// CostMicros and Currency are what the tap cost when it was logged (task 043), both null or both set.
+	CostMicros *int64  `json:"cost_micros"`
+	Currency   *string `json:"currency"`
+	// CostPresent is set by UnmarshalJSON when either cost key was in the body, so an old client's update
+	// (no cost keys) keeps the stored cost. Never serialized.
+	CostPresent bool `json:"-"`
 	// MissingOffset is set by UnmarshalJSON when utc_offset_minutes was absent or null, so
 	// validation can tell an omitted value from an explicit 0. Never serialized.
 	MissingOffset bool `json:"-"`
@@ -64,6 +97,13 @@ func (e *Event) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	e.MissingOffset = aux.UTCOffsetMinutes == nil
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(b, &keys); err != nil {
+		return err
+	}
+	_, hasMicros := keys["cost_micros"]
+	_, hasCurrency := keys["currency"]
+	e.CostPresent = hasMicros || hasCurrency
 	if aux.UTCOffsetMinutes != nil {
 		e.UTCOffsetMinutes = *aux.UTCOffsetMinutes
 	}

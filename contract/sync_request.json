@@ -9,7 +9,34 @@
       "sort_order": 0,
       "archived": false,
       "created_at": "2026-12-01T08:00:00.000Z",
-      "updated_at": "2026-12-01T08:00:00.000Z"
+      "updated_at": "2026-12-01T08:00:00.000Z",
+      "fields": [
+        {
+          "id": "3a1f0c52-8d47-4e19-b6a0-5c2e9d71f804",
+          "name": "Price per box",
+          "kind": "money",
+          "value": "46"
+        },
+        {
+          "id": "3a1f0c52-8d47-4e19-b6a0-5c2e9d71f805",
+          "name": "Pouches per box",
+          "kind": "number",
+          "value": "20"
+        }
+      ],
+      "cost_formula": {
+        "items": [
+          {
+            "field": "3a1f0c52-8d47-4e19-b6a0-5c2e9d71f804"
+          },
+          {
+            "op": "div"
+          },
+          {
+            "field": "3a1f0c52-8d47-4e19-b6a0-5c2e9d71f805"
+          }
+        ]
+      }
     },
     {
       "id": "b7e9d1f3-2c46-4a58-8d70-1e3f5a7b9c2d",
@@ -20,7 +47,9 @@
       "archived": false,
       "deleted": true,
       "created_at": "2026-11-01T08:00:00.000Z",
-      "updated_at": "2026-12-19T09:30:00.000Z"
+      "updated_at": "2026-12-19T09:30:00.000Z",
+      "fields": [],
+      "cost_formula": null
     }
   ],
   "events": [
@@ -32,7 +61,9 @@
       "source": "app",
       "deleted": false,
       "created_at": "2026-12-18T07:15:30.200Z",
-      "updated_at": "2026-12-18T07:15:30.200Z"
+      "updated_at": "2026-12-18T07:15:30.200Z",
+      "cost_micros": 2300000,
+      "currency": "SEK"
     },
     {
       "id": "e0000001-0000-4000-8000-000000000002",
@@ -42,7 +73,9 @@
       "source": "notification",
       "deleted": true,
       "created_at": "2026-12-18T11:42:10.500Z",
-      "updated_at": "2026-12-18T11:50:00.000Z"
+      "updated_at": "2026-12-18T11:50:00.000Z",
+      "cost_micros": 2300000,
+      "currency": "SEK"
     },
     {
       "id": "e0000001-0000-4000-8000-000000000003",
@@ -52,7 +85,9 @@
       "source": "tile",
       "deleted": false,
       "created_at": "2026-12-19T09:05:00.050Z",
-      "updated_at": "2026-12-19T09:05:00.050Z"
+      "updated_at": "2026-12-19T09:05:00.050Z",
+      "cost_micros": null,
+      "currency": null
     }
   ],
   "since": "djE6MQ"

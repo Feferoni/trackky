@@ -134,6 +134,7 @@ class AppContainer(
             clock,
             writeUpdater,
             iconFiles = iconFiles,
+            currencyCode = { timeFormats.currency.value },
         )
 
     private val tileSlotStore: TileSlotStore = DataStoreTileSlotStore(app)
@@ -234,6 +235,7 @@ class AppContainer(
             clock = clock,
             timeFormat = { timeFormats.format.value.key },
             settingsLayout = { timeFormats.layout.value.key },
+            currency = { timeFormats.currency.value },
             lockScreen = {
                 LockScreenStatus(
                     lockScreenStore.settings.value.enabled,

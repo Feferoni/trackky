@@ -6,6 +6,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import se.trackky.Clock
+import se.trackky.cost.CostEvaluator
+import se.trackky.cost.CostResult
+import se.trackky.cost.CostSetup
+import se.trackky.cost.Currencies
 import se.trackky.icons.IconCleaner
 import se.trackky.icons.IconFiles
 import timber.log.Timber
@@ -22,6 +26,8 @@ class TrackkyRepository(
     private val clock: Clock,
     private val widgets: WidgetUpdater = WidgetUpdater.None,
     private val iconFiles: IconCleaner = IconCleaner.None,
+    /** The currency code stamped on new events (Settings → Display → General); read at each tap. */
+    private val currencyCode: () -> String = { Currencies.FALLBACK },
     private val newId: () -> String = { UUID.randomUUID().toString() },
 ) : TrackkyData {
     override fun trackers(): Flow<List<Tracker>> = trackerDao.observeActive()
@@ -34,8 +40,9 @@ class TrackkyRepository(
         name: String,
         icon: String,
         color: Int,
+        cost: CostSetup?,
     ): TrackerResult {
-        val invalid = TrackerRules.iconError(icon) ?: TrackerRules.colorError(color)
+        val invalid = TrackerRules.iconError(icon) ?: TrackerRules.colorError(color) ?: TrackerRules.costError(cost)
         if (invalid != null) return TrackerResult.Invalid(invalid)
         val nowMs = clock.now().toEpochMilli()
         val tracker =
@@ -48,10 +55,13 @@ class TrackkyRepository(
                 archived = false,
                 createdAt = nowMs,
                 updatedAt = nowMs,
+                fields = cost?.fields.orEmpty(),
+                costFormula = cost?.formula,
             )
         val error = trackerDao.insertChecked(tracker)
         if (error != null) return TrackerResult.Invalid(error)
         Timber.i("tracker created id=%s", tracker.id)
+        if (cost != null) logCostEdit(tracker.id, cost)
         widgets.refresh()
         return TrackerResult.Saved(tracker)
     }
@@ -61,8 +71,9 @@ class TrackkyRepository(
         name: String,
         icon: String,
         color: Int,
+        cost: CostSetup?,
     ): TrackerResult {
-        val invalid = TrackerRules.iconError(icon) ?: TrackerRules.colorError(color)
+        val invalid = TrackerRules.iconError(icon) ?: TrackerRules.colorError(color) ?: TrackerRules.costError(cost)
         if (invalid != null) return TrackerResult.Invalid(invalid)
         val current = trackerDao.get(id) ?: return TrackerResult.Invalid(TrackerError.NOT_FOUND)
         val updated =
@@ -71,14 +82,30 @@ class TrackkyRepository(
                 icon = icon,
                 color = color,
                 updatedAt = clock.now().toEpochMilli(),
+                fields = cost?.fields ?: current.fields,
+                costFormula = if (cost != null) cost.formula else current.costFormula,
             )
         val error = trackerDao.updateChecked(updated)
         if (error != null) return TrackerResult.Invalid(error)
         Timber.i("tracker updated id=%s", id)
+        if (cost != null && (cost.fields != current.fields || cost.formula != current.costFormula)) {
+            logCostEdit(id, cost)
+        }
         if (current.icon != icon) deleteIconUnlessShared(current.icon)
         widgets.refresh()
         return TrackerResult.Saved(updated)
     }
+
+    /** Counts only, never values: the log may be shared. */
+    private fun logCostEdit(
+        id: String,
+        cost: CostSetup,
+    ) = Timber.i(
+        "tracker cost edited id=%s fields=%d operands=%d",
+        id,
+        cost.fields.size,
+        cost.formula?.operandCount() ?: 0,
+    )
 
     override suspend fun setArchived(
         id: String,
@@ -134,7 +161,7 @@ class TrackkyRepository(
         trackerId: String,
         source: EventSource,
     ): Event {
-        requireNotNull(trackerDao.get(trackerId)) { "unknown tracker: $trackerId" }
+        val tracker = requireNotNull(trackerDao.get(trackerId)) { "unknown tracker: $trackerId" }
         val now = clock.now()
         val nowMs = now.toEpochMilli()
         val event =
@@ -153,11 +180,36 @@ class TrackkyRepository(
                 synced = false,
                 createdAt = nowMs,
                 updatedAt = nowMs,
-            )
+            ).withCost(tracker)
         eventDao.insert(event)
-        Timber.i("event logged id=%s tracker=%s source=%s", event.id, trackerId, source.wireName)
+        Timber.i(
+            "event logged id=%s tracker=%s source=%s cost=%s",
+            event.id,
+            trackerId,
+            source.wireName,
+            if (event.costMicros != null) "stamped" else "none",
+        )
         widgets.refresh()
         return event
+    }
+
+    /**
+     * Stamps what this tap cost, from the tracker's formula and values as they are now, in the app's
+     * currency now. A tracker without a formula, or one that cannot be computed (a value was cleared on
+     * another device), leaves the cost null; the tap is logged either way, and the log says why.
+     */
+    private fun Event.withCost(tracker: Tracker): Event {
+        val formula = tracker.costFormula ?: return this
+        return when (val result = CostEvaluator.evaluate(formula, tracker.fields)) {
+            is CostResult.Ok -> {
+                copy(costMicros = result.micros, currency = currencyCode())
+            }
+
+            is CostResult.Failed -> {
+                Timber.w("no cost stamped tracker=%s reason=%s", tracker.id, result.reason.wireName)
+                this
+            }
+        }
     }
 
     /** Soft-deletes the most recent live event of the tracker. Returns it, or null if there is none. */

@@ -5,12 +5,26 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import se.trackky.cost.CostJson
+import se.trackky.cost.FieldKind
+import se.trackky.cost.TrackerField
 import se.trackky.data.Event
 import se.trackky.data.EventSource
 import se.trackky.data.Tracker
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeFormatterBuilder
+
+/** One tracker field on the wire (task 043). */
+@Serializable
+data class WireField(
+    val id: String,
+    val name: String,
+    val kind: String,
+    val value: String,
+)
 
 /** The JSON shapes of `docs/api.md`. Field names are the wire names; `contract/` fixtures pin them. */
 @OptIn(ExperimentalSerializationApi::class)
@@ -27,9 +41,14 @@ data class WireTracker(
     @SerialName("created_at") val createdAt: String,
     @SerialName("updated_at") val updatedAt: String,
     /** Only present in responses. */
-    @SerialName("device_id") val deviceId: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("device_id") val deviceId: String? = null,
+    /** Always sent, `[]` when none (an old client omits the key and the server then keeps the stored fields). */
+    val fields: List<WireField> = emptyList(),
+    /** The cost formula group, or JSON `null`: always sent, together with [fields]. */
+    @SerialName("cost_formula") val costFormula: JsonElement = JsonNull,
 )
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class WireEvent(
     val id: String,
@@ -41,7 +60,10 @@ data class WireEvent(
     @SerialName("created_at") val createdAt: String,
     @SerialName("updated_at") val updatedAt: String,
     /** Only present in responses. */
-    @SerialName("device_id") val deviceId: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("device_id") val deviceId: String? = null,
+    /** What the tap cost when logged, in micros; JSON `null` when it had no cost. Set together with [currency]. */
+    @SerialName("cost_micros") val costMicros: Long? = null,
+    val currency: String? = null,
 )
 
 @Serializable
@@ -75,12 +97,13 @@ data class ApiFieldError(
     val message: String,
 )
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class ApiError(
     val error: String,
     val code: String,
     @SerialName("request_id") val requestId: String,
-    val details: List<ApiFieldError>? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val details: List<ApiFieldError>? = null,
 )
 
 @Serializable
@@ -111,7 +134,7 @@ object Wire {
         Json {
             ignoreUnknownKeys = true
             encodeDefaults = true
-            explicitNulls = false
+            explicitNulls = true
         }
 
     /** `2026-12-18T07:15:30.123Z`: UTC, always `Z`, exactly 3 fractional digits. */
@@ -150,6 +173,8 @@ object Wire {
             deleted = t.deleted,
             createdAt = formatTime(t.createdAt),
             updatedAt = formatTime(t.updatedAt),
+            fields = t.fields.map { WireField(it.id, it.name, it.kind.wireName, it.value) },
+            costFormula = CostJson.formulaToElement(t.costFormula),
         )
 
     fun toWire(e: Event) =
@@ -162,6 +187,8 @@ object Wire {
             deleted = e.deleted,
             createdAt = formatTime(e.createdAt),
             updatedAt = formatTime(e.updatedAt),
+            costMicros = e.costMicros,
+            currency = e.currency,
         )
 
     fun toLocal(t: WireTracker) =
@@ -175,6 +202,21 @@ object Wire {
             deleted = t.deleted,
             createdAt = parseTime(t.createdAt),
             updatedAt = parseTime(t.updatedAt),
+            fields = t.fields.map { toLocal(it) },
+            costFormula =
+                if (t.costFormula is JsonNull) {
+                    null
+                } else {
+                    CostJson.formulaFromJson(t.costFormula) ?: throw MalformedResponseException("bad cost formula")
+                },
+        )
+
+    private fun toLocal(f: WireField) =
+        TrackerField(
+            f.id,
+            f.name,
+            FieldKind.fromWireName(f.kind) ?: throw MalformedResponseException("unknown field kind"),
+            f.value,
         )
 
     /** Pulled events are, by definition, already on the server: `synced = true`. */
@@ -195,6 +237,8 @@ object Wire {
             synced = true,
             createdAt = parseTime(e.createdAt),
             updatedAt = parseTime(e.updatedAt),
+            costMicros = e.costMicros,
+            currency = e.currency,
         )
     }
 }

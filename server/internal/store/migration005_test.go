@@ -86,7 +86,7 @@ func TestMigration005WithData(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = s.Close() }()
-	if got := s.Applied(); len(got) != 1 || got[0] != 5 {
+	if got := s.Applied(); len(got) != 2 || got[0] != 5 || got[1] != 6 {
 		t.Fatalf("applied = %v", got)
 	}
 	if got := readEvents(s); len(beforeEvents) != 2 || !reflect.DeepEqual(got, beforeEvents) {

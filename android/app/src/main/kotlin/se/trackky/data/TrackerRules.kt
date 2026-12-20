@@ -1,5 +1,9 @@
 package se.trackky.data
 
+import se.trackky.cost.CostEvaluator
+import se.trackky.cost.CostResult
+import se.trackky.cost.CostRules
+import se.trackky.cost.CostSetup
 import se.trackky.icons.CustomIcons
 import se.trackky.icons.TrackerIcons
 import java.util.Locale
@@ -12,6 +16,9 @@ enum class TrackerError {
     ICON_INVALID,
     COLOR_INVALID,
     NOT_FOUND,
+
+    /** The fields or the cost formula are invalid or the formula cannot be computed (task 043). */
+    COST_INVALID,
 }
 
 /** Outcome of a tracker write: the stored row, or the reason nothing was written. */
@@ -73,6 +80,17 @@ object TrackerRules {
     /** A bundled icon, or an uploaded one (`custom_<hex>`; its file may be missing on this device, see TrackerIcon). */
     fun iconError(key: String): TrackerError? =
         if (TrackerIcons.isAllowed(key) || CustomIcons.isCustomKey(key)) null else TrackerError.ICON_INVALID
+
+    /** Fields valid, formula well-formed and computable with the current values; null when fine or when [cost] is null. */
+    fun costError(cost: CostSetup?): TrackerError? {
+        if (cost == null) return null
+        if (CostRules.fieldIssues(cost.fields).isNotEmpty()) return TrackerError.COST_INVALID
+        val formula = cost.formula ?: return null
+        val ok =
+            CostRules.isShapeValid(formula, cost.fields) &&
+                CostEvaluator.evaluate(formula, cost.fields) is CostResult.Ok
+        return if (ok) null else TrackerError.COST_INVALID
+    }
 
     fun colorError(color: Int): TrackerError? = if (color in TrackerColors.palette) null else TrackerError.COLOR_INVALID
 }
