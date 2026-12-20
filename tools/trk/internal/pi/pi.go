@@ -1,0 +1,653 @@
+// Package pi builds on the PC and ships to the Raspberry Pi over ssh: deploy, rollback, status,
+// logs and first-time setup. Every remote action is one ssh command through the Runner.
+package pi
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"trackky/tools/trk/internal/build"
+	"trackky/tools/trk/internal/envfile"
+	"trackky/tools/trk/internal/runner"
+	"trackky/tools/trk/internal/ui"
+)
+
+// Services whose logs are shown when a deploy fails.
+var diagnoseServices = []string{"caddy-init", "trackky-server", "caddy", "grafana"}
+
+// RollbackCommand is what a failed deploy tells the user to run.
+const RollbackCommand = "mise run pi:rollback"
+
+// Config is everything the Pi commands need.
+type Config struct {
+	Repo       string // repo checkout on this machine
+	SSH        string // user@host of the Pi
+	Dir        string // install directory on the Pi (~ is expanded by the Pi's shell)
+	LegacyRepo string // old checkout on the Pi whose deploy/.env setup migrates
+	Host       string // TRACKKY_HOST for a newly generated .env (default: the host part of SSH)
+	Wait       time.Duration
+
+	R     runner.Runner
+	UI    *ui.UI
+	Out   io.Writer
+	Sleep func(time.Duration)
+	Now   func() time.Time
+	Rand  io.Reader
+}
+
+var pathRe = regexp.MustCompile(`^[A-Za-z0-9@._:/~-]+$`)
+var serviceRe = regexp.MustCompile(`^[a-z0-9-]+$`)
+
+func (c *Config) validate() error {
+	if c.SSH == "" {
+		return errors.New("PI_SSH is not set (set it in mise.local.toml, see mise.local.toml.example)")
+	}
+	if c.Dir == "" {
+		return errors.New("PI_DIR is not set (see mise.toml)")
+	}
+	if strings.HasPrefix(c.SSH, "-") {
+		return errors.New("PI_SSH must not start with '-'")
+	}
+	for name, v := range map[string]string{"PI_SSH": c.SSH, "PI_DIR": c.Dir, "PI_REPO": c.LegacyRepo} {
+		if v != "" && !pathRe.MatchString(v) {
+			return fmt.Errorf("%s contains unexpected characters", name)
+		}
+	}
+	return nil
+}
+
+func (c *Config) ssh(ctx context.Context, script string, stdin io.Reader) (runner.Result, error) {
+	return c.R.Run(ctx, runner.Cmd{Name: "ssh", Args: sshArgs(c.SSH, script), Stdin: stdin})
+}
+
+func sshArgs(target, script string) []string {
+	return []string{"-o", "BatchMode=yes", "-o", "ConnectTimeout=10", target, script}
+}
+
+func (c *Config) compose(args string) string {
+	return fmt.Sprintf("cd %s && docker compose --env-file .env --env-file release.env -f docker-compose.yml %s", c.Dir, args)
+}
+
+func (c *Config) now() time.Time {
+	if c.Now != nil {
+		return c.Now()
+	}
+	return time.Now()
+}
+
+func (c *Config) sleep(d time.Duration) {
+	if c.Sleep != nil {
+		c.Sleep(d)
+		return
+	}
+	time.Sleep(d)
+}
+
+func (c *Config) wait() time.Duration {
+	if c.Wait > 0 {
+		return c.Wait
+	}
+	return 120 * time.Second
+}
+
+// ---- release.env
+
+// ParseRelease returns TRACKKY_TAG and PREVIOUS_TAG from release.env content.
+func ParseRelease(content string) (tag, prev string) {
+	m := envfile.Parse(strings.NewReader(content))
+	return m["TRACKKY_TAG"], m["PREVIOUS_TAG"]
+}
+
+// NextRelease returns release.env content for deploying newTag on top of current. The tag that
+// was live before becomes PREVIOUS_TAG; redeploying the live tag keeps the old PREVIOUS_TAG.
+func NextRelease(current, newTag string) string {
+	tag, prev := ParseRelease(current)
+	if tag != "" && tag != newTag {
+		prev = tag
+	}
+	out := "TRACKKY_TAG=" + newTag + "\n"
+	if prev != "" {
+		out += "PREVIOUS_TAG=" + prev + "\n"
+	}
+	return out
+}
+
+func (c *Config) readRelease(ctx context.Context) (string, error) {
+	res, err := c.ssh(ctx, fmt.Sprintf("cat %s/release.env 2>/dev/null || true", c.Dir), nil)
+	return res.Stdout, err
+}
+
+func (c *Config) writeRelease(ctx context.Context, content string) error {
+	_, err := c.ssh(ctx, fmt.Sprintf("cat > %[1]s/release.env.tmp && mv %[1]s/release.env.tmp %[1]s/release.env", c.Dir), strings.NewReader(content))
+	return err
+}
+
+// ---- deploy
+
+// DeployOpts are the flags of `pi deploy`.
+type DeployOpts struct {
+	Dirty     bool
+	SkipTests bool
+}
+
+// ErrDeployFailed is returned (after diagnostics were printed) when the new release is not healthy.
+var ErrDeployFailed = errors.New("deploy failed")
+
+// Deploy builds arm64 images here, ships them and the deploy bundle to the Pi, and starts them.
+func (c *Config) Deploy(ctx context.Context, o DeployOpts) error {
+	if err := c.validate(); err != nil {
+		return err
+	}
+	var info build.Info
+	if err := c.UI.Step("check the working tree", func() (err error) {
+		info, err = build.GitInfo(ctx, c.R, c.Repo)
+		if err != nil {
+			return err
+		}
+		if info.Dirty && !o.Dirty {
+			return errors.New("the working tree has uncommitted changes: commit them, or pass --dirty (the image tag gets -dirty)")
+		}
+		c.UI.Infof("tag %s, version %s", info.Tag, info.Version)
+		return nil
+	}); err != nil {
+		return err
+	}
+	if !o.SkipTests {
+		for _, task := range []string{"server:test", "tools:test"} {
+			if err := c.UI.Step("unit tests ("+task+")", func() error { return c.runTask(ctx, task) }); err != nil {
+				return err
+			}
+		}
+	}
+	if err := c.UI.Step("check the Pi is set up", func() error {
+		if _, err := c.ssh(ctx, fmt.Sprintf("test -f %s/.env", c.Dir), nil); err != nil {
+			var ee *runner.ExitError
+			if errors.As(err, &ee) && ee.Code == 1 {
+				return fmt.Errorf("%s/.env does not exist on the Pi: run `mise run pi:setup` first", c.Dir)
+			}
+			return fmt.Errorf("cannot reach the Pi over ssh (%s): %w", c.SSH, err)
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if err := c.UI.Step("build trackky-server for "+build.Platform, func() error { return build.ServerArm64(ctx, c.R, c.Repo, info) }); err != nil {
+		return err
+	}
+	if err := c.UI.Step("build trackky-grafana for "+build.Platform, func() error { return build.GrafanaArm64(ctx, c.R, c.Repo, info) }); err != nil {
+		return err
+	}
+	for _, ref := range []string{build.ServerImage(info.Tag), build.GrafanaImage(info.Tag)} {
+		if err := c.UI.Step("ship "+ref, func() error { return c.shipImage(ctx, ref) }); err != nil {
+			return err
+		}
+	}
+	if err := c.UI.Step("ship the deploy bundle to "+c.Dir, func() error { return c.shipBundle(ctx) }); err != nil {
+		return err
+	}
+	if err := c.UI.Step("set release "+info.Tag, func() error {
+		cur, err := c.readRelease(ctx)
+		if err != nil {
+			return err
+		}
+		return c.writeRelease(ctx, NextRelease(cur, info.Tag))
+	}); err != nil {
+		return err
+	}
+	return c.startAndVerify(ctx, info.Tag)
+}
+
+func (c *Config) runTask(ctx context.Context, task string) error {
+	var buf bytes.Buffer
+	_, err := c.R.Run(ctx, runner.Cmd{Name: "mise", Args: []string{"run", task}, Dir: c.Repo, Stdout: &buf, Stderr: &buf})
+	if err != nil {
+		fmt.Fprint(c.Out, tail(buf.String(), 40))
+		return fmt.Errorf("mise run %s failed (fix the tests, or pass --skip-tests)", task)
+	}
+	return nil
+}
+
+func tail(s string, n int) string {
+	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return strings.Join(lines, "\n") + "\n"
+}
+
+func (c *Config) localImageID(ctx context.Context, ref string) (string, error) {
+	res, err := c.R.Run(ctx, runner.Cmd{Name: "docker", Args: []string{"image", "inspect", "--format", "{{.Id}}", ref}})
+	return strings.TrimSpace(res.Stdout), err
+}
+
+func (c *Config) remoteImageID(ctx context.Context, ref string) (string, error) {
+	res, err := c.ssh(ctx, fmt.Sprintf("docker image inspect --format '{{.Id}}' %s", ref), nil)
+	return strings.TrimSpace(res.Stdout), err
+}
+
+// shipImage copies a local image to the Pi unless the Pi already has that exact image ID.
+func (c *Config) shipImage(ctx context.Context, ref string) error {
+	local, err := c.localImageID(ctx, ref)
+	if err != nil {
+		return fmt.Errorf("image %s not found locally: %w", ref, err)
+	}
+	if local == "" {
+		return fmt.Errorf("image %s has no ID", ref)
+	}
+	if remote, err := c.remoteImageID(ctx, ref); err == nil && remote == local {
+		c.UI.Infof("the Pi already has %s (%s), skipping", ref, shortID(local))
+		return nil
+	}
+	err = c.R.Pipeline(ctx, []runner.Cmd{
+		{Name: "docker", Args: []string{"save", ref}},
+		{Name: "zstd", Args: []string{"-T0", "-q"}},
+		{Name: "ssh", Args: sshArgs(c.SSH, "zstd -d -q | docker load")},
+	})
+	if err != nil {
+		return fmt.Errorf("docker save | zstd | ssh docker load: %w", err)
+	}
+	if _, err := c.remoteImageID(ctx, ref); err != nil {
+		return fmt.Errorf("%s is not on the Pi after the transfer: %w", ref, err)
+	}
+	return nil
+}
+
+func shortID(id string) string {
+	id = strings.TrimPrefix(id, "sha256:")
+	if len(id) > 12 {
+		return id[:12]
+	}
+	return id
+}
+
+func (c *Config) shipBundle(ctx context.Context) error {
+	stage, err := os.MkdirTemp("", "trk-bundle-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(stage)
+	if err := build.Bundle(ctx, c.R, c.Repo, stage); err != nil {
+		return err
+	}
+	_, err = c.R.Run(ctx, runner.Cmd{Name: "rsync", Args: []string{
+		"-a", "--exclude=.env", "--exclude=release.env",
+		"-e", "ssh -o BatchMode=yes -o ConnectTimeout=10",
+		stage + "/", c.SSH + ":" + c.Dir + "/",
+	}})
+	return err
+}
+
+// startAndVerify runs `compose up -d` on the Pi and waits for the release to be healthy.
+func (c *Config) startAndVerify(ctx context.Context, tag string) error {
+	if err := c.UI.Step("start the stack on the Pi", func() error {
+		_, err := c.ssh(ctx, c.compose("up -d --remove-orphans"), nil)
+		return err
+	}); err != nil {
+		return c.fail(ctx, err)
+	}
+	var health string
+	if err := c.UI.Step("wait for healthy (up to "+c.wait().String()+")", func() (err error) {
+		health, err = c.waitHealthy(ctx)
+		return err
+	}); err != nil {
+		return c.fail(ctx, err)
+	}
+	res, _ := c.ssh(ctx, c.compose("ps"), nil)
+	fmt.Fprint(c.Out, res.Stdout)
+	fmt.Fprintln(c.Out, strings.TrimSpace(health))
+	fmt.Fprintf(c.Out, "deployed %s to %s\n", tag, c.SSH)
+	return nil
+}
+
+// fail prints the logs of the services and the rollback command, then returns ErrDeployFailed.
+func (c *Config) fail(ctx context.Context, cause error) error {
+	fmt.Fprintf(c.Out, "\ndeploy failed: %v\n", cause)
+	if res, err := c.ssh(ctx, c.compose("ps -a"), nil); err == nil {
+		fmt.Fprint(c.Out, res.Stdout)
+	}
+	for _, svc := range diagnoseServices {
+		fmt.Fprintf(c.Out, "--- last 50 log lines: %s ---\n", svc)
+		res, _ := c.ssh(ctx, c.compose("logs --no-color --tail 50 "+svc), nil)
+		fmt.Fprint(c.Out, res.Stdout)
+	}
+	fmt.Fprintf(c.Out, "\nto go back to the previous release: %s\n", RollbackCommand)
+	return fmt.Errorf("%w: %v", ErrDeployFailed, cause)
+}
+
+// waitHealthy waits for the server container to be healthy and Caddy to serve /api/health,
+// and returns the health JSON.
+func (c *Config) waitHealthy(ctx context.Context) (string, error) {
+	serverScript := c.compose("ps -q trackky-server") + ` | head -n 1 | xargs -r docker inspect -f '{{.State.Health.Status}}'`
+	if err := c.poll(ctx, c.wait(), func() bool {
+		res, err := c.ssh(ctx, serverScript, nil)
+		return err == nil && strings.TrimSpace(res.Stdout) == "healthy"
+	}); err != nil {
+		return "", fmt.Errorf("trackky-server did not become healthy within %s", c.wait())
+	}
+	// Caddy serves the published HTTPS port locally (internal CA, so -k).
+	caddyScript := c.compose("port caddy 8443") + ` | sed 's/.*://' | { read -r p; curl -skf --max-time 3 "https://127.0.0.1:${p:-443}/api/health"; }`
+	var health string
+	if err := c.poll(ctx, 30*time.Second, func() bool {
+		res, err := c.ssh(ctx, caddyScript, nil)
+		if err == nil && strings.TrimSpace(res.Stdout) != "" {
+			health = res.Stdout
+			return true
+		}
+		return false
+	}); err != nil {
+		return "", errors.New("caddy is not serving /api/health on the Pi")
+	}
+	return health, nil
+}
+
+var errTimeout = errors.New("timeout")
+
+func (c *Config) poll(ctx context.Context, limit time.Duration, ok func() bool) error {
+	deadline := c.now().Add(limit)
+	// Bounded even if the clock never advances (a broken fake clock must not hang forever).
+	maxTries := int(limit/time.Second) + 10
+	for try := 0; ; try++ {
+		if ok() {
+			return nil
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if !c.now().Before(deadline) || try >= maxTries {
+			return errTimeout
+		}
+		c.sleep(2 * time.Second)
+	}
+}
+
+// ---- rollback, status, logs
+
+// Rollback switches release.env back to PREVIOUS_TAG and restarts the stack.
+func (c *Config) Rollback(ctx context.Context) error {
+	if err := c.validate(); err != nil {
+		return err
+	}
+	var cur, target string
+	if err := c.UI.Step("read the release history", func() error {
+		content, err := c.readRelease(ctx)
+		if err != nil {
+			return err
+		}
+		cur, target = ParseRelease(content)
+		if target == "" {
+			return errors.New("no previous release is recorded on the Pi (release.env has no PREVIOUS_TAG)")
+		}
+		if !build.ValidTag(target) || (cur != "" && !build.ValidTag(cur)) {
+			return fmt.Errorf("release.env has an unusable tag")
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if err := c.UI.Step("check the images of "+target+" are on the Pi", func() error {
+		for _, ref := range []string{build.ServerImage(target), build.GrafanaImage(target)} {
+			if _, err := c.remoteImageID(ctx, ref); err != nil {
+				return fmt.Errorf("%s is not on the Pi (it was removed?): %w", ref, err)
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if err := c.UI.Step("set release "+target, func() error {
+		content := "TRACKKY_TAG=" + target + "\n"
+		if cur != "" {
+			content += "PREVIOUS_TAG=" + cur + "\n"
+		}
+		return c.writeRelease(ctx, content)
+	}); err != nil {
+		return err
+	}
+	return c.startAndVerify(ctx, target)
+}
+
+// Status prints the release tags and `docker compose ps` of the Pi.
+func (c *Config) Status(ctx context.Context) error {
+	if err := c.validate(); err != nil {
+		return err
+	}
+	rel, err := c.readRelease(ctx)
+	if err != nil {
+		return err
+	}
+	tag, prev := ParseRelease(rel)
+	fmt.Fprintf(c.Out, "release: %s (previous: %s)\n", orDash(tag), orDash(prev))
+	res, err := c.ssh(ctx, c.compose("ps"), nil)
+	fmt.Fprint(c.Out, res.Stdout)
+	return err
+}
+
+func orDash(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
+}
+
+// Logs prints the last 100 log lines of one service, or all.
+func (c *Config) Logs(ctx context.Context, service string) error {
+	if err := c.validate(); err != nil {
+		return err
+	}
+	if service != "" && !serviceRe.MatchString(service) {
+		return fmt.Errorf("bad service name %q", service)
+	}
+	res, err := c.ssh(ctx, c.compose(strings.TrimSpace("logs --no-color --tail 100 "+service)), nil)
+	fmt.Fprint(c.Out, res.Stdout)
+	return err
+}
+
+// ---- setup
+
+// Setup prepares the Pi for deploys. It is safe to run again.
+func (c *Config) Setup(ctx context.Context) error {
+	if err := c.validate(); err != nil {
+		return err
+	}
+	if err := c.UI.Step("check the Pi has the tools deploys need", func() error { return c.checkTools(ctx) }); err != nil {
+		return err
+	}
+	if err := c.UI.Step("create "+c.Dir, func() error {
+		_, err := c.ssh(ctx, fmt.Sprintf("umask 077 && mkdir -p %[1]s && chmod 700 %[1]s", c.Dir), nil)
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := c.UI.Step("settings file "+c.Dir+"/.env", func() error { return c.ensureEnv(ctx) }); err != nil {
+		return err
+	}
+	if err := c.UI.Step("release.env", func() error {
+		_, err := c.ssh(ctx, fmt.Sprintf("test -f %[1]s/release.env || : > %[1]s/release.env", c.Dir), nil)
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := c.UI.Step("backup timer", func() error { return c.installTimer(ctx) }); err != nil {
+		return err
+	}
+	fmt.Fprintf(c.Out, "\nPi is ready. Next: mise run pi:deploy\n")
+	return nil
+}
+
+type tool struct{ name, check, pkg string }
+
+var requiredTools = []tool{
+	{"docker", "docker --version", ""},
+	{"docker compose", "docker compose version", "docker-compose-plugin"},
+	{"zstd", "zstd --version", "zstd"},
+	{"rsync", "rsync --version", "rsync"},
+	{"curl", "curl --version", "curl"},
+}
+
+func (c *Config) checkTools(ctx context.Context) error {
+	if _, err := c.ssh(ctx, "true", nil); err != nil {
+		return fmt.Errorf("cannot ssh to %s with a key (BatchMode): %w", c.SSH, err)
+	}
+	var missing, pkgs []string
+	for _, t := range requiredTools {
+		if _, err := c.ssh(ctx, t.check, nil); err != nil {
+			missing = append(missing, t.name)
+			if t.pkg != "" {
+				pkgs = append(pkgs, t.pkg)
+			}
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	msg := "missing on the Pi: " + strings.Join(missing, ", ")
+	if len(pkgs) > 0 {
+		msg += "\n  install with: sudo apt install -y " + strings.Join(pkgs, " ")
+	}
+	if contains(missing, "docker") {
+		msg += "\n  Docker Engine: curl -fsSL https://get.docker.com | sudo sh && sudo usermod -aG docker $USER (see docs/pi-setup.md)"
+	}
+	return errors.New(msg + "\n  (trk never runs sudo itself)")
+}
+
+func contains(s []string, v string) bool {
+	for _, x := range s {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+// keysScript prints the names of the keys set in an env file, "NAME=" when the value is empty.
+const keysAwk = `awk '/^[A-Za-z_][A-Za-z0-9_]*=/ { k=$0; sub(/=.*/, "", k); v=$0; sub(/^[^=]*=/, "", v); print k (v == "" ? "=" : "") }'`
+
+func (c *Config) envKeys(ctx context.Context, path string) (envfile.Report, error) {
+	res, err := c.ssh(ctx, fmt.Sprintf("%s %s", keysAwk, path), nil)
+	if err != nil {
+		return envfile.Report{}, err
+	}
+	m := map[string]string{}
+	for _, line := range strings.Fields(res.Stdout) {
+		if name, empty := strings.CutSuffix(line, "="); empty {
+			m[name] = ""
+		} else {
+			m[line] = "set"
+		}
+	}
+	return envfile.Check(m), nil
+}
+
+func (c *Config) ensureEnv(ctx context.Context) error {
+	envPath := c.Dir + "/.env"
+	_, err := c.ssh(ctx, "test -f "+envPath, nil)
+	switch {
+	case err == nil:
+		c.UI.Infof("%s exists, keeping it", envPath)
+	case c.LegacyRepo != "" && c.hasLegacyEnv(ctx):
+		legacy := c.LegacyRepo + "/deploy/.env"
+		if _, err := c.ssh(ctx, fmt.Sprintf("mv -n %s %s && chmod 600 %s", legacy, envPath, envPath), nil); err != nil {
+			return fmt.Errorf("moving %s: %w", legacy, err)
+		}
+		c.UI.Infof("moved %s to %s (mode 600); the Docker volumes, and so the database, are kept", legacy, envPath)
+	default:
+		host := c.Host
+		if host == "" {
+			host = hostOf(c.SSH)
+		}
+		content, gerr := envfile.Generate(host, c.Rand)
+		if gerr != nil {
+			return gerr
+		}
+		if _, err := c.ssh(ctx, fmt.Sprintf("umask 077 && set -C && cat > %s", envPath), strings.NewReader(content)); err != nil {
+			return fmt.Errorf("writing %s: %w", envPath, err)
+		}
+		c.UI.Infof("generated %s (mode 600) for host %s; API_TOKEN and GRAFANA_ADMIN_PASSWORD are inside, not printed", envPath, host)
+		c.UI.Infof("read the token for the app with: ssh %s grep '^API_TOKEN=' %s", c.SSH, envPath)
+	}
+	rep, err := c.envKeys(ctx, envPath)
+	if err != nil {
+		return err
+	}
+	c.UI.Infof("keys set: %s", strings.Join(rep.Present, ", "))
+	if len(rep.Unknown) > 0 {
+		c.UI.Warnf("keys trackky does not use (ignored): %s", strings.Join(rep.Unknown, ", "))
+	}
+	if len(rep.Missing) > 0 {
+		return fmt.Errorf("%s lacks required keys: %s", envPath, strings.Join(rep.Missing, ", "))
+	}
+	return nil
+}
+
+func (c *Config) hasLegacyEnv(ctx context.Context) bool {
+	_, err := c.ssh(ctx, fmt.Sprintf("test -f %s/deploy/.env", c.LegacyRepo), nil)
+	return err == nil
+}
+
+func hostOf(sshTarget string) string {
+	if _, h, ok := strings.Cut(sshTarget, "@"); ok {
+		return h
+	}
+	return sshTarget
+}
+
+// ---- backup timer
+
+var absRe = regexp.MustCompile(`^/[A-Za-z0-9._/-]+$`)
+
+// RenderUnit fills the @PI_DIR@ placeholder of a systemd unit template.
+func RenderUnit(template, absDir string) (string, error) {
+	if !absRe.MatchString(absDir) {
+		return "", fmt.Errorf("install directory %q has characters a systemd unit cannot take", absDir)
+	}
+	return strings.ReplaceAll(template, "@PI_DIR@", absDir), nil
+}
+
+var unitFiles = []string{"trackky-backup.service", "trackky-backup.timer"}
+
+func (c *Config) installTimer(ctx context.Context) error {
+	res, err := c.ssh(ctx, fmt.Sprintf("cd %s && pwd", c.Dir), nil)
+	if err != nil {
+		return err
+	}
+	absDir := strings.TrimSpace(res.Stdout)
+	rendered := map[string]string{}
+	for _, name := range unitFiles {
+		b, err := os.ReadFile(filepath.Join(c.Repo, "deploy", "systemd", name))
+		if err != nil {
+			return err
+		}
+		if rendered[name], err = RenderUnit(string(b), absDir); err != nil {
+			return err
+		}
+	}
+	if _, err := c.ssh(ctx, "mkdir -p ~/.config/systemd/user", nil); err != nil {
+		return err
+	}
+	for _, name := range unitFiles {
+		if _, err := c.ssh(ctx, "cat > ~/.config/systemd/user/"+name, strings.NewReader(rendered[name])); err != nil {
+			return err
+		}
+	}
+	if _, err := c.ssh(ctx, "systemctl --user daemon-reload && systemctl --user enable --now trackky-backup.timer", nil); err != nil {
+		c.UI.Warnf("could not enable the backup timer (no user systemd session over ssh?): %v", err)
+		c.UI.Warnf("on the Pi run: systemctl --user daemon-reload && systemctl --user enable --now trackky-backup.timer")
+	} else {
+		c.UI.Infof("backup timer installed (user unit, nightly 03:15; runs %s/trk backup)", absDir)
+	}
+	if _, err := c.ssh(ctx, `loginctl enable-linger "$USER"`, nil); err != nil {
+		c.UI.Warnf("could not enable lingering, so the timer only runs while you are logged in: sudo loginctl enable-linger $USER")
+	}
+	if _, err := c.ssh(ctx, "systemctl is-enabled trackky-backup.timer", nil); err == nil {
+		c.UI.Warnf("an older system-wide trackky-backup.timer is enabled too: sudo systemctl disable --now trackky-backup.timer (otherwise backups run twice)")
+	}
+	return nil
+}

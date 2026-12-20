@@ -1,0 +1,17 @@
+# Local stack: adds build sections to docker-compose.yml and makes every `up` rebuild the images.
+#   docker compose --env-file .env -f deploy/docker-compose.yml -f deploy/docker-compose.build.yml up -d
+# (`mise run docker:up` does this.) The Pi does not use this file: it runs images shipped by
+# `mise run pi:deploy`.
+services:
+  trackky-server:
+    pull_policy: build
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+      args:
+        VERSION: ${VERSION:-dev}
+        COMMIT: ${COMMIT:-unknown}
+  grafana:
+    pull_policy: build
+    build:
+      context: ./grafana

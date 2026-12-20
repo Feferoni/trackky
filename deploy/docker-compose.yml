@@ -19,7 +19,7 @@ services:
       - "${BIND_ADDR:-0.0.0.0}:${HTTPS_PORT:-443}:8443"
       - "${BIND_ADDR:-0.0.0.0}:${HTTP_PORT:-80}:8080"
     environment:
-      TRACKKY_HOST: ${TRACKKY_HOST:?set TRACKKY_HOST in deploy/.env}
+      TRACKKY_HOST: ${TRACKKY_HOST:?set TRACKKY_HOST in .env}
       TRACKKY_HTTPS_SUFFIX: ${TRACKKY_HTTPS_SUFFIX:-}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
@@ -49,23 +49,21 @@ services:
 
   trackky-server:
     <<: *hardened
-    build:
-      context: ..
-      dockerfile: server/Dockerfile
-      args:
-        VERSION: ${VERSION:-dev}
-        COMMIT: ${COMMIT:-unknown}
-    image: ${TRACKKY_SERVER_IMAGE:-trackky-server:local}
+    # Never built or pulled here: the image comes from `docker-compose.build.yml` (local stack)
+    # or from `trk pi deploy` (Pi), selected by TRACKKY_TAG.
+    image: trackky-server:${TRACKKY_TAG:-local}
+    pull_policy: never
     expose: ["8080"]
     environment:
-      API_TOKEN: ${API_TOKEN:?set API_TOKEN in deploy/.env}
+      API_TOKEN: ${API_TOKEN:?set API_TOKEN in .env}
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      TOMBSTONE_RETENTION_DAYS: ${TOMBSTONE_RETENTION_DAYS:-30}
       LISTEN_ADDR: ":8080"
       DB_PATH: /data/trackky.db
       TRUST_PROXY: "true" # Caddy is the only client; use its X-Forwarded-For for rate limiting
     volumes:
       - data:/data
-      - backups:/backups # `-backup` writes here (deploy/scripts/backup.sh); read-write for the server only
+      - backups:/backups # `-backup` writes here (`trk backup`); read-write for the server only
     healthcheck:
       test: ["CMD", "/trackky-server", "-healthcheck"]
       interval: 15s
@@ -75,14 +73,15 @@ services:
 
   grafana:
     <<: *hardened
-    build:
-      context: ./grafana
-    image: ${TRACKKY_GRAFANA_IMAGE:-trackky-grafana:local}
+    # Dashboards and provisioning are baked into the image, so the dashboard always matches the
+    # server version it was deployed with (no bind mounts from the repo).
+    image: trackky-grafana:${TRACKKY_TAG:-local}
+    pull_policy: never
     user: "472:472"
     expose: ["3000"]
     environment:
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in deploy/.env}
-      GF_SERVER_DOMAIN: ${TRACKKY_HOST:?set TRACKKY_HOST in deploy/.env}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_SERVER_DOMAIN: ${TRACKKY_HOST:?set TRACKKY_HOST in .env}
       GF_PATHS_DATA: /var/lib/grafana
       GF_PATHS_LOGS: /tmp/grafana-logs
       GF_LOG_MODE: console
@@ -101,13 +100,11 @@ services:
     volumes:
       - grafana-data:/var/lib/grafana
       - data:/data:ro # trackky DB, read-only for Grafana
-      - ./grafana/provisioning:/etc/grafana/provisioning:ro
-      - ./grafana/dashboards:/var/lib/trackky-dashboards:ro
     tmpfs:
       - /tmp
 
-  # Maintenance one-shot, never started by `up` (profile "tools"): used by backup.sh (prune and
-  # verify copies) and restore.sh (copy a backup into the data volume). Runs as the server's
+  # Maintenance one-shot, never started by `up` (profile "tools"): used by `trk backup` (prune and
+  # verify copies) and `trk restore` (copy a backup into the data volume). Runs as the server's
   # uid so file ownership stays right; same pinned image as caddy-init; no network, no caps.
   tools:
     profiles: ["tools"]

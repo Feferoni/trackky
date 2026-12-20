@@ -8,17 +8,20 @@ visualizes the data. Everything runs via docker-compose behind Caddy (TLS).
 
 - `server/` Go sync server
 - `android/` Android app
-- `deploy/` docker-compose, Caddy, Grafana provisioning
+- `deploy/` docker-compose, Caddy, Grafana image, systemd units
+- `tools/trk/` the Go build, deploy and developer tool (tested; replaces the old shell scripts)
 - `contract/` shared JSON fixtures checked by Go and Kotlin tests
 - `docs/` API spec and task files, see [docs/tasks/](docs/tasks/)
-- `scripts/` test and smoke scripts
+- `scripts/` docker smoke/backup tests (until task 027b) and the pre-push hook
 
-## Tests
+## Tasks
 
 ```
-./scripts/test-all.sh           # every suite the machine has tools for
-./scripts/test-all.sh --smoke   # also run the docker smoke test
-./scripts/install-hooks.sh      # run test-all.sh before every git push
+mise tasks                      # every task, grouped by where it acts (server:, android:, docker:, pi:, ...)
+mise run test                   # unit tests: server, Android, tools
+mise run ci                     # lint + test + docker smoke/backup tests
+mise run env:gen                # write .env with fresh secrets
+mise run pi:setup               # first time: prepare the Pi (see docs/pi-setup.md)
+mise run pi:deploy              # build arm64 images here, ship them, start them, check health
+./scripts/install-hooks.sh      # run `mise run test` before every git push
 ```
-
-Suites that cannot run (missing Go module, Android SDK, docker) print `SKIPPED`.

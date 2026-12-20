@@ -1,6 +1,6 @@
 # Grafana
 
-Provisioned from this folder: `provisioning/datasources/trackky.yml` (SQLite datasource
+Provisioned from this folder (baked into the image by `Dockerfile`, not bind-mounted, so the dashboard always matches the deployed server): `provisioning/datasources/trackky.yml` (SQLite datasource
 `trackky-sqlite`), `provisioning/dashboards/trackky.yml` and `dashboards/trackky.json`
 (the "trackky" dashboard, also the home dashboard). Every panel query is run against a
 seeded database by `server/internal/dashboardtest`.

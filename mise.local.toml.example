@@ -2,5 +2,5 @@
 # No secrets here: ssh uses your key.
 [env]
 PI_SSH = "user@192.168.1.250"
-# PI_REPO = "~/git/trackky"
+# PI_DIR = "~/trackky"
 # ANDROID_HOME = "/path/to/Android/Sdk"

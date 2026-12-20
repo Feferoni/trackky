@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Run the unit tests before every push (mise run test).
 set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
-exec "$ROOT/scripts/test-all.sh"
+MISE="$(command -v mise || echo "$HOME/.local/bin/mise")"
+cd "$ROOT"
+exec "$MISE" run test

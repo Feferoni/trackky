@@ -8,17 +8,26 @@ data. Everything runs on the home LAN via docker-compose (`deploy/`) behind Cadd
 
 - `server/` Go module (`go 1.27`), pure-Go SQLite (`modernc.org/sqlite`, no cgo)
 - `android/` Gradle project, minSdk 29
-- `deploy/` docker-compose, Caddyfile, Grafana provisioning, `.env.example`
+- `tools/trk/` Go module: the build, deploy and developer tool (`trk`); all tooling logic lives here, with
+  table-driven Go tests behind one injectable command runner, not in shell scripts
+- `deploy/` docker-compose (`docker-compose.yml` runtime, `docker-compose.build.yml` local builds), Caddyfile,
+  Grafana image (dashboards and provisioning baked in), systemd units
+- `.env` (git-ignored, mode 600) secrets and deploy settings for the local stack; `.env.example` documents
+  every key. On the Pi it is `$PI_DIR/.env`. mise never loads it.
 - `contract/` shared JSON fixtures for the sync API, checked by Go AND Kotlin tests
-- `docs/api.md` the sync API spec; `docs/tasks/` task files; `scripts/` test, smoke, phone and Pi scripts
+- `docs/api.md` the sync API spec; `docs/tasks/` task files; `docs/pi-setup.md` the Pi runbook;
+  `scripts/` the docker smoke and backup tests (replaced by Go tests in task 027b) and the pre-push hook
 - `mise.toml` pinned tools (go, java 21, shellcheck, staticcheck, govulncheck), non-secret settings
-  (`ANDROID_HOME`, `PI_SSH`, `PI_REPO`) and all tasks; personal overrides in git-ignored `mise.local.toml`
+  (`ANDROID_HOME`, `PI_DIR`, `PI_REPO`, `PI_SSH`) and all tasks; personal overrides in git-ignored `mise.local.toml`
 
 ## Running things
 
-Use `mise run <task>` (list them with `mise tasks`): `test`, `test:smoke`, `lint`, `ci`, `server:up`,
-`server:down`, `phone`, `phone:logs`, `phone:connect`, `pi:update`, `pi:status`, `pi:logs`, `doctor`
-(checks the machine, `--offline` skips network), `deps` (report-only: vulnerabilities and newer versions).
+Use `mise run <task>` (list them with `mise tasks`). Task names say where they act:
+`server:build|test|lint`, `android:build|test|lint|install|logs|connect`, `docker:build|build:pi|up|down|logs|test`,
+`pi:setup|deploy|rollback|status|logs`, `env:gen`, `tools:build|test|lint`, `dev:doctor|deps`, and the aggregates
+`build`, `test`, `lint`, `ci`. Build on the PC and ship: first `mise run pi:setup`, then `mise run pi:deploy`
+(arm64 images are built here, sent over ssh, started on the Pi, health-checked; `pi:rollback` undoes it).
+The Pi never builds and never pulls our images. New tooling logic goes into `tools/trk` with Go tests.
 Run ad-hoc tool commands with `mise exec -- <cmd>` so the pinned versions are used.
 
 ## Task file format (docs/tasks/NNN-name.md)
@@ -49,7 +58,7 @@ Work only on files in scope. If a task needs something out of scope, stop and sa
 ### Testing
 - A task is done only when its tests exist, pass, and its Verify commands exercise the new
   behavior. A bug fix starts with a failing test.
-- `./scripts/test-all.sh` runs every suite that the machine has tools for.
+- `mise run test` runs the unit suites (server, Android, tools); `mise run ci` adds lint and the docker tests.
 - Inject time (`Clock` interface in Go and Kotlin). No sleeps, no dependence on the real
   date or the machine's time zone in tests.
 - Sync API changes update `docs/api.md` and the `contract/` fixtures in the same change.

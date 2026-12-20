@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# End-to-end test of deploy/scripts/backup.sh and restore.sh against a throwaway compose
+# End-to-end test of `trk backup` and `trk restore` against a throwaway compose
 # project (unique project name, volumes, image tags, high ports on 127.0.0.1, env file in
 # mktemp). seed -> backup -> delete DB -> restore -> row counts equal. Only ever removes what
 # it created. Needs docker, curl, openssl.
@@ -8,11 +8,13 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COMPOSE_FILE="$ROOT/deploy/docker-compose.yml"
-BACKUP_SH="$ROOT/deploy/scripts/backup.sh"
-RESTORE_SH="$ROOT/deploy/scripts/restore.sh"
+BUILD_FILE="$ROOT/deploy/docker-compose.build.yml"
+BACKUP_SH=""   # wrappers around `trk backup` / `trk restore`, created below
+RESTORE_SH=""
 PROJECT="trackky-bk-$$"
-IMAGE="trackky-bk-$$:test"
-GRAFANA_IMAGE="trackky-bk-grafana-$$:test"
+TAG="bk-$$"
+IMAGE="trackky-server:$TAG"
+GRAFANA_IMAGE="trackky-grafana:$TAG"
 TMP="$(mktemp -d)"
 ENV_FILE="$TMP/test.env"
 FAILURES=0
@@ -21,7 +23,7 @@ STARTED=0
 pass() { echo "PASS: $1"; }
 fail() { echo "FAIL: $1"; FAILURES=$((FAILURES + 1)); }
 
-dc() { docker compose -p "$PROJECT" --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"; }
+dc() { docker compose -p "$PROJECT" --env-file "$ENV_FILE" -f "$COMPOSE_FILE" -f "$BUILD_FILE" "$@"; }
 
 cleanup() {
   local rc=$?
@@ -50,12 +52,17 @@ HTTPS_PORT=$HTTPS_PORT
 HTTP_PORT=$HTTP_PORT
 BIND_ADDR=127.0.0.1
 TRACKKY_HTTPS_SUFFIX=:$HTTPS_PORT
-TRACKKY_SERVER_IMAGE=$IMAGE
-TRACKKY_GRAFANA_IMAGE=$GRAFANA_IMAGE
+TRACKKY_TAG=$TAG
 EOT
 )
 BASE="https://127.0.0.1:$HTTPS_PORT"
-export TRACKKY_ENV_FILE="$ENV_FILE" TRACKKY_PROJECT="$PROJECT"
+# backup and restore are `trk` subcommands (tools/trk); build it once and point it at this throwaway project.
+(cd "$ROOT/tools/trk" && go build -o "$TMP/trk" .) || { echo "FAIL: cannot build tools/trk"; exit 1; }
+BACKUP_SH="$TMP/backup.sh"
+RESTORE_SH="$TMP/restore.sh"
+printf '#!/bin/sh\nexec "%s" backup --dir "%s" --env-file "%s" --project "%s" "$@"\n' "$TMP/trk" "$ROOT" "$ENV_FILE" "$PROJECT" > "$BACKUP_SH"
+printf '#!/bin/sh\nexec "%s" restore --dir "%s" --env-file "%s" --project "%s" "$@"\n' "$TMP/trk" "$ROOT" "$ENV_FILE" "$PROJECT" > "$RESTORE_SH"
+chmod +x "$BACKUP_SH" "$RESTORE_SH"
 echo "test-backup: project=$PROJECT https=$HTTPS_PORT"
 
 if dc up -d --build >"$TMP/up.log" 2>&1; then STARTED=1; pass "stack starts"

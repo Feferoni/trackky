@@ -6,9 +6,11 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COMPOSE_FILE="$ROOT/deploy/docker-compose.yml"
+BUILD_FILE="$ROOT/deploy/docker-compose.build.yml"
 PROJECT="trackky-smoke-$$"
-IMAGE="trackky-smoke-$$:test"
-GRAFANA_IMAGE="trackky-smoke-grafana-$$:test"
+TAG="smoke-$$"
+IMAGE="trackky-server:$TAG"
+GRAFANA_IMAGE="trackky-grafana:$TAG"
 TMP="$(mktemp -d)"
 ENV_FILE="$TMP/smoke.env"
 FAILURES=0
@@ -27,7 +29,7 @@ free_port() { # first port >= $1 with nothing listening on 127.0.0.1
   echo "$p"
 }
 
-dc() { docker compose -p "$PROJECT" --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"; }
+dc() { docker compose -p "$PROJECT" --env-file "$ENV_FILE" -f "$COMPOSE_FILE" -f "$BUILD_FILE" "$@"; }
 
 cleanup() {
   local rc=$?
@@ -59,18 +61,17 @@ HTTPS_PORT=$HTTPS_PORT
 HTTP_PORT=$HTTP_PORT
 BIND_ADDR=127.0.0.1
 TRACKKY_HTTPS_SUFFIX=:$HTTPS_PORT
-TRACKKY_SERVER_IMAGE=$IMAGE
-TRACKKY_GRAFANA_IMAGE=$GRAFANA_IMAGE
+TRACKKY_TAG=$TAG
 EOT
 )
 # Required variables: config must fail with a clear message when one is missing.
 for var in GRAFANA_ADMIN_PASSWORD API_TOKEN TRACKKY_HOST; do
   grep -v "^$var=" "$ENV_FILE" > "$TMP/missing.env"
-  out="$(docker compose -p "$PROJECT" --env-file "$TMP/missing.env" -f "$COMPOSE_FILE" config -q 2>&1 || true)"
-  case "$out" in *"set $var in deploy/.env"*) pass "config fails without $var" ;; *) fail "config fails without $var (got: $out)" ;; esac
+  out="$(docker compose -p "$PROJECT" --env-file "$TMP/missing.env" -f "$COMPOSE_FILE" -f "$BUILD_FILE" config -q 2>&1 || true)"
+  case "$out" in *"set $var in .env"*) pass "config fails without $var" ;; *) fail "config fails without $var (got: $out)" ;; esac
   sed "s/^$var=.*/$var=/" "$ENV_FILE" > "$TMP/empty.env"
-  out="$(docker compose -p "$PROJECT" --env-file "$TMP/empty.env" -f "$COMPOSE_FILE" config -q 2>&1 || true)"
-  case "$out" in *"set $var in deploy/.env"*) pass "config fails with empty $var" ;; *) fail "config fails with empty $var" ;; esac
+  out="$(docker compose -p "$PROJECT" --env-file "$TMP/empty.env" -f "$COMPOSE_FILE" -f "$BUILD_FILE" config -q 2>&1 || true)"
+  case "$out" in *"set $var in .env"*) pass "config fails with empty $var" ;; *) fail "config fails with empty $var" ;; esac
 done
 check "config passes with all variables set" dc config -q
 BASE="https://127.0.0.1:$HTTPS_PORT"

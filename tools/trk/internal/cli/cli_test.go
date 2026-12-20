@@ -1,0 +1,488 @@
+package cli
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"trackky/tools/trk/internal/runner"
+)
+
+type cliEnv struct {
+	env  Env
+	fake *runner.Fake
+	out  *bytes.Buffer
+	errb *bytes.Buffer
+	root string
+	vars map[string]string
+	now  time.Time
+}
+
+func newCLI(t *testing.T) *cliEnv {
+	t.Helper()
+	root := t.TempDir()
+	for _, p := range []string{"mise.toml", "tools/trk/go.mod", "deploy/docker-compose.yml", "deploy/docker-compose.build.yml", "deploy/Caddyfile", "deploy/systemd/trackky-backup.service", "deploy/systemd/trackky-backup.timer"} {
+		full := filepath.Join(root, p)
+		_ = os.MkdirAll(filepath.Dir(full), 0o755)
+		if err := os.WriteFile(full, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := &cliEnv{fake: &runner.Fake{}, out: &bytes.Buffer{}, errb: &bytes.Buffer{}, root: root, vars: map[string]string{}, now: time.Date(2026, 12, 19, 3, 15, 0, 0, time.UTC)}
+	c.fake.On("rev-parse --short HEAD", runner.Result{Stdout: "abc1234\n"})
+	c.fake.On("ps -q trackky-server", runner.Result{Stdout: "healthy\n"})
+	c.fake.On("port caddy 8443", runner.Result{Stdout: `{"status":"ok"}`})
+	c.fake.On("describe", runner.Result{Stdout: "v1-abc1234\n"})
+	c.fake.On("docker image inspect --format {{.Id}}", runner.Result{Stdout: "sha256:id\n"})
+	sub := filepath.Join(root, "tools", "trk")
+	c.env = Env{
+		Getenv: func(k string) string { return c.vars[k] },
+		Cwd:    sub, // run from a subdirectory: the root must be found by walking up
+		Stdin:  strings.NewReader(""), Stdout: c.out, Stderr: c.errb, Runner: c.fake,
+		Now: func() time.Time { return c.now }, Sleep: func(d time.Duration) { c.now = c.now.Add(d) },
+		Rand: constReader(9),
+	}
+	return c
+}
+
+func (c *cliEnv) run(args ...string) int { return Run(args, c.env) }
+
+func TestUsageErrors(t *testing.T) {
+	for _, args := range [][]string{
+		{}, {"bogus"}, {"pi"}, {"pi", "bogus"}, {"pi", "deploy", "extra"}, {"pi", "deploy", "--nope"},
+		{"pi", "logs", "a", "b"}, {"env"}, {"env", "bogus"}, {"env", "gen", "x"}, {"restore"}, {"restore", "a", "b"},
+		{"android"}, {"android", "bogus"}, {"dev"}, {"dev", "bogus"}, {"dev", "deps", "--offline"}, {"docker"}, {"docker", "bogus"},
+		{"backup", "extra"}, {"android", "connect", "--release"},
+	} {
+		c := newCLI(t)
+		if got := c.run(args...); got != ExitUsage {
+			t.Errorf("trk %v = exit %d, want 2 (stderr: %s)", args, got, c.errb)
+		}
+		if !strings.Contains(c.errb.String(), "usage: trk") {
+			t.Errorf("trk %v: no usage text on stderr", args)
+		}
+		if len(c.fake.Calls) != 0 {
+			t.Errorf("trk %v ran commands: %v", args, c.fake.Lines())
+		}
+	}
+}
+
+func TestHelp(t *testing.T) {
+	for _, a := range []string{"--help", "-h", "help"} {
+		c := newCLI(t)
+		if got := c.run(a); got != ExitOK || !strings.Contains(c.out.String(), "pi deploy") {
+			t.Errorf("%s: exit %d, out %q", a, got, c.out)
+		}
+	}
+}
+
+func TestPiNeedsPISSH(t *testing.T) {
+	for _, sub := range [][]string{{"pi", "deploy"}, {"pi", "rollback"}, {"pi", "status"}, {"pi", "logs"}, {"pi", "setup"}} {
+		c := newCLI(t)
+		if got := c.run(sub...); got != ExitFailure {
+			t.Errorf("%v: exit %d", sub, got)
+		}
+		if !strings.Contains(c.errb.String(), "PI_SSH is not set") {
+			t.Errorf("%v: stderr %q", sub, c.errb)
+		}
+		if len(c.fake.Calls) != 0 {
+			t.Errorf("%v contacted something: %v", sub, c.fake.Lines())
+		}
+	}
+}
+
+func TestPiStatusUsesPIDirFromEnv(t *testing.T) {
+	c := newCLI(t)
+	c.vars["PI_SSH"] = "u@pi"
+	c.vars["PI_DIR"] = "~/other"
+	if got := c.run("pi", "status"); got != ExitOK {
+		t.Fatalf("exit %d: %s", got, c.errb)
+	}
+	if !c.fake.Has("u@pi cd ~/other && docker compose") {
+		t.Errorf("calls: %v", c.fake.Lines())
+	}
+}
+
+func TestPiDefaultsDirToHomeTrackky(t *testing.T) {
+	c := newCLI(t)
+	c.vars["PI_SSH"] = "u@pi"
+	c.run("pi", "logs", "caddy")
+	if !c.fake.Has("cd ~/trackky && docker compose") || !c.fake.Has("logs --no-color --tail 100 caddy") {
+		t.Errorf("calls: %v", c.fake.Lines())
+	}
+}
+
+func TestPiDeployFlagsReachDeploy(t *testing.T) {
+	c := newCLI(t)
+	c.vars["PI_SSH"] = "u@pi"
+	c.fake.On("status --porcelain", runner.Result{Stdout: " M x\n"})
+	if got := c.run("pi", "deploy"); got != ExitFailure || !strings.Contains(c.errb.String(), "--dirty") {
+		t.Fatalf("exit %d, stderr %q", got, c.errb)
+	}
+	c = newCLI(t)
+	c.vars["PI_SSH"] = "u@pi"
+	c.fake.On("status --porcelain", runner.Result{Stdout: " M x\n"})
+	if got := c.run("pi", "deploy", "--dirty", "--skip-tests"); got != ExitOK {
+		t.Fatalf("exit %d, stderr %q\n%s", got, c.errb, c.out)
+	}
+	if !c.fake.Has("-t trackky-server:abc1234-dirty") || c.fake.Has("mise run") {
+		t.Errorf("calls: %v", c.fake.Lines())
+	}
+}
+
+func TestPiDeployFailedExitsOneWithRollbackHint(t *testing.T) {
+	c := newCLI(t)
+	c.vars["PI_SSH"] = "u@pi"
+	c.vars["TRK_WAIT_SECONDS"] = "2"
+	c.fake.Fail("up -d --remove-orphans", 1, "boom")
+	if got := c.run("pi", "deploy", "--skip-tests"); got != ExitFailure {
+		t.Fatalf("exit %d", got)
+	}
+	if !strings.Contains(c.out.String(), "mise run pi:rollback") {
+		t.Errorf("no rollback hint:\n%s", c.out)
+	}
+}
+
+func TestBadWaitSetting(t *testing.T) {
+	c := newCLI(t)
+	c.vars["PI_SSH"] = "u@pi"
+	c.vars["TRK_WAIT_SECONDS"] = "soon"
+	if got := c.run("pi", "status"); got != ExitFailure || !strings.Contains(c.errb.String(), "TRK_WAIT_SECONDS") {
+		t.Errorf("exit %d, stderr %q", got, c.errb)
+	}
+}
+
+func TestOutsideRepo(t *testing.T) {
+	c := newCLI(t)
+	c.vars["PI_SSH"] = "u@pi"
+	c.env.Cwd = t.TempDir()
+	if got := c.run("pi", "status"); got != ExitFailure || !strings.Contains(c.errb.String(), "not inside the trackky repo") {
+		t.Errorf("exit %d, stderr %q", got, c.errb)
+	}
+}
+
+func TestEnvGen(t *testing.T) {
+	c := newCLI(t)
+	c.vars["TRACKKY_HOST"] = "192.168.1.50"
+	if got := c.run("env", "gen"); got != ExitOK {
+		t.Fatalf("exit %d: %s", got, c.errb)
+	}
+	path := filepath.Join(c.root, ".env")
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatal("no .env at the repo root (found by walking up from tools/trk)")
+	}
+	if fi.Mode().Perm() != 0o600 {
+		t.Errorf("mode %v", fi.Mode().Perm())
+	}
+	content, _ := os.ReadFile(path)
+	token := strings.Repeat("09", 32)
+	if !strings.Contains(string(content), "API_TOKEN="+token) {
+		t.Error("token missing from the file")
+	}
+	if strings.Contains(c.out.String(), token) || strings.Contains(c.errb.String(), token) {
+		t.Error("secret printed")
+	}
+	for _, key := range []string{"API_TOKEN", "GRAFANA_ADMIN_PASSWORD", "TRACKKY_HOST", "BACKUP_KEEP"} {
+		if !strings.Contains(c.out.String(), key) {
+			t.Errorf("keys line lacks %s: %s", key, c.out)
+		}
+	}
+	// Second run refuses; --force replaces.
+	before := string(content)
+	if got := c.run("env", "gen"); got != ExitFailure || !strings.Contains(c.errb.String(), "not overwriting") {
+		t.Errorf("second run: exit %d, stderr %q", got, c.errb)
+	}
+	if after, _ := os.ReadFile(path); string(after) != before {
+		t.Error("file changed without --force")
+	}
+	c.env.Rand = constReader(5)
+	if got := c.run("env", "gen", "--force"); got != ExitOK {
+		t.Fatalf("--force: exit %d: %s", got, c.errb)
+	}
+	if after, _ := os.ReadFile(path); string(after) == before {
+		t.Error("--force did not regenerate")
+	}
+}
+
+func TestEnvGenBadHostWritesNothing(t *testing.T) {
+	c := newCLI(t)
+	if got := c.run("env", "gen", "--host", "a b;c"); got != ExitFailure {
+		t.Fatalf("exit %d", got)
+	}
+	if _, err := os.Stat(filepath.Join(c.root, ".env")); err == nil {
+		t.Error("file left after a rejected host")
+	}
+}
+
+func TestEnvGenOutAndDir(t *testing.T) {
+	c := newCLI(t)
+	out := filepath.Join(t.TempDir(), "x.env")
+	if got := c.run("env", "gen", "--host", "h", "--out", out); got != ExitOK {
+		t.Fatalf("exit %d: %s", got, c.errb)
+	}
+	if _, err := os.Stat(out); err != nil {
+		t.Error("--out ignored")
+	}
+	dir := t.TempDir()
+	if got := c.run("env", "gen", "--host", "h", "--dir", dir); got != ExitOK {
+		t.Fatalf("exit %d: %s", got, c.errb)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".env")); err != nil {
+		t.Error("--dir ignored")
+	}
+}
+
+func TestBackupResolvesKeepFromFlagEnvThenDotEnv(t *testing.T) {
+	tests := []struct {
+		name    string
+		flag    string
+		envVar  string
+		dotenv  string
+		wantK   string
+		wantErr bool
+	}{
+		{"default", "", "", "", "-v k=14", false},
+		{"dotenv", "", "", "BACKUP_KEEP=5\n", "-v k=5", false},
+		{"process env beats dotenv", "", "3", "BACKUP_KEEP=5\n", "-v k=3", false},
+		{"flag beats env", "9", "3", "BACKUP_KEEP=5\n", "-v k=9", false},
+		{"bad keep", "", "0", "", "", true},
+		{"bad dotenv keep", "", "", "BACKUP_KEEP=x\n", "", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := newCLI(t)
+			if err := os.WriteFile(filepath.Join(c.root, ".env"), []byte(tt.dotenv), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			c.vars["BACKUP_KEEP"] = tt.envVar
+			args := []string{"backup"}
+			if tt.flag != "" {
+				args = append(args, "--keep", tt.flag)
+			}
+			got := c.run(args...)
+			if tt.wantErr {
+				if got != ExitFailure || len(c.fake.Calls) != 0 {
+					t.Errorf("exit %d, calls %v", got, c.fake.Lines())
+				}
+				return
+			}
+			if got != ExitOK {
+				t.Fatalf("exit %d: %s", got, c.errb)
+			}
+			found := false
+			for _, call := range c.fake.Calls {
+				for _, a := range call.Cmd.Args {
+					found = found || strings.Contains(a, tt.wantK)
+				}
+			}
+			if !found {
+				t.Errorf("want %q in the prune script; calls %v", tt.wantK, c.fake.Lines())
+			}
+		})
+	}
+}
+
+func TestBackupUsesStackFilesAndOverrides(t *testing.T) {
+	c := newCLI(t)
+	if got := c.run("backup", "--env-file", "/x/t.env", "--project", "p1", "--dir", c.root); got != ExitOK {
+		t.Fatalf("exit %d: %s", got, c.errb)
+	}
+	want := "docker compose -p p1 --env-file /x/t.env -f " + c.root + "/deploy/docker-compose.yml -f " + c.root + "/deploy/docker-compose.build.yml exec -T trackky-server /trackky-server -backup /backups/trackky-20261219T031500Z.db"
+	if c.fake.Lines()[0] != want {
+		t.Errorf("got  %s\nwant %s", c.fake.Lines()[0], want)
+	}
+}
+
+func TestBackupOnPiLayout(t *testing.T) {
+	c := newCLI(t)
+	dir := t.TempDir()
+	for _, f := range []string{"docker-compose.yml", ".env", "release.env"} {
+		_ = os.WriteFile(filepath.Join(dir, f), nil, 0o600)
+	}
+	c.env.Cwd = dir
+	if got := c.run("backup", "--dir", dir); got != ExitOK {
+		t.Fatalf("exit %d: %s", got, c.errb)
+	}
+	if !strings.Contains(c.fake.Lines()[0], "--env-file "+dir+"/.env --env-file "+dir+"/release.env -f "+dir+"/docker-compose.yml exec") {
+		t.Errorf("call: %s", c.fake.Lines()[0])
+	}
+}
+
+func TestBackupNoComposeProject(t *testing.T) {
+	c := newCLI(t)
+	c.env.Cwd = t.TempDir()
+	if got := c.run("backup"); got != ExitFailure || !strings.Contains(c.errb.String(), "no docker-compose.yml") {
+		t.Errorf("exit %d, stderr %q", got, c.errb)
+	}
+}
+
+func TestRestoreFlagsAnywhere(t *testing.T) {
+	for _, args := range [][]string{{"restore", "--yes", "trackky-a.db"}, {"restore", "trackky-a.db", "--yes"}} {
+		c := newCLI(t)
+		if got := c.run(args...); got != ExitOK {
+			t.Fatalf("%v: exit %d: %s", args, got, c.errb)
+		}
+		if !c.fake.Has("stop trackky-server") {
+			t.Errorf("%v: server not stopped", args)
+		}
+	}
+}
+
+func TestRestoreAbortsWithoutConfirmation(t *testing.T) {
+	c := newCLI(t)
+	c.env.Stdin = strings.NewReader("no\n")
+	if got := c.run("restore", "trackky-a.db"); got != ExitFailure || !strings.Contains(c.errb.String(), "aborted") {
+		t.Errorf("exit %d, stderr %q", got, c.errb)
+	}
+	if c.fake.Has("stop trackky-server") {
+		t.Error("stopped the server")
+	}
+}
+
+func TestDockerUpRebuildsWithVersionAndCommit(t *testing.T) {
+	c := newCLI(t)
+	if got := c.run("docker", "up"); got != ExitFailure || !strings.Contains(c.errb.String(), "mise run env:gen") {
+		t.Fatalf("without .env: exit %d, stderr %q", got, c.errb)
+	}
+	_ = os.WriteFile(filepath.Join(c.root, ".env"), nil, 0o600)
+	c.errb.Reset()
+	if got := c.run("docker", "up"); got != ExitOK {
+		t.Fatalf("exit %d: %s", got, c.errb)
+	}
+	call, ok := c.fake.Find("up -d --remove-orphans")
+	if !ok {
+		t.Fatal("no compose up")
+	}
+	for _, want := range []string{"--env-file " + c.root + "/.env", "-f " + c.root + "/deploy/docker-compose.yml", "-f " + c.root + "/deploy/docker-compose.build.yml"} {
+		if !strings.Contains(call.Text, want) {
+			t.Errorf("compose call lacks %q: %s", want, call.Text)
+		}
+	}
+	if strings.Join(call.Cmd.Env, " ") != "VERSION=v1-abc1234 COMMIT=abc1234" {
+		t.Errorf("env = %v", call.Cmd.Env)
+	}
+	if strings.Contains(call.Text, "--no-build") {
+		t.Error("local up must always rebuild")
+	}
+}
+
+func TestDockerDownBuildLogs(t *testing.T) {
+	c := newCLI(t)
+	_ = os.WriteFile(filepath.Join(c.root, ".env"), nil, 0o600)
+	for sub, want := range map[string]string{"down": " down", "build": " build", "logs": " logs --follow --tail 100 caddy"} {
+		args := []string{"docker", sub}
+		if sub == "logs" {
+			args = append(args, "caddy")
+		}
+		if got := c.run(args...); got != ExitOK {
+			t.Fatalf("%s: exit %d: %s", sub, got, c.errb)
+		}
+		if !c.fake.Has(want) {
+			t.Errorf("%s: no call containing %q: %v", sub, want, c.fake.Lines())
+		}
+	}
+}
+
+func TestDockerBuildPi(t *testing.T) {
+	c := newCLI(t)
+	c.fake.On("{{.Architecture}}", runner.Result{Stdout: "arm64\n"})
+	if got := c.run("docker", "build-pi"); got != ExitOK {
+		t.Fatalf("exit %d: %s", got, c.errb)
+	}
+	for _, want := range []string{"-t trackky-server:abc1234 .", "-t trackky-grafana:abc1234 deploy/grafana", "trackky-server:abc1234 architecture: arm64", "trackky-grafana:abc1234 architecture: arm64"} {
+		if !c.fake.Has(want) && !strings.Contains(c.out.String(), want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	c = newCLI(t)
+	c.fake.Fail("-t trackky-server", 1, "no space left")
+	if got := c.run("docker", "build-pi"); got != ExitFailure {
+		t.Errorf("build failure: exit %d", got)
+	}
+}
+
+func TestAndroidInstallRelease(t *testing.T) {
+	c := newCLI(t)
+	if got := c.run("android", "install", "--release"); got != ExitFailure || !strings.Contains(c.errb.String(), "signing") {
+		t.Errorf("exit %d, stderr %q", got, c.errb)
+	}
+	if len(c.fake.Calls) != 0 {
+		t.Errorf("did something: %v", c.fake.Lines())
+	}
+}
+
+func TestAndroidNeedsAdb(t *testing.T) {
+	c := newCLI(t)
+	c.vars["ANDROID_HOME"] = filepath.Join(t.TempDir(), "nosdk")
+	got := c.run("android", "connect")
+	if got != ExitFailure && got != ExitOK { // adb on the test machine's PATH may exist
+		t.Errorf("exit %d", got)
+	}
+}
+
+func TestDevDoctorOffline(t *testing.T) {
+	c := newCLI(t)
+	_ = os.WriteFile(filepath.Join(c.root, "mise.toml"), []byte("[tools]\ngo = \"1.27.5\"\n"), 0o644)
+	c.fake.On("mise ls --current", runner.Result{Stdout: "go  1.27.5  x  1.27.5\n"})
+	c.vars["ANDROID_HOME"] = ""
+	got := c.run("dev", "doctor", "--offline")
+	if !strings.Contains(c.out.String(), "skipped (--offline)") {
+		t.Errorf("out:\n%s", c.out)
+	}
+	if got != ExitOK && got != ExitFailure {
+		t.Errorf("exit %d", got)
+	}
+	if c.fake.Has("ssh ") {
+		t.Error("offline doctor contacted the Pi")
+	}
+}
+
+func TestVerboseLogsCommandsToStderr(t *testing.T) {
+	c := newCLI(t)
+	c.vars["PI_SSH"] = "u@pi"
+	c.env.Runner = c.fake
+	if got := c.run("--verbose", "pi", "status"); got != ExitOK {
+		t.Fatalf("exit %d: %s", got, c.errb)
+	}
+	if !strings.Contains(c.errb.String(), "$ ssh -o BatchMode=yes") {
+		t.Errorf("verbose output missing:\n%s", c.errb)
+	}
+	c2 := newCLI(t)
+	c2.vars["PI_SSH"] = "u@pi"
+	c2.run("pi", "status")
+	if strings.Contains(c2.errb.String(), "$ ssh") {
+		t.Error("commands printed without --verbose")
+	}
+}
+
+func TestStripVerbose(t *testing.T) {
+	got, v := stripVerbose([]string{"pi", "--verbose", "status"})
+	if !v || strings.Join(got, " ") != "pi status" {
+		t.Errorf("%v %v", got, v)
+	}
+}
+
+// constReader yields b forever.
+type constReader byte
+
+func (c constReader) Read(p []byte) (int, error) {
+	for i := range p {
+		p[i] = byte(c)
+	}
+	return len(p), nil
+}
+
+func TestAndroidHomeExpandsTilde(t *testing.T) {
+	c := newCLI(t)
+	c.vars["HOME"] = "/home/u"
+	for in, want := range map[string]string{"~/Android/Sdk/": "/home/u/Android/Sdk", "/abs/sdk": "/abs/sdk", "": ""} {
+		c.vars["ANDROID_HOME"] = in
+		if got := c.env.androidHome(); got != want {
+			t.Errorf("%q -> %q, want %q", in, got, want)
+		}
+	}
+}

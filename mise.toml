@@ -1,6 +1,8 @@
 # trackky dev toolchain, settings and tasks. Run `mise install` once, then `mise tasks`.
 # No secrets here. Personal overrides go in mise.local.toml (git-ignored, see mise.local.toml.example).
-# The Pi's secrets stay in deploy/.env on the Pi.
+# Secrets and deploy settings live in the git-ignored root .env (see .env.example); mise never loads it.
+# Tooling logic lives in tools/trk (Go, with tests); the tasks below are thin entry points named
+# after where they act: server:, android:, docker:, pi:, env:, tools:, dev:.
 
 [tools]
 go = "1.27.5"
@@ -11,81 +13,162 @@ shellcheck = "0.12.0"
 
 [env]
 ANDROID_HOME = "{{env.HOME}}/Android/Sdk"
-# The Pi's shell expands a leading ~, so keep it literal.
+# Install directory on the Pi. The Pi's shell expands a leading ~, so keep it literal.
+PI_DIR = "~/trackky"
+# The old checkout on the Pi; only `pi:setup` reads it, to move its deploy/.env to PI_DIR.
 PI_REPO = "~/git/trackky"
-# shellcheck reports warnings and errors (the style/info notes on the older test scripts are not enforced).
+# shellcheck reports warnings and errors.
 SHELLCHECK_OPTS = "-S warning"
 # PI_SSH (user@host of the Pi) has no default: set it in mise.local.toml.
 # mise loads mise.local.toml automatically and it overrides the values above.
 
-[tasks.test]
-description = "Run every test suite this machine has tools for (Go, Android, script tests)"
-run = "scripts/test-all.sh"
+[tasks."tools:build"]
+description = "Build the trk tool (tools/trk) into tools/trk/bin/trk"
+dir = "tools/trk"
+run = "go build -o bin/trk ."
 
-[tasks."test:smoke"]
-description = "Run all suites plus the docker smoke test"
-run = "scripts/test-all.sh --smoke"
+[tasks."tools:test"]
+description = "Go tests of trk (race detector)"
+dir = "tools/trk"
+run = "go test -race ./..."
 
-[tasks."lint:go"]
-description = "go vet and staticcheck on the server"
-dir = "server"
+[tasks."tools:lint"]
+description = "go vet and staticcheck on trk"
+dir = "tools/trk"
 run = ["go vet ./...", "staticcheck ./..."]
 
-[tasks."lint:android"]
+[tasks."server:build"]
+description = "Build the server binary into server/bin/"
+dir = "server"
+run = "go build -trimpath -o bin/trackky-server ./cmd/trackky-server"
+
+[tasks."server:test"]
+description = "Go tests of the server (race detector)"
+dir = "server"
+run = "go test -race ./..."
+
+[tasks."server:lint"]
+description = "go vet, staticcheck and govulncheck on the server (govulncheck needs network)"
+dir = "server"
+run = ["go vet ./...", "staticcheck ./...", "govulncheck ./..."]
+
+[tasks."android:build"]
+description = "Build the debug APK (Gradle assembleDebug)"
+dir = "android"
+run = "./gradlew assembleDebug"
+
+[tasks."android:test"]
+description = "Android JVM unit tests (Gradle testDebugUnitTest)"
+dir = "android"
+run = "./gradlew testDebugUnitTest"
+
+[tasks."android:lint"]
 description = "Android lint and ktlint"
 dir = "android"
 run = "./gradlew lint ktlintCheck"
 
-[tasks."lint:shell"]
-description = "shellcheck on scripts/*.sh and deploy/scripts/*.sh"
-run = "shellcheck scripts/*.sh deploy/scripts/*.sh"
-
-[tasks.lint]
-description = "go vet, staticcheck, Android lint + ktlint, shellcheck"
-depends = ["lint:go", "lint:android", "lint:shell"]
-
-[tasks.ci]
-description = "lint, then test"
-depends = ["lint", "test"]
-
-[tasks."server:up"]
-description = "Start the docker compose stack (deploy/)"
-dir = "deploy"
-run = "docker compose up -d --build"
-
-[tasks."server:down"]
-description = "Stop the docker compose stack (deploy/)"
-dir = "deploy"
-run = "docker compose down"
-
-[tasks.phone]
+[tasks."android:install"]
 description = "Install the debug app on the phone over wireless adb and launch it"
-run = "scripts/phone.sh install"
+depends = ["tools:build"]
+run = "tools/trk/bin/trk android install"
 
-[tasks."phone:logs"]
+[tasks."android:logs"]
 description = "logcat for the running app on the phone"
-run = "scripts/phone.sh logs"
+depends = ["tools:build"]
+run = "tools/trk/bin/trk android logs"
 
-[tasks."phone:connect"]
+[tasks."android:connect"]
 description = "Connect adb to the phone (starts the adb server, finds it via mDNS)"
-run = "scripts/phone.sh connect"
+depends = ["tools:build"]
+run = "tools/trk/bin/trk android connect"
 
-[tasks."pi:update"]
-description = "Update the Pi from GitHub (refuses if local master is ahead of origin)"
-run = "scripts/pi.sh update"
+[tasks."docker:build"]
+description = "Build the server and Grafana images for this machine (docker compose build)"
+depends = ["tools:build"]
+run = "tools/trk/bin/trk docker build"
+
+[tasks."docker:build:pi"]
+description = "Build the server and Grafana images for the Pi (linux/arm64) on this machine"
+depends = ["tools:build"]
+run = "tools/trk/bin/trk docker build-pi"
+
+[tasks."docker:up"]
+description = "Run the stack locally with the root .env; rebuilds the images every time"
+depends = ["tools:build"]
+run = "tools/trk/bin/trk docker up"
+
+[tasks."docker:down"]
+description = "Stop the local stack"
+depends = ["tools:build"]
+run = "tools/trk/bin/trk docker down"
+
+[tasks."docker:logs"]
+description = "Follow the local stack's logs (optional service name)"
+depends = ["tools:build"]
+run = "tools/trk/bin/trk docker logs"
+
+[tasks."docker:test"]
+description = "Docker tests: smoke test of the stack, then backup and restore (until task 027b)"
+depends = ["tools:build"]
+run = ["scripts/smoke.sh", "scripts/test-backup.sh"]
+
+[tasks."pi:setup"]
+description = "First-time Pi setup over ssh: checks, directory, .env (migrates the old one), backup timer"
+depends = ["tools:build"]
+run = "tools/trk/bin/trk pi setup"
+
+[tasks."pi:deploy"]
+description = "Test, build arm64 images here, ship them to the Pi, start them and check health (--dirty, --skip-tests)"
+depends = ["tools:build"]
+run = "tools/trk/bin/trk pi deploy"
+
+[tasks."pi:rollback"]
+description = "Switch the Pi back to the previous release"
+depends = ["tools:build"]
+run = "tools/trk/bin/trk pi rollback"
 
 [tasks."pi:status"]
-description = "docker compose ps on the Pi"
-run = "scripts/pi.sh status"
+description = "Release and docker compose ps on the Pi"
+depends = ["tools:build"]
+run = "tools/trk/bin/trk pi status"
 
 [tasks."pi:logs"]
 description = "Last 100 log lines from the Pi (optional service name)"
-run = "scripts/pi.sh logs"
+depends = ["tools:build"]
+run = "tools/trk/bin/trk pi logs"
 
-[tasks.doctor]
-description = "Check tools, Android SDK, docker, phone and Pi access (--offline skips network checks)"
-run = "scripts/doctor.sh"
+[tasks."env:gen"]
+description = "Write the root .env with fresh secrets (--force to overwrite); values are never printed"
+depends = ["tools:build"]
+run = "tools/trk/bin/trk env gen"
 
-[tasks.deps]
+[tasks."dev:doctor"]
+description = "Check tools, Android SDK, docker, phone and Pi access (-- --offline skips network checks)"
+depends = ["tools:build"]
+run = "tools/trk/bin/trk dev doctor"
+
+[tasks."dev:deps"]
 description = "Report-only: vulnerabilities and newer versions of Go, Android, Docker and mise tools"
-run = "scripts/deps.sh"
+depends = ["tools:build"]
+run = "tools/trk/bin/trk dev deps"
+
+[tasks."scripts:lint"]
+description = "shellcheck on the remaining scripts (scripts/*.sh)"
+run = "shellcheck scripts/*.sh scripts/hooks/pre-push"
+
+[tasks."build"]
+description = "Build everything: server, trk, Android debug APK, local images"
+depends = ["server:build", "tools:build", "android:build", "docker:build"]
+
+[tasks."test"]
+description = "Unit tests of the server, Android and trk"
+depends = ["server:test", "android:test", "tools:test"]
+
+[tasks."lint"]
+description = "Lint the server, Android, trk and the remaining shell scripts"
+depends = ["server:lint", "android:lint", "tools:lint", "scripts:lint"]
+
+[tasks."ci"]
+description = "lint, test, then the docker tests"
+depends = ["lint", "test", "docker:test"]
+

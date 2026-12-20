@@ -1,5 +1,6 @@
 # Go
 /server/bin/
+/tools/trk/bin/
 *.exe
 *.test
 *.out
@@ -18,7 +19,6 @@ captures/
 .cxx/
 
 # Secrets and runtime data
-deploy/.env
 .env
 *.db
 *.db-wal
