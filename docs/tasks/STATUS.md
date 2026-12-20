@@ -1,6 +1,6 @@
 # Task status
 
-Last updated 2026-12-19 (after task 010). Task specs are in this folder; project rules are in /CLAUDE.md.
+Last updated 2026-12-20 (after task 031b). Task specs are in this folder; project rules are in /CLAUDE.md.
 
 ## Done
 | Task | Commit | Notes |
@@ -19,12 +19,32 @@ Last updated 2026-12-19 (after task 010). Task specs are in this folder; project
 | 010 android-sync | a5bdf48 | okhttp 5.5.1, tink-android 1.24.0, kotlinx-serialization 1.13.0. Settings screen pins the LAST cert of the served chain. Open issue: Caddy usually does not send its root, so the app would pin the rotating intermediate (needs a follow-up task). R8 release not run on a device. |
 | 027b go-e2e-tests | (see git log) | `e2e/` (own module, build tag `e2e`, stdlib only) replaces `smoke.sh`/`test-backup.sh`; `mise run docker:test` builds the images once and runs `TestEnvGen`, `TestComposeConfigRequiredVariables`, `TestStack`, `TestBackupRestore` (~1-2 min, one compose project and port set each, `down -v` on cleanup/Ctrl-C/timeout). `e2e:lint` is part of `lint`. |
 | 028 icon-sync | (see git log) | `PUT/GET/HEAD /api/icons/{key}`, key = `custom_` + first 32 hex of SHA-256 of the uploaded PNG; server re-encodes and stores in `icons` (migration 004, schema 4). The app uploads/downloads after each sync (`sync/IconSync.kt`). Icons made before 028 have random keys and are not synced; icons over 64 KB are not uploaded. |
+| 014 phone-pi-scripts | 54645b7 | Superseded by 027a (scripts removed). |
+| 017 local-network-permission | fbd6e48 | Android 17 `ACCESS_LOCAL_NETWORK`. |
+| 018 tracker-delete-api | d5befb9 | |
+| 019 bottom-nav | 1e5013d | |
+| 020 home-grid | cd76c19 | |
+| 021 history | 9b7bf46 | |
+| 022 sync-settings | 80ac498 | Host/port fields, token toggle, `SyncInterval`. |
+| 023 widget-fix | 292570e | Per-tracker widgets. |
+| 024 uploaded-icons | 3134190 | |
+| 025 tracker-tombstones | b918317 | |
+| 026 mise | dfa3a53 | |
+| 027a build-and-deploy | bfc25e7 | `tools/trk`, compose split, `pi:*` tasks. |
+| 016 root-ca-pinning | 054d986 | Pins Caddy's root; `/trackky-ca.crt`; `trk pi ca`. Fixes the 010 open issue. |
+| 029 setup-by-qr | 91a2f9c | `pi:qr`, `android:setup`, camera scan. Camera and adb paths not yet tried on the phone. |
+| 030 deploy-health-host | ef175f4 | Proven on a real deploy. Also sets `XDG_RUNTIME_DIR` for `systemctl --user` over ssh. |
+| 015 android-release | 723fa19 | Debug is now `se.trackky.debug`. Release migration is manual: `docs/android-release.md`. |
+| 032 setup-link-from-pi-env | 328ab78 | `pi:qr` reads the Pi's `.env`; proven against the Pi. |
+| 031 remote-address | ba3639c | Optional Tailscale address with fallback. Deployed (e97e690); `TRACKKY_REMOTE_HOST` not yet set on the Pi. |
+| 031b network-change-wiring | 158830e | |
 
 ## Next, in order
-1. Fix root-CA pinning (Caddy does not send its root; see 010 notes). Proposed: 014 pi-install script, 015 android build/install script.
-2. Install on the Pi (docs/pi-setup.md). GitHub only has commits up to 898e2fa: push first or rsync.
-3. 013 end-to-end-check last (needs phone + Pi).
-- WSL is set to mirrored networking (C:\Users\ollel\.wslconfig) for adb wireless debugging; takes effect after `wsl --shutdown`.
+1. User: add `TRACKKY_REMOTE_HOST` to `.env.example` (agents can't read it) and set it in the Pi's `~/trackky/.env` (`raspberrypi.tail4abbdb.ts.net`), then `pi:deploy` and re-scan the QR code.
+2. User: release migration (`docs/android-release.md`): `android:keystore`, sync, uninstall the old `se.trackky` debug app, `android:install:release`, set up via QR.
+3. User decision: 033, a web page for the setup QR code (Grafana-admin login via Caddy `forward_auth`, or one-time pairing codes).
+4. 013 end-to-end-check (needs phone + Pi).
+- The Pi's user systemd needs linger (done 2026-12-20); its backup timer runs daily.
 
 ## Environment facts
 - Tools are pinned in `mise.toml` (go 1.27.5, java temurin 21, shellcheck 0.12.0, staticcheck 0.8.2, govulncheck 1.11.0). mise lives in ~/.local/bin and is not activated in non-interactive shells: use `~/.local/bin/mise run <task>` or `mise exec -- <cmd>`. Run `mise trust` once per checkout. `mise run dev:doctor -- --offline` checks the machine. `PI_SSH` goes in the git-ignored `mise.local.toml` (see `mise.local.toml.example`).
