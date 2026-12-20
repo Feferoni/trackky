@@ -82,3 +82,24 @@ mise run tools:lint
 
 ## Depends on
 016 (root CA endpoint and `trk pi ca`), 022 (Sync tab), 027a (`trk`)
+
+## Notes from task 016 (commit 054d986)
+- `ChainFetcher.discover(host, port): Discovery(chain, root: X509Certificate?)` (implemented by `TlsProbe`)
+  fetches `/trackky-ca.crt`. It blocks and throws `IOException` / `RootTooLargeException`, so call it on
+  `Dispatchers.IO`.
+- The root-vs-chain check is private `SyncServices.rootProblem`: `TlsProbe.isSelfSigned(root)` plus
+  `PinnedTrustManager(root, clock).checkServerTrusted(chain, ...)`. Extract it into a public
+  `SyncServices.pinFromSetupLink(expectedFingerprint)` (or similar) that does the following:
+  1. call `discover`;
+  2. require `root != null` (no fallback pin for QR setup);
+  3. run the same checks;
+  4. compare `Fingerprint.of(root)` with the link's `ca`, normalizing case and colons;
+  5. call `pins.set(root, fallback = false)`;
+  6. lift the sync block, as `acceptPin` does.
+- Save the address before pinning: `save()` clears the pin when the origin changes.
+- Fingerprint format: `Fingerprint.of` gives uppercase hex pairs separated by colons, the same as `trk pi ca`
+  (`tools/trk/internal/pi/ca.go`; reuse it for `trk pi qr`). The link's `ca` is 64 hex chars without colons.
+- `docs/pi-setup.md` still tells users to compare fingerprints with openssl. Point it to
+  `mise run pi:ca` (and to the QR flow) as part of this task.
+- Task 022 (commit 80ac498): `SettingsViewModel.onAddress(fullUrl)` splits into scheme, host and port;
+  `SyncServices.save(address, allowPlainHttp, newToken)` takes the full URL string.
