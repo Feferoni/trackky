@@ -574,7 +574,7 @@ func TestPiCAReadsTheRootOverSSH(t *testing.T) {
 
 const cliToken = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
 
-// setupFixture gives the Pi a root CA and the repo a root .env with a token.
+// setupFixture gives the Pi a root CA and a .env with a token.
 func setupFixture(t *testing.T, c *cliEnv) {
 	t.Helper()
 	c.vars["PI_SSH"] = "u@pi"
@@ -590,13 +590,11 @@ func setupFixture(t *testing.T, c *cliEnv) {
 		t.Fatal(err)
 	}
 	c.fake.On("exec -T caddy cat", runner.Result{Stdout: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))})
-	env := "TRACKKY_HOST=192.168.1.50\nAPI_TOKEN=" + cliToken + "\nHTTPS_PORT=8443\n"
-	if err := os.WriteFile(filepath.Join(c.root, ".env"), []byte(env), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	c.fake.On("grep -E '^(TRACKKY_HOST|API_TOKEN|HTTPS_PORT)=' ~/trackky/.env",
+		runner.Result{Stdout: "TRACKKY_HOST=192.168.1.50\nAPI_TOKEN=" + cliToken + "\nHTTPS_PORT=8443\n"})
 }
 
-func TestPiQRReadsRootEnvAndHidesLink(t *testing.T) {
+func TestPiQRReadsPiEnvAndHidesLink(t *testing.T) {
 	for _, show := range []bool{false, true} {
 		c := newCLI(t)
 		setupFixture(t, c)
@@ -626,8 +624,29 @@ func TestPiQRUsageAndMissingEnv(t *testing.T) {
 	}
 	c = newCLI(t)
 	c.vars["PI_SSH"] = "u@pi"
-	if got := c.run("pi", "qr"); got != ExitFailure || !strings.Contains(c.errb.String(), "API_TOKEN") {
-		t.Errorf("no .env: exit %d, stderr %q", got, c.errb)
+	c.fake.Fail("grep -E", 1, "")
+	got := c.run("pi", "qr")
+	if got != ExitFailure || !strings.Contains(c.errb.String(), "API_TOKEN") || !strings.Contains(c.errb.String(), "pi:setup") ||
+		strings.Contains(c.errb.String(), "env:gen") {
+		t.Errorf("no keys on the Pi: exit %d, stderr %q", got, c.errb)
+	}
+}
+
+func TestPiQREnvFileOverridesThePi(t *testing.T) {
+	c := newCLI(t)
+	setupFixture(t, c)
+	path := filepath.Join(c.root, "local.env")
+	if err := os.WriteFile(path, []byte("TRACKKY_HOST=10.0.0.9\nAPI_TOKEN="+cliToken+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.run("pi", "qr", "--env-file", path, "--show-link"); got != ExitOK {
+		t.Fatalf("exit %d: %s", got, c.errb)
+	}
+	if c.fake.Has("grep -E") {
+		t.Errorf("the Pi's .env was read: %v", c.fake.Lines())
+	}
+	if !strings.Contains(c.out.String(), "10.0.0.9") {
+		t.Errorf("local host not used:\n%s", c.out)
 	}
 }
 

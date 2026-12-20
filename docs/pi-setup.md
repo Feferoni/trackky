@@ -118,8 +118,12 @@ Base images are pinned by digest; updating a digest is a reviewed change in
 
 Caddy uses its own internal CA (`tls internal`), so no browser or phone trusts it by default;
 the app pins the CA's root certificate instead. The easiest way to give the phone the server
-address, the API token and that pin in one step is a **setup link**, from the PC (it reads the root
-`.env` and takes the root fingerprint from the Pi over ssh):
+address, the API token and that pin in one step is a **setup link**, from the PC. The Pi is the source of
+truth: `trk` reads `TRACKKY_HOST`, `HTTPS_PORT` and `API_TOKEN` from `$PI_DIR/.env` over ssh (only those three
+keys, nothing is written to disk) and takes the root fingerprint from the Pi too. The PC needs no `.env` for this.
+With `--env-file <path>` (after `--`, e.g. `mise run pi:qr -- --env-file x.env`) a local file is used instead; its
+token is not checked against the Pi's, so a stale file gives a link the server rejects. If the Pi's `.env` lacks
+a key, run `mise run pi:setup`.
 
 - **QR code:** `mise run pi:qr` prints a QR code in the terminal. On the phone open
   Settings > Sync > **Scan QR code** and scan it. (`mise run pi:qr -- --show-link` also prints the link.)

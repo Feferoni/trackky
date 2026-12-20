@@ -162,3 +162,96 @@ func TestQRDoesNotWriteFiles(t *testing.T) {
 		}
 	}
 }
+
+const piGrep = "grep -E '^(TRACKKY_HOST|API_TOKEN|HTTPS_PORT)=' ~/trackky/.env"
+
+func TestSetupLinkFromThePi(t *testing.T) {
+	e := newEnv(t)
+	fp := healthyCA(t, e)
+	e.fake.On(piGrep, runner.Result{Stdout: "TRACKKY_HOST=pi.lan\nAPI_TOKEN=\"" + testToken + "\"\nHTTPS_PORT=8443\n"})
+	link, token, err := e.cfg.SetupLinkToken(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(link)
+	q := u.Query()
+	if q.Get("url") != "https://pi.lan:8443" || q.Get("token") != testToken || q.Get("ca") != fp || token != testToken {
+		t.Errorf("link = %s", strings.ReplaceAll(link, testToken, "<token>"))
+	}
+}
+
+func TestSetupLinkFromThePiErrors(t *testing.T) {
+	for name, tc := range map[string]struct {
+		fail   bool
+		stdout string
+		want   []string
+	}{
+		"missing token": {stdout: "TRACKKY_HOST=pi.lan\n", want: []string{"API_TOKEN", "~/trackky/.env", "pi:setup"}},
+		"no keys":       {fail: true, want: []string{"TRACKKY_HOST", "API_TOKEN", "pi:setup"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			healthyCA(t, e)
+			if tc.fail {
+				e.fake.Fail(piGrep, 1, "")
+			} else {
+				e.fake.On(piGrep, runner.Result{Stdout: tc.stdout})
+			}
+			_, err := e.cfg.SetupLink(context.Background(), "")
+			if err == nil {
+				t.Fatal("no error")
+			}
+			for _, w := range tc.want {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("error %q lacks %q", err, w)
+				}
+			}
+			if strings.Contains(err.Error(), "env:gen") {
+				t.Error("error suggests env:gen")
+			}
+		})
+	}
+}
+
+func TestSetupLinkPiSSHFailure(t *testing.T) {
+	e := newEnv(t)
+	healthyCA(t, e)
+	e.fake.Fail(piGrep, 255, "ssh: connect to host failed")
+	_, err := e.cfg.SetupLink(context.Background(), "")
+	if err == nil || !strings.Contains(err.Error(), "over ssh") || strings.Contains(err.Error(), "env:gen") {
+		t.Fatalf("err = %v", err)
+	}
+	if e.fake.Has("exec -T caddy") {
+		t.Error("went on after the ssh failure")
+	}
+}
+
+func TestSetupLinkFromThePiHidesTheToken(t *testing.T) {
+	e := newEnv(t)
+	healthyCA(t, e)
+	e.fake.On(piGrep, runner.Result{Stdout: "TRACKKY_HOST=pi.lan\nAPI_TOKEN=" + testToken + "\n"})
+	if err := e.cfg.QR(context.Background(), "", false); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(e.out.String(), testToken) {
+		t.Error("token printed")
+	}
+	for _, l := range e.fake.Lines() {
+		if strings.Contains(l, testToken) {
+			t.Errorf("token in a command line: %s", l)
+		}
+	}
+}
+
+func TestSetupLinkEnvFileOverridesThePi(t *testing.T) {
+	e := newEnv(t)
+	healthyCA(t, e)
+	e.fake.On(piGrep, runner.Result{Stdout: "TRACKKY_HOST=pi.lan\nAPI_TOKEN=" + testToken + "\n"})
+	link, err := e.cfg.SetupLink(context.Background(), writeEnv(t, "TRACKKY_HOST=other.lan\nAPI_TOKEN="+testToken+"\n"))
+	if err != nil || !strings.Contains(link, "other.lan") {
+		t.Fatalf("%v %v", err, link)
+	}
+	if e.fake.Has("grep -E") {
+		t.Error("the Pi's .env was read")
+	}
+}

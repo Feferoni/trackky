@@ -5,19 +5,44 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"trackky/tools/trk/internal/envfile"
 	"trackky/tools/trk/internal/qrterm"
+	"trackky/tools/trk/internal/runner"
 	"trackky/tools/trk/internal/setuplink"
 )
 
-// SetupLink builds the phone setup link: host, port and token from the .env file at envPath
-// (read here, never printed) and the root CA fingerprint read from the Pi over ssh like `pi ca`.
-// The result contains the token; the caller decides where it goes.
+// setupKeys are the only keys read for the setup link.
+var setupKeys = []string{"TRACKKY_HOST", "API_TOKEN", "HTTPS_PORT"}
+
+// SetupLink builds the phone setup link. See SetupLinkToken.
 func (c *Config) SetupLink(ctx context.Context, envPath string) (string, error) {
-	m, err := envfile.ParseFile(envPath)
+	link, _, err := c.SetupLinkToken(ctx, envPath)
+	return link, err
+}
+
+// SetupLinkToken builds the phone setup link and also returns the API token (for masking it in later commands).
+// With envPath == "" the host, port and token come from the Pi's $PI_DIR/.env over ssh (the Pi is the source of
+// truth); with a path they come from that local file, and nothing checks them against the Pi's. The root CA
+// fingerprint always comes from the Pi like `pi ca`. The result contains the token; the caller decides where it goes.
+func (c *Config) SetupLinkToken(ctx context.Context, envPath string) (link, token string, err error) {
+	var m map[string]string
+	src := envPath
+	if envPath == "" {
+		if err := c.validate(); err != nil {
+			return "", "", err
+		}
+		src = c.SSH + ":" + c.Dir + "/.env"
+		m, err = c.piEnv(ctx, src)
+	} else {
+		m, err = envfile.ParseFile(envPath)
+		if err != nil {
+			err = fmt.Errorf("cannot read %s: %w", envPath, err)
+		}
+	}
 	if err != nil {
-		return "", fmt.Errorf("cannot read %s: %w", envPath, err)
+		return "", "", err
 	}
 	p := setuplink.Params{Host: m["TRACKKY_HOST"], Token: m["API_TOKEN"]}
 	var missing []string
@@ -27,21 +52,40 @@ func (c *Config) SetupLink(ctx context.Context, envPath string) (string, error) 
 		}
 	}
 	if len(missing) > 0 {
-		return "", fmt.Errorf("%s has no %v (run `mise run env:gen` or edit it)", envPath, missing)
+		hint := "run `mise run pi:setup`, which creates the Pi's .env"
+		if envPath != "" {
+			hint = "edit it, or leave out --env-file to use the Pi's .env"
+		}
+		return "", "", fmt.Errorf("%s has no %v (%s)", src, missing, hint)
 	}
 	if v := m["HTTPS_PORT"]; v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil {
-			return "", errors.New("HTTPS_PORT in " + envPath + " is not a number")
+			return "", "", errors.New("HTTPS_PORT in " + src + " is not a number")
 		}
 		p.Port = n
 	}
 	cert, err := c.rootCert(ctx)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	p.CA = Fingerprint(cert)
-	return p.Link()
+	link, err = p.Link()
+	return link, p.Token, err
+}
+
+// piEnv reads the setup keys from the Pi's .env over ssh. Nothing else in the file is printed or kept.
+func (c *Config) piEnv(ctx context.Context, src string) (map[string]string, error) {
+	res, err := c.ssh(ctx, fmt.Sprintf("grep -E '^(%s)=' %s/.env", strings.Join(setupKeys, "|"), c.Dir), nil)
+	if err != nil {
+		var ee *runner.ExitError
+		if errors.As(err, &ee) && ee.Code == 1 && strings.TrimSpace(res.Stdout) == "" {
+			// grep found none of the keys.
+			return map[string]string{}, nil
+		}
+		return nil, fmt.Errorf("cannot read %s over ssh (run `mise run pi:setup` if the Pi is not set up yet): %w", src, err)
+	}
+	return envfile.Parse(strings.NewReader(res.Stdout)), nil
 }
 
 // QR prints the setup link as a QR code. The link itself is printed only with showLink.

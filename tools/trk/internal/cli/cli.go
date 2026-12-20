@@ -50,7 +50,7 @@ Where it acts, what it does:
   pi rollback                         go back to the previous release on the Pi
   pi status | pi logs [service]       what runs on the Pi / its last 100 log lines
   pi ca                               SHA-256 fingerprint and expiry of Caddy's root CA (compare with the phone)
-  pi qr [--show-link]                 QR code that sets the phone up (address, token, CA); the link only with --show-link
+  pi qr [--show-link]                 QR code that sets the phone up (address, token, CA from the Pi's .env); the link only with --show-link
   pi setup [--host H]                 first-time Pi setup (idempotent): checks, directory, .env, backup timer
   env gen [--force] [--out F]         write .env with fresh secrets (never printed)
   backup | restore [--yes] <file>     database backup / restore in the compose stack (runs on the Pi too)
@@ -242,14 +242,6 @@ func (e *Env) piConfig(host string) (*pi.Config, error) {
 	}, nil
 }
 
-// envPath is the root .env (or the --env-file given); trk reads it itself and never prints it.
-func (e *Env) envPath(flagPath string) string {
-	if flagPath != "" {
-		return flagPath
-	}
-	return filepath.Join(e.workDir(""), ".env")
-}
-
 func runPi(ctx context.Context, args []string, env *Env) error {
 	if len(args) == 0 {
 		return usagef("pi: missing command (deploy, rollback, status, logs, ca, qr, setup)")
@@ -270,7 +262,7 @@ func runPi(ctx context.Context, args []string, env *Env) error {
 		fs.StringVar(&host, "host", "", "TRACKKY_HOST for a newly generated .env (default: host part of PI_SSH)")
 	case "qr":
 		fs.BoolVar(&showLink, "show-link", false, "also print the setup link (it contains the API token)")
-		fs.StringVar(&envFile, "env-file", "", "env file with TRACKKY_HOST, HTTPS_PORT and API_TOKEN (default: .env in the repo root)")
+		fs.StringVar(&envFile, "env-file", "", "read TRACKKY_HOST, HTTPS_PORT and API_TOKEN from this local file instead of the Pi's .env (its token is not checked against the Pi)")
 	case "rollback", "status", "logs", "ca":
 	default:
 		return usagef("pi: unknown command %q", sub)
@@ -300,7 +292,7 @@ func runPi(ctx context.Context, args []string, env *Env) error {
 	case "ca":
 		return cfg.CA(ctx)
 	case "qr":
-		return cfg.QR(ctx, env.envPath(envFile), showLink)
+		return cfg.QR(ctx, envFile, showLink)
 	case "logs":
 		svc := ""
 		if len(pos) == 1 {
@@ -567,7 +559,7 @@ func runAndroid(ctx context.Context, args []string, env *Env) error {
 	release := fs.Bool("release", false, "act on the release app (install, logs, setup)")
 	prompt := fs.Bool("prompt", false, "keystore: read the password from stdin instead of generating one")
 	alg := fs.String("alg", "EC", "keystore: key algorithm, EC (P-256) or RSA (4096)")
-	envFile := fs.String("env-file", "", "env file with TRACKKY_HOST, HTTPS_PORT and API_TOKEN (setup; default: .env in the repo root)")
+	envFile := fs.String("env-file", "", "setup: read TRACKKY_HOST, HTTPS_PORT and API_TOKEN from this local file instead of the Pi's .env (its token is not checked against the Pi)")
 	pos, err := parse(fs, rest)
 	if err != nil {
 		return err
@@ -621,13 +613,11 @@ func androidSetup(ctx context.Context, env *Env, p *android.Phone, envFile strin
 	if err != nil {
 		return err
 	}
-	path := env.envPath(envFile)
-	link, err := cfg.SetupLink(ctx, path)
+	link, token, err := cfg.SetupLinkToken(ctx, envFile)
 	if err != nil {
 		return err
 	}
-	m, _ := envfile.ParseFile(path)
-	return p.SendSetupLink(ctx, link, m["API_TOKEN"])
+	return p.SendSetupLink(ctx, link, token)
 }
 
 // ---- dev
