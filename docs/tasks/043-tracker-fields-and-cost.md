@@ -82,6 +82,10 @@ setting in Settings → Display, next to the time format from 042.
   - `events_local` gains `cost_micros` and `currency`;
   - a new view `daily_cost(tracker_id, tracker, date, currency, cost_micros, count)` that sums non-deleted events by
     local date;
+  - a new view `tracker_fields(tracker_id, tracker, field_id, field, kind, value_text, value_num, position)`, one row
+    per field of each non-deleted tracker, from `json_each` over `trackers.fields`. `value_num` is the decimal cast
+    to REAL for display only and is null for text; `value_text` is always the exact string. This lets Grafana show
+    and use the fields without parsing JSON;
   - a migration test on a database with data: old rows survive with null cost, and the views work.
 - **Android Room:**
   - a migration with an exported schema, adding `fields` and `costFormula` to trackers and `costMicros` and `currency`
@@ -148,6 +152,7 @@ setting in Settings → Display, next to the time format from 042.
   - store round trip of fields and cost formula; every formula validation rule, accepted and rejected;
   - "absent keys keep the stored fields and formula";
   - `daily_cost` sums across two currencies and two local dates, with deleted events excluded;
+  - `tracker_fields` returns one row per field in order, skips deleted trackers, and gives null `value_num` for text;
   - migration test.
 
 ## Verify
