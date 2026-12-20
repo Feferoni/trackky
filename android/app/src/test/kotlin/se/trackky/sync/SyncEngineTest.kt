@@ -501,4 +501,50 @@ class SyncEngineTest {
         assertTrue(second.trackers.single().deleted)
         assertTrue(second.trackers.single().updatedAt > "2099-01-01T00:00:00.000Z")
     }
+
+    @Test
+    fun aPulledTrackerWithAClashingName_isMerged_andTheMoveIsPushedInTheNextPass() {
+        runBlocking { h.seed(events = 2, synced = true) }
+        h.enqueueSync(
+            trackers = listOf(wireTracker("tr-2", name = " T-TR-1 ")),
+            events = listOf(wireEvent("r1", "tr-2")),
+            cursor = "c1",
+        )
+        h.enqueueSync(acceptedEvents = listOf("r1"), acceptedTrackers = listOf("tr-1", "tr-2"), cursor = "c2")
+        assertTrue(run() is SyncResult.Success)
+
+        h.takeSync()
+        val second = h.takeSync()
+        val tombstone = second.trackers.single { it.id == "tr-2" }
+        assertTrue(tombstone.deleted)
+        val moved = second.events.single()
+        assertEquals("r1", moved.id)
+        assertEquals("tr-1", moved.trackerId)
+        assertTrue(moved.updatedAt > tombstone.updatedAt)
+        assertEquals("c2", h.prefs.state.value.cursor)
+        runBlocking {
+            assertTrue(h.unsynced().isEmpty())
+            assertEquals(
+                listOf("tr-1"),
+                h.db
+                    .syncDao()
+                    .liveTrackers()
+                    .map { it.id },
+            )
+        }
+        // The merge is logged with the request that brought the clash in.
+        assertTrue(
+            logged.toString(),
+            logged.any { "removed=tr-2 kept=tr-1 events=1 request=00000000-0000-4000-8000-000000000001" in it },
+        )
+    }
+
+    @Test
+    fun noClash_noExtraRequest() {
+        runBlocking { h.seed(events = 0, synced = true) }
+        h.enqueueSync(trackers = listOf(wireTracker("tr-2", name = "Other")))
+        assertTrue(run() is SyncResult.Success)
+        h.takeSync()
+        assertEquals(1, h.server.requestCount)
+    }
 }

@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -201,6 +202,10 @@ fun MainScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
+        if (state.loaded && state.tiles.isEmpty()) {
+            EmptyHome(actions.onNew, Modifier.padding(padding))
+            return@Scaffold
+        }
         LazyVerticalGrid(
             state = gridState,
             columns = GridCells.Adaptive(minSize = 150.dp),
@@ -446,6 +451,29 @@ private class DragHandlers(
             drag.center.x - (info.offset.x + info.size.width / 2f),
             drag.center.y - (info.offset.y + info.size.height / 2f),
         )
+    }
+}
+
+/** Home with no trackers at all (a fresh install): nothing is shipped, so offer to add one. */
+@Composable
+private fun EmptyHome(
+    onNew: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.fillMaxSize().padding(32.dp).testTag("main_empty"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+    ) {
+        Text(stringResource(R.string.main_empty_title), style = MaterialTheme.typography.headlineSmall)
+        Text(
+            stringResource(R.string.main_empty_hint),
+            style = MaterialTheme.typography.bodyLarge,
+            textAlign = TextAlign.Center,
+        )
+        Button(onClick = onNew, modifier = Modifier.testTag("add_tracker")) {
+            Text(stringResource(R.string.main_empty_add))
+        }
     }
 }
 

@@ -2,10 +2,13 @@ package se.trackky.sync
 
 import kotlinx.coroutines.CancellationException
 import se.trackky.Clock
+import se.trackky.SystemClock
+import se.trackky.data.DuplicateMerger
 import se.trackky.data.Event
 import se.trackky.data.MergeResult
 import se.trackky.data.SyncDao
 import se.trackky.data.Tracker
+import se.trackky.data.TrackerRedirects
 import se.trackky.data.WidgetUpdater
 import se.trackky.data.WipedTracker
 import se.trackky.diagnostics.SyncLog
@@ -32,6 +35,12 @@ interface SyncLocal {
         events: List<Event>,
     ): MergeResult
 
+    /**
+     * Folds trackers that share a name into one (task 040) and returns how many duplicates were merged.
+     * [requestId] is the sync request that brought the clash in; it only goes to the log.
+     */
+    suspend fun mergeDuplicateNames(requestId: String?): Int = 0
+
     /** Called when an icon file arrived, so widget and tiles can redraw their fallback icons. */
     suspend fun iconsChanged() = Unit
 }
@@ -44,7 +53,11 @@ interface SyncLocal {
 class RoomSyncLocal(
     private val dao: SyncDao,
     private val surfaces: WidgetUpdater,
+    clock: Clock = SystemClock,
+    redirects: TrackerRedirects = TrackerRedirects.None,
 ) : SyncLocal {
+    private val merger = DuplicateMerger(dao, clock, redirects)
+
     override suspend fun trackers() = dao.allTrackers()
 
     override suspend fun unsyncedEvents() = dao.unsyncedEvents()
@@ -58,6 +71,12 @@ class RoomSyncLocal(
     }
 
     override suspend fun iconsChanged() = surfaces.refresh()
+
+    override suspend fun mergeDuplicateNames(requestId: String?): Int {
+        val merged = merger.run(requestId)
+        if (merged.isNotEmpty()) surfaces.refresh()
+        return merged.size
+    }
 
     override suspend fun merge(
         trackers: List<Tracker>,
@@ -158,8 +177,10 @@ class SyncEngine(
                         prefs.setCursor(response.cursor)
                         hasMore = response.hasMore
                     }
-                    // Events written while this pass ran get one more pass (bounded).
-                } while (passes < MAX_PASSES && local.unsyncedEvents().isNotEmpty())
+                    // Names that clash after the pull are merged; the moved events and the tombstones go out
+                    // in the next pass. Events written while this pass ran get one more pass too (bounded).
+                    val merged = local.mergeDuplicateNames(lastRequestId) > 0
+                } while (passes < MAX_PASSES && (merged || local.unsyncedEvents().isNotEmpty()))
                 syncIcons(api, token)
                 recordVia(api, lastRequestId)
                 SyncResult.Success(pushed, pulledEvents, pulledTrackers)

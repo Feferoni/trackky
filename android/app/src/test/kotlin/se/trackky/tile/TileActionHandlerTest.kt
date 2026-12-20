@@ -127,4 +127,12 @@ class DataStoreTileSlotStoreTest {
             store.set(1, null)
             assertNull(store.trackerFor(1))
         }
+
+    @Test
+    fun redirects_pointOnlyTheSlotsOfTheMergedAwayTrackerAtTheKeptOne() =
+        runBlocking {
+            val store = InMemoryTileSlotStore(mapOf(0 to "dup", 1 to "other", 2 to "dup"))
+            TileSlotRedirects(store).redirect("dup", "kept")
+            assertEquals(mapOf(0 to "kept", 1 to "other", 2 to "kept"), store.mapping().first())
+        }
 }

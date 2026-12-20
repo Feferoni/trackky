@@ -66,6 +66,65 @@ abstract class SyncDao {
             if (tracker(id)?.deleted == true) WipedTracker(id, wipeTracker(id)) else null
         }
 
+    @Query("SELECT * FROM tracker WHERE deleted = 0 ORDER BY createdAt, id")
+    abstract suspend fun liveTrackers(): List<Tracker>
+
+    @Query("SELECT COUNT(*) FROM event WHERE trackerId = :trackerId")
+    abstract suspend fun eventCountAll(trackerId: String): Int
+
+    /**
+     * Moves every event of [from] (soft-deleted ones too) to [to] and flags it unsynced. The new `updatedAt` is
+     * at least [minUpdatedAt] and always newer than before: the server tombstones the events of a deleted tracker
+     * with the tracker's `updatedAt`, so a move must be newer than that tombstone to win.
+     */
+    @Query(
+        "UPDATE event SET trackerId = :to, synced = 0, " +
+            "updatedAt = MAX(:minUpdatedAt, updatedAt + 1) WHERE trackerId = :from",
+    )
+    abstract suspend fun moveEvents(
+        from: String,
+        to: String,
+        minUpdatedAt: Long,
+    ): Int
+
+    /**
+     * Groups of same-named live trackers as (removed, kept) pairs: in a group the earliest `createdAt`, then the
+     * lowest `id`, is kept. Pure function of the stored rows, so every device picks the same one.
+     */
+    @Transaction
+    open suspend fun duplicatePlan(): List<Pair<String, String>> =
+        liveTrackers()
+            .groupBy { TrackerRules.nameKey(it.name) }
+            .values
+            .filter { it.size > 1 }
+            .flatMap { group ->
+                val sorted = group.sortedWith(compareBy({ it.createdAt }, { it.id }))
+                sorted.drop(1).map { it.id to sorted.first().id }
+            }
+
+    /**
+     * Folds each group of same-named live trackers into its kept tracker, in one transaction: the events move
+     * (`trackerId`, newer `updatedAt`, unsynced) and the duplicate becomes a normal tombstone with a newer
+     * `updatedAt` (so the deletion syncs). The kept tracker is not touched. Does nothing when no names clash.
+     */
+    @Transaction
+    open suspend fun mergeDuplicateNames(now: Long): List<MergedTracker> {
+        val live = liveTrackers().groupBy { TrackerRules.nameKey(it.name) }.values.filter { it.size > 1 }
+        val merged = mutableListOf<MergedTracker>()
+        for (group in live.sortedBy { g -> g.minOf { it.createdAt } }) {
+            val sorted = group.sortedWith(compareBy({ it.createdAt }, { it.id }))
+            val kept = sorted.first()
+            for (dup in sorted.drop(1)) {
+                val tombstoneAt = maxOf(now, dup.updatedAt + 1)
+                val count = eventCountAll(dup.id)
+                moveEvents(dup.id, kept.id, tombstoneAt + 1)
+                upsertTracker(dup.copy(deleted = true, updatedAt = tombstoneAt))
+                merged += MergedTracker(dup.id, kept.id, count)
+            }
+        }
+        return merged
+    }
+
     @Upsert
     abstract suspend fun upsertTracker(tracker: Tracker)
 

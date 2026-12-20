@@ -188,7 +188,8 @@ class TrackerViewModelsTest {
         runTest(mainRule.dispatcher) {
             val vm = list()
             vm.archive("a")
-            data.createTracker("snus", "coffee", TrackerColors.palette[0])
+            // The editor refuses a clashing name now; only a sync can bring one in.
+            data.trackerList.value = data.trackerList.value + testTracker("x", "snus", 3)
             vm.restore("a")
             assertEquals(TrackerError.NAME_TAKEN, vm.state.value.error)
             assertEquals(

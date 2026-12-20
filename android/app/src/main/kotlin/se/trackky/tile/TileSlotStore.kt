@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import se.trackky.data.TrackerRedirects
 
 /** The Quick Settings tiles the app offers; slot numbers are 0 until [COUNT]. */
 object TileSlots {
@@ -74,5 +75,17 @@ class DataStoreTileSlotStore(
     ) {
         if (!TileSlots.isValid(slot)) return
         store.edit { prefs -> if (trackerId == null) prefs.remove(key(slot)) else prefs[key(slot)] = trackerId }
+    }
+}
+
+/** Points every tile slot that logged [fromId] at [toId] instead (a merged-away duplicate tracker). */
+class TileSlotRedirects(
+    private val store: TileSlotStore,
+) : TrackerRedirects {
+    override suspend fun redirect(
+        fromId: String,
+        toId: String,
+    ) {
+        for (slot in TileSlots.all) if (store.trackerFor(slot) == fromId) store.set(slot, toId)
     }
 }

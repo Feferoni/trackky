@@ -79,9 +79,9 @@ class TrackerEditViewModel(
     private val form = MutableStateFlow(Form(loaded = trackerId == null))
 
     val state: StateFlow<TrackerEditState> =
-        combine(form, data.trackers()) { f, active ->
-            // Archived trackers may share a name, so only an active tracker is checked against the others.
-            val others = if (f.archived) emptyList() else active.filter { it.id != trackerId }.map { it.name }
+        combine(form, data.allTrackers()) { f, live ->
+            // A name is unique among all live trackers, archived ones included.
+            val others = live.filter { it.id != trackerId }.map { it.name }
             val error = TrackerRules.nameError(f.name, others)
             TrackerEditState(
                 loaded = f.loaded,

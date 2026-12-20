@@ -49,4 +49,81 @@ class MigrationTest {
         helper.createDatabase("migration-test.db", 1).close()
         helper.runMigrationsAndValidate("migration-test.db", 1, true).close()
     }
+
+    private val userTrackers =
+        listOf(
+            "('t1', 'Snus', 'package_2', -14575885, 0, 0, 100, 200%s)",
+            "('t2', 'Nicotine-free snus', 'eco', -12535261, 1, 0, 101, 201%s)",
+            "('t3', 'Test', 'coffee', -1, 2, 1, 102, 202%s)",
+        )
+
+    private fun insertUserData(
+        db: androidx.sqlite.db.SupportSQLiteDatabase,
+        withDeleted: Boolean,
+    ) {
+        val cols =
+            "id, name, icon, color, sortOrder, archived, createdAt, updatedAt" + if (withDeleted) ", deleted" else ""
+        userTrackers.forEachIndexed { i, row ->
+            db.execSQL("INSERT INTO tracker ($cols) VALUES " + row.format(if (withDeleted) ", ${i % 2}" else ""))
+        }
+        repeat(5) { i ->
+            db.execSQL(
+                "INSERT INTO event (id, trackerId, timestampUtc, utcOffsetMinutes, source, deleted, synced, " +
+                    "createdAt, updatedAt) VALUES ('e$i', 't${i % 2 + 1}', ${1_000 + i}, 60, 'widget', " +
+                    "${i % 2}, ${i % 2}, ${5 + i}, ${6 + i})",
+            )
+        }
+    }
+
+    private fun dump(db: androidx.sqlite.db.SupportSQLiteDatabase): Pair<List<String>, List<String>> {
+        fun rows(sql: String) =
+            db.query(sql).use { c ->
+                generateSequence { if (c.moveToNext()) c else null }
+                    .map { (0 until c.columnCount).joinToString("|") { i -> c.getString(i) ?: "null" } }
+                    .toList()
+            }
+        return rows(
+            "SELECT id, name, icon, color, sortOrder, archived, createdAt, updatedAt FROM tracker ORDER BY id",
+        ) to
+            rows(
+                "SELECT id, trackerId, timestampUtc, utcOffsetMinutes, source, deleted, synced, createdAt, updatedAt " +
+                    "FROM event ORDER BY id",
+            )
+    }
+
+    /** Every exported version that can hold rows is migrated to the current one: nothing is added, removed or changed. */
+    @Test
+    fun updatingFromEveryVersion_keepsEveryTrackerAndEventUnchanged_andSeedsNothing() {
+        for (from in listOf(1, 2)) {
+            val name = "keep-v$from.db"
+            val before =
+                helper.createDatabase(name, from).let { db ->
+                    insertUserData(db, withDeleted = from >= 2)
+                    dump(db).also { db.close() }
+                }
+            val migrated = helper.runMigrationsAndValidate(name, 2, true, *TrackkyDatabase.MIGRATIONS)
+            // The tracker table is unchanged, tombstone flags aside (the 1 -> 2 column defaults to live).
+            assertEquals("v$from trackers", before.first, dump(migrated).first)
+            assertEquals("v$from events", before.second, dump(migrated).second)
+            migrated.close()
+
+            // And the real builder opens the same file: still the same rows, and nothing seeded.
+            val context =
+                androidx.test.core.app.ApplicationProvider
+                    .getApplicationContext<android.content.Context>()
+            val room =
+                TrackkyDatabase
+                    .builder(
+                        androidx.room.Room
+                            .databaseBuilder(
+                                context,
+                                TrackkyDatabase::class.java,
+                                name,
+                            ).allowMainThreadQueries(),
+                    ).build()
+            val trackers = kotlinx.coroutines.runBlocking { room.syncDao().allTrackers() }
+            assertEquals(listOf("t1", "t2", "t3"), trackers.map { it.id })
+            room.close()
+        }
+    }
 }

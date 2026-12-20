@@ -2,6 +2,7 @@ package se.trackky.data
 
 import se.trackky.icons.CustomIcons
 import se.trackky.icons.TrackerIcons
+import java.util.Locale
 
 /** Why a tracker change was refused. */
 enum class TrackerError {
@@ -24,7 +25,7 @@ sealed interface TrackerResult {
     ) : TrackerResult
 }
 
-/** The tracker colors the editor offers (ARGB). The seeded defaults are part of the palette. */
+/** The tracker colors the editor offers (ARGB).  */
 object TrackerColors {
     val palette: List<Int> =
         listOf(
@@ -49,19 +50,22 @@ object TrackerRules {
 
     fun normalizeName(raw: String): String = raw.trim()
 
+    /** What two names are compared by: trimmed and lower-cased with [Locale.ROOT], so it never depends on the device language. */
+    fun nameKey(raw: String): String = normalizeName(raw).lowercase(Locale.ROOT)
+
     /**
-     * Checks [raw] after trimming. [otherActiveNames] are the names of the active trackers that are not
-     * the one being edited; names are compared case-insensitively.
+     * Checks [raw] after trimming. [otherLiveNames] are the names of the live trackers (archived ones
+     * included, deleted ones not) that are not the one being edited; names are compared with [nameKey].
      */
     fun nameError(
         raw: String,
-        otherActiveNames: Collection<String>,
+        otherLiveNames: Collection<String>,
     ): TrackerError? {
         val name = normalizeName(raw)
         return when {
             name.isEmpty() -> TrackerError.NAME_EMPTY
             name.length > MAX_NAME_LENGTH -> TrackerError.NAME_TOO_LONG
-            otherActiveNames.any { normalizeName(it).equals(name, ignoreCase = true) } -> TrackerError.NAME_TAKEN
+            otherLiveNames.any { nameKey(it) == nameKey(name) } -> TrackerError.NAME_TAKEN
             else -> null
         }
     }

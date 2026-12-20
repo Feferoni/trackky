@@ -26,7 +26,20 @@ class TrackerRulesTest {
     }
 
     @Test
-    fun nameError_withNoOtherActiveNames_allowsAnyValidName() {
+    fun nameKey_trimsAndLowerCasesIndependentOfDeviceLanguage() {
+        val saved = java.util.Locale.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale.forLanguageTag("tr-TR"))
+            // Turkish default lower-casing would turn "I" into a dotless i and split these two names.
+            assertEquals(TrackerRules.nameKey("  TITLE "), TrackerRules.nameKey("title"))
+            assertEquals(TrackerError.NAME_TAKEN, TrackerRules.nameError("TITLE", listOf("title")))
+        } finally {
+            java.util.Locale.setDefault(saved)
+        }
+    }
+
+    @Test
+    fun nameError_withNoOtherLiveNames_allowsAnyValidName() {
         assertNull(TrackerRules.nameError("Snus", emptyList()))
     }
 

@@ -76,13 +76,12 @@ class TrackerEditingTest {
         }
 
     @Test
-    fun create_nameOfAnArchivedTracker_isAllowed() =
+    fun create_nameOfAnArchivedTracker_isRefused() =
         runBlocking {
             val old = create("Coffee")
             repo.setArchived(old.id, true)
-            create("Coffee")
-            assertEquals(2, db.trackerDao().count())
-            assertEquals(listOf("Coffee"), activeNames())
+            assertEquals(TrackerError.NAME_TAKEN, error(repo.createTracker("Coffee", "coffee", blue)))
+            assertEquals(1, db.trackerDao().count())
         }
 
     @Test
@@ -148,9 +147,20 @@ class TrackerEditingTest {
         runBlocking {
             val a = create("Coffee")
             repo.setArchived(a.id, true)
-            create("coffee")
+            // Only a sync can bring a live clash in; the editor refuses it (see archivedNamesCount below).
+            db.trackerDao().insert(tracker("x").copy(name = "coffee"))
             assertEquals(TrackerError.NAME_TAKEN, error(repo.setArchived(a.id, false)))
             assertTrue(db.trackerDao().get(a.id)!!.archived)
+        }
+
+    @Test
+    fun archivedNamesCount_deletedNamesDont_caseAndSpaceInsensitive() =
+        runBlocking {
+            val a = create("Snus")
+            repo.setArchived(a.id, true)
+            assertEquals(TrackerError.NAME_TAKEN, error(repo.createTracker("  SNUS ", "coffee", blue)))
+            repo.deleteTracker(a.id)
+            assertEquals("snus", (repo.createTracker("snus", "coffee", blue) as TrackerResult.Saved).tracker.name)
         }
 
     @Test
@@ -198,8 +208,9 @@ class TrackerEditingTest {
             val dao = db.trackerDao()
             assertEquals(null, dao.insertChecked(tracker("x").copy(name = "Same")))
             assertEquals(TrackerError.NAME_TAKEN, dao.insertChecked(tracker("y").copy(name = "same")))
-            assertEquals(null, dao.insertChecked(tracker("z", archived = true).copy(name = "Same")))
-            assertEquals(2, dao.count())
+            assertEquals(TrackerError.NAME_TAKEN, dao.insertChecked(tracker("z", archived = true).copy(name = "Same")))
+            assertEquals(1, dao.count())
+            dao.insert(tracker("z").copy(name = "Other"))
             assertEquals(TrackerError.NAME_TAKEN, dao.updateChecked(tracker("z").copy(name = "SAME")))
         }
 }

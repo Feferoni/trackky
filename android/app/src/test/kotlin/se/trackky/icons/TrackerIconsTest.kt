@@ -10,8 +10,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import se.trackky.data.DefaultTrackersCallback
-import se.trackky.data.TrackerColors
 import se.trackky.data.TrackerRules
 
 @RunWith(RobolectricTestRunner::class)
@@ -56,11 +54,8 @@ class TrackerIconsTest {
     }
 
     @Test
-    fun defaultTrackers_useAllowListedIconsAndPaletteColors() {
-        DefaultTrackersCallback.DEFAULT_TRACKERS.forEach {
-            assertTrue(it.icon, TrackerIcons.isAllowed(it.icon))
-            assertTrue(TrackerColors.palette.contains(it.color))
-            assertEquals(null, TrackerRules.iconError(it.icon))
-        }
+    fun theIconsTheOldDefaultsUsed_stayInTheBundle() {
+        // The app no longer seeds trackers, but the editor still offers these two (task 040).
+        listOf("package_2", "eco").forEach { assertTrue(it, TrackerIcons.isAllowed(it)) }
     }
 }

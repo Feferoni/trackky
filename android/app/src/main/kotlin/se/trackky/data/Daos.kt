@@ -39,14 +39,15 @@ abstract class TrackerDao {
     @Query("SELECT icon FROM tracker WHERE deleted = 0")
     abstract suspend fun liveIcons(): List<String>
 
-    @Query("SELECT name FROM tracker WHERE archived = 0 AND deleted = 0 AND id != :excludeId")
-    abstract suspend fun activeNamesExcept(excludeId: String): List<String>
+    /** Names of every live tracker (archived ones too, tombstones not) except [excludeId]. */
+    @Query("SELECT name FROM tracker WHERE deleted = 0 AND id != :excludeId")
+    abstract suspend fun liveNamesExcept(excludeId: String): List<String>
 
     @Query("SELECT COALESCE(MAX(sortOrder), -1) FROM tracker WHERE archived = 0 AND deleted = 0")
     abstract suspend fun maxActiveSortOrder(): Int
 
     /**
-     * Inserts [tracker] unless its name is invalid or already used by an active tracker. The check and
+     * Inserts [tracker] unless its name is invalid or already used by a live tracker. The check and
      * the insert run in one transaction, so two writers cannot both claim a name. Returns the refusal
      * reason, or null when the row was stored.
      */
@@ -70,7 +71,7 @@ abstract class TrackerDao {
 
     /**
      * Archives or restores a tracker. Restoring puts it last among the active trackers and is refused
-     * with [TrackerError.NAME_TAKEN] when an active tracker has the same name meanwhile.
+     * with [TrackerError.NAME_TAKEN] when a live tracker has the same name meanwhile.
      */
     @Transaction
     open suspend fun setArchivedChecked(
@@ -135,8 +136,8 @@ abstract class TrackerDao {
     }
 
     private suspend fun nameCheck(tracker: Tracker): TrackerError? =
-        // Archived trackers may share a name; uniqueness only matters among active ones.
-        TrackerRules.nameError(tracker.name, if (tracker.archived) emptyList() else activeNamesExcept(tracker.id))
+        // A name is unique among all live trackers, archived ones included (task 040).
+        TrackerRules.nameError(tracker.name, liveNamesExcept(tracker.id))
 }
 
 @Dao

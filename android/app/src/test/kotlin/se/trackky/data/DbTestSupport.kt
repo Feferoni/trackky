@@ -2,23 +2,12 @@ package se.trackky.data
 
 import android.content.Context
 import androidx.room.Room
-import se.trackky.Clock
 
 fun inMemoryDb(context: Context): TrackkyDatabase =
     Room
         .inMemoryDatabaseBuilder(context, TrackkyDatabase::class.java)
         .allowMainThreadQueries()
         .build()
-
-fun inMemoryDbWithSeeds(
-    context: Context,
-    clock: Clock,
-): TrackkyDatabase =
-    TrackkyDatabase
-        .builder(
-            Room.inMemoryDatabaseBuilder(context, TrackkyDatabase::class.java).allowMainThreadQueries(),
-            clock,
-        ).build()
 
 fun tracker(
     id: String,

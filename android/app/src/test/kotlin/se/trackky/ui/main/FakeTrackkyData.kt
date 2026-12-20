@@ -61,17 +61,9 @@ class FakeTrackkyData(
         name: String,
         icon: String,
         color: Int,
-        archived: Boolean = false,
     ): TrackerError? {
-        val others =
-            if (archived) {
-                emptyList()
-            } else {
-                trackerList.value
-                    .filter {
-                        !it.archived && it.id != id
-                    }.map { it.name }
-            }
+        // Names are unique among all live trackers, archived ones included.
+        val others = trackerList.value.filter { it.id != id }.map { it.name }
         return TrackerRules.nameError(name, others) ?: TrackerRules.iconError(icon) ?: TrackerRules.colorError(color)
     }
 
@@ -103,7 +95,7 @@ class FakeTrackkyData(
         color: Int,
     ): TrackerResult {
         val current = tracker(id) ?: return invalid(TrackerError.NOT_FOUND)
-        check(id, name, icon, color, current.archived)?.let { return invalid(it) }
+        check(id, name, icon, color)?.let { return invalid(it) }
         val t =
             current.copy(
                 name = TrackerRules.normalizeName(name),

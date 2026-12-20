@@ -20,6 +20,9 @@
         <item quantity="one">%1$s, %2$d entry today. Tap to log one.</item>
         <item quantity="other">%1$s, %2$d entries today. Tap to log one.</item>
     </plurals>
+    <string name="main_empty_title">No trackers yet</string>
+    <string name="main_empty_hint">Add your first tracker. If you already use trackky on another phone, set up sync in Settings and your trackers come back after the first sync.</string>
+    <string name="main_empty_add">Add tracker</string>
     <string name="main_logged">Logged %1$s</string>
     <string name="main_undo">Undo</string>
     <string name="main_event_row">%1$s at %2$s</string>

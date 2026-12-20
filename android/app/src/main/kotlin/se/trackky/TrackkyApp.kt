@@ -7,7 +7,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import se.trackky.data.CompositeRedirects
 import se.trackky.data.CompositeUpdater
+import se.trackky.data.DuplicateMerger
+import se.trackky.data.TrackerRedirects
 import se.trackky.data.TrackkyDatabase
 import se.trackky.data.TrackkyRepository
 import se.trackky.data.WidgetUpdater
@@ -38,10 +41,13 @@ import se.trackky.sync.SyncTrigger
 import se.trackky.sync.TlsProbe
 import se.trackky.tile.DataStoreTileSlotStore
 import se.trackky.tile.TileActionHandler
+import se.trackky.tile.TileSlotRedirects
 import se.trackky.tile.TileSlotStore
 import se.trackky.tile.TileUpdater
+import se.trackky.widget.GlanceWidgetRedirects
 import se.trackky.widget.GlanceWidgetUpdater
 import se.trackky.widget.WidgetTapHandler
+import timber.log.Timber
 import java.io.File
 
 /** Manual DI: the app, widget and tile all get the same repository from here. */
@@ -56,6 +62,7 @@ class TrackkyApp : Application() {
         container = AppContainer(this, logs = logs)
         container.sync.recheckPermission()
         container.removeOrphanIcons()
+        container.mergeDuplicateTrackers()
         container.sync.scheduler.onAppStart(
             container.sync.prefs.state.value.settings.enabled,
             container.sync.prefs.state.value.settings.interval,
@@ -68,7 +75,7 @@ class AppContainer(
     val clock: Clock = SystemClock,
     logs: LogSystem = LogSystem(LogSystem.logsDir(app), clock),
 ) {
-    private val database: TrackkyDatabase = TrackkyDatabase.create(app, clock)
+    private val database: TrackkyDatabase = TrackkyDatabase.create(app)
 
     /** Redraws home-screen surfaces and Quick Settings tiles after any data change; sync reuse it by writing via [repository]. */
     val widgetUpdater: WidgetUpdater = CompositeUpdater(listOf(GlanceWidgetUpdater(app), TileUpdater(app)))
@@ -90,14 +97,38 @@ class AppContainer(
     val iconImports: IconImports = AndroidIconImports(app, iconFiles)
 
     /** Local writes (app, widget, tile) also ask for a sync; merged pulled rows use [widgetUpdater] only. */
+    private val writeUpdater: WidgetUpdater =
+        CompositeUpdater(listOf(widgetUpdater, SyncTrigger(syncPrefs, syncScheduler)))
+
     val repository: TrackkyRepository =
         TrackkyRepository(
             database.trackerDao(),
             database.eventDao(),
             clock,
-            CompositeUpdater(listOf(widgetUpdater, SyncTrigger(syncPrefs, syncScheduler))),
+            writeUpdater,
             iconFiles = iconFiles,
         )
+
+    private val tileSlotStore: TileSlotStore = DataStoreTileSlotStore(app)
+
+    /** Re-points widgets and tile slots from a merged-away duplicate tracker to the one that stays. */
+    private val redirects: TrackerRedirects =
+        CompositeRedirects(listOf(GlanceWidgetRedirects(app), TileSlotRedirects(tileSlotStore)))
+
+    /**
+     * Once at start: folds trackers that share a name into one (see [DuplicateMerger]); a no-op when none do.
+     * When it merged, surfaces redraw and a sync is requested so the moves and tombstones reach the server.
+     */
+    fun mergeDuplicateTrackers() {
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                val merged = DuplicateMerger(database.syncDao(), clock, redirects).run()
+                if (merged.isNotEmpty()) writeUpdater.refresh()
+            } catch (e: Exception) {
+                Timber.e(e, "duplicate tracker merge failed")
+            }
+        }
+    }
 
     /** Deletes uploaded-icon files that no tracker uses; called once at start, off the main thread. */
     fun removeOrphanIcons() {
@@ -116,7 +147,7 @@ class AppContainer(
             val localNetwork = AndroidLocalNetworkAccess(app)
             val engine =
                 SyncEngine(
-                    RoomSyncLocal(database.syncDao(), widgetUpdater),
+                    RoomSyncLocal(database.syncDao(), widgetUpdater, clock, redirects),
                     syncPrefs,
                     tokens,
                     pins,
@@ -143,7 +174,7 @@ class AppContainer(
 
     val widgetTapHandler: WidgetTapHandler = WidgetTapHandler(repository, clock)
 
-    val tileSlots: TileSlotStore = DataStoreTileSlotStore(app)
+    val tileSlots: TileSlotStore = tileSlotStore
 
     val tileActionHandler: TileActionHandler = TileActionHandler(repository, tileSlots, clock)
 

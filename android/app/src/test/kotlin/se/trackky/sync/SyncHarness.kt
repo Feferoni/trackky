@@ -74,7 +74,7 @@ class SyncHarness(
     val last = InMemoryLastSyncStore()
     val syncLog = SyncLog(last)
     val refreshes = AtomicInteger()
-    val local = RoomSyncLocal(db.syncDao(), WidgetUpdater { refreshes.incrementAndGet() })
+    val local = RoomSyncLocal(db.syncDao(), WidgetUpdater { refreshes.incrementAndGet() }, clock)
     val network = FakeLocalNetwork()
     val server = MockWebServer()
     val iconDir: java.io.File =

@@ -103,6 +103,24 @@ class MainScreenTest {
     }
 
     @Test
+    fun noTrackers_showsTheEmptyState_withAnAddButtonThatOpensTheEditor_andASyncHint() {
+        data.trackerList.value = emptyList()
+        show()
+        compose.onNodeWithTag("main_empty").assertExists()
+        compose.onNodeWithText("No trackers yet").assertExists()
+        compose.onNodeWithText("sync", substring = true, ignoreCase = true).assertExists()
+        compose.onNodeWithText("New tracker").assertDoesNotExist()
+        compose.onNodeWithTag("add_tracker").performClick()
+        assertEquals(listOf(Routes.editTracker()), navigated)
+    }
+
+    @Test
+    fun withTrackers_noEmptyState() {
+        show()
+        compose.onNodeWithTag("main_empty").assertDoesNotExist()
+    }
+
+    @Test
     fun tap_incrementsCountAndShowsLastTime_withSourceApp() {
         show()
         compose.onNodeWithTag("tracker_a").performClick()
