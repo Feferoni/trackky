@@ -26,6 +26,31 @@ class MoneyTest {
     }
 
     @Test
+    fun format_alwaysSeparatesCurrencyAndAmountWithOneNoBreakSpace() {
+        val nb = "\u00A0"
+        val sv = Locale.forLanguageTag("sv-SE")
+        // locale, code, micros, expected
+        val cases =
+            listOf(
+                listOf(Locale.US, "SEK", 6_900_000L, "SEK${nb}6.90"),
+                listOf(Locale.US, "USD", 6_900_000L, "$${nb}6.90"),
+                listOf(Locale.US, "JPY", 2_700_000L, "¥${nb}3"),
+                listOf(Locale.US, "SEK", 0L, "SEK${nb}0.00"),
+                listOf(Locale.US, "SEK", 1_234_567_890_000L, "SEK${nb}1,234,567.89"),
+                listOf(sv, "SEK", 6_900_000L, "6,90${nb}kr"),
+                listOf(Locale.GERMANY, "EUR", 6_900_000L, "6,90$nb€"),
+                listOf(Locale.GERMANY, "EUR", 0L, "0,00$nb€"),
+            )
+        for ((locale, code, micros, expected) in cases) {
+            val actual = MoneyFormat.format(micros as Long, code as String, locale as Locale)
+            assertEquals("$code in $locale", normalize(expected as String), normalize(actual))
+            assertFalse("no double space: $actual", normalize(actual).contains("  "))
+        }
+    }
+
+    private fun normalize(s: String) = s.replace('\u202F', '\u00A0')
+
+    @Test
     fun currencies_defaultToThePhoneLocalesCurrency() {
         assertEquals("SEK", Currencies.defaultFor(Locale.forLanguageTag("sv-SE")))
         assertEquals("JPY", Currencies.defaultFor(Locale.JAPAN))

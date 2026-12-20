@@ -2,6 +2,7 @@ package se.trackky.cost
 
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.text.NumberFormat
 import java.util.Currency
@@ -84,19 +85,32 @@ object MoneyFormat {
                 maximumFractionDigits = digits(code)
             }.format(amount(micros, code))
 
-    /** With the currency symbol in the locale's style, e.g. "2,30 kr". */
+    /** With the currency symbol in the locale's style, e.g. "2,30 kr"; always one no-break space between symbol and amount. */
     fun format(
         micros: Long,
         code: String,
         locale: Locale,
-    ): String =
-        NumberFormat
-            .getCurrencyInstance(locale)
-            .apply {
-                Currencies.javaCurrency(code)?.let { currency = it }
-                minimumFractionDigits = digits(code)
-                maximumFractionDigits = digits(code)
-            }.format(amount(micros, code))
+    ): String {
+        val nf = NumberFormat.getCurrencyInstance(locale)
+        nf.apply {
+            Currencies.javaCurrency(code)?.let { currency = it }
+            minimumFractionDigits = digits(code)
+            maximumFractionDigits = digits(code)
+        }
+        (nf as? DecimalFormat)?.apply {
+            if (positivePrefix.needsSpaceAfter()) positivePrefix += NBSP
+            if (negativePrefix.needsSpaceAfter()) negativePrefix += NBSP
+            if (positiveSuffix.needsSpaceBefore()) positiveSuffix = NBSP + positiveSuffix
+            if (negativeSuffix.needsSpaceBefore()) negativeSuffix = NBSP + negativeSuffix
+        }
+        return nf.format(amount(micros, code))
+    }
+
+    private const val NBSP = "\u00A0"
+
+    private fun String.needsSpaceAfter() = isNotEmpty() && !last().isWhitespace()
+
+    private fun String.needsSpaceBefore() = isNotEmpty() && !first().isWhitespace()
 }
 
 /** A formula written out with the current values filled in, for the editor's live line. */
