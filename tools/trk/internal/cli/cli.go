@@ -55,7 +55,9 @@ Where it acts, what it does:
   env gen [--force] [--out F]         write .env with fresh secrets (never printed)
   backup | restore [--yes] <file>     database backup / restore in the compose stack (runs on the Pi too)
   docker build | build-pi | up | down | logs [service]
-  android connect | install | logs    the phone over wireless adb
+  android connect | install | logs    the phone over wireless adb (install/logs/setup: --release for the release app)
+  android release                     signed, minified release APK (needs the keystore below)
+  android keystore [--prompt] [--alg EC|RSA]  create the release keystore + ~/.config/trackky/release.properties
   android setup                       send the setup link to the phone over adb (same data as pi qr)
   dev doctor [--offline] | dev deps   check this machine / report outdated dependencies
 
@@ -537,6 +539,14 @@ func (e *Env) androidHome() string {
 	return h
 }
 
+func (e *Env) home() string {
+	if h := e.Getenv("HOME"); h != "" {
+		return h
+	}
+	h, _ := os.UserHomeDir()
+	return h
+}
+
 func (e *Env) phone() (*android.Phone, error) {
 	root, err := e.repoRoot()
 	if err != nil {
@@ -550,11 +560,13 @@ func (e *Env) phone() (*android.Phone, error) {
 
 func runAndroid(ctx context.Context, args []string, env *Env) error {
 	if len(args) == 0 {
-		return usagef("android: missing command (connect, install, logs, setup)")
+		return usagef("android: missing command (connect, install, logs, setup, release, keystore)")
 	}
 	sub, rest := args[0], args[1:]
 	fs := flag.NewFlagSet("android "+sub, flag.ContinueOnError)
-	release := fs.Bool("release", false, "release build (not supported yet)")
+	release := fs.Bool("release", false, "act on the release app (install, logs, setup)")
+	prompt := fs.Bool("prompt", false, "keystore: read the password from stdin instead of generating one")
+	alg := fs.String("alg", "EC", "keystore: key algorithm, EC (P-256) or RSA (4096)")
 	envFile := fs.String("env-file", "", "env file with TRACKKY_HOST, HTTPS_PORT and API_TOKEN (setup; default: .env in the repo root)")
 	pos, err := parse(fs, rest)
 	if err != nil {
@@ -563,19 +575,28 @@ func runAndroid(ctx context.Context, args []string, env *Env) error {
 	if err := noArgs(pos, "android "+sub); err != nil {
 		return err
 	}
-	if sub != "connect" && sub != "install" && sub != "logs" && sub != "setup" {
+	switch sub {
+	case "connect", "install", "logs", "setup", "release", "keystore":
+	default:
 		return usagef("android: unknown command %q", sub)
 	}
-	if *release {
-		if sub != "install" {
-			return usagef("--release only applies to android install")
-		}
-		return errors.New("--release is not supported yet: there is no signing setup")
+	if *release && (sub == "connect" || sub == "release" || sub == "keystore") {
+		return usagef("--release only applies to android install, logs and setup")
+	}
+	if (*prompt || *alg != "EC") && sub != "keystore" {
+		return usagef("--prompt and --alg only apply to android keystore")
+	}
+	if sub == "keystore" {
+		return (&android.Keystore{
+			R: env.Runner, Out: env.Stdout, Stdin: env.Stdin, Rand: env.Rand, Home: env.home(),
+			Prompt: *prompt, Algorithm: *alg,
+		}).Create(ctx)
 	}
 	p, err := env.phone()
 	if err != nil {
 		return err
 	}
+	p.Release = *release
 	switch sub {
 	case "connect":
 		return p.Connect(ctx)
@@ -583,6 +604,8 @@ func runAndroid(ctx context.Context, args []string, env *Env) error {
 		return androidSetup(ctx, env, p, *envFile)
 	case "install":
 		return p.Install(ctx)
+	case "release":
+		return p.BuildRelease(ctx)
 	default:
 		return p.Logs(ctx)
 	}

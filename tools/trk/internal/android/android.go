@@ -21,8 +21,11 @@ import (
 	"trackky/tools/trk/internal/runner"
 )
 
-// AppID is the debug app's package name.
-const AppID = "se.trackky"
+// App ids: the release app, and the debug app (applicationIdSuffix ".debug") that installs beside it.
+const (
+	AppID      = "se.trackky"
+	DebugAppID = AppID + ".debug"
+)
 
 // Phone holds what the adb and Gradle commands need.
 type Phone struct {
@@ -31,6 +34,7 @@ type Phone struct {
 	Err         io.Writer
 	AndroidHome string // $ANDROID_HOME
 	AndroidDir  string // the Gradle project (android/)
+	Release     bool   // act on the release app instead of the debug app
 	Timeout     time.Duration
 	RetryPause  time.Duration
 	Sleep       func(time.Duration)
@@ -41,6 +45,21 @@ type Phone struct {
 	LogFile    func() (io.WriteCloser, string, error)
 
 	adb string
+}
+
+// appID is the package of the variant this Phone acts on.
+func (p *Phone) appID() string {
+	if p.Release {
+		return AppID
+	}
+	return DebugAppID
+}
+
+func (p *Phone) gradleTask() string {
+	if p.Release {
+		return "installRelease"
+	}
+	return "installDebug"
 }
 
 func (p *Phone) timeout() time.Duration {
@@ -203,19 +222,31 @@ func (p *Phone) retryPause() time.Duration {
 	return 2 * time.Second
 }
 
-// Install connects, builds and installs the debug app with Gradle, and launches it.
+// Install connects, builds and installs the app (debug, or release when p.Release) with Gradle, and launches it.
 func (p *Phone) Install(ctx context.Context) error {
 	if err := p.Connect(ctx); err != nil {
 		return err
 	}
-	p.logf("./gradlew installDebug")
-	if _, err := p.R.Run(ctx, runner.Cmd{Name: "./gradlew", Args: []string{"installDebug"}, Dir: p.AndroidDir, Stdout: p.Out, Stderr: p.Err}); err != nil {
-		return fmt.Errorf("gradle installDebug failed: %w", err)
+	task := p.gradleTask()
+	p.logf("./gradlew %s", task)
+	if _, err := p.R.Run(ctx, runner.Cmd{Name: "./gradlew", Args: []string{task}, Dir: p.AndroidDir, Stdout: p.Out, Stderr: p.Err}); err != nil {
+		return fmt.Errorf("gradle %s failed: %w", task, err)
 	}
-	if _, err := p.R.Run(ctx, p.adbCmd("shell", "monkey", "-p", AppID, "-c", "android.intent.category.LAUNCHER", "1")); err != nil {
-		return fmt.Errorf("installed, but could not launch %s: %w", AppID, err)
+	if _, err := p.R.Run(ctx, p.adbCmd("shell", "monkey", "-p", p.appID(), "-c", "android.intent.category.LAUNCHER", "1")); err != nil {
+		return fmt.Errorf("installed, but could not launch %s: %w", p.appID(), err)
 	}
-	p.logf("launched %s", AppID)
+	p.logf("launched %s", p.appID())
+	return nil
+}
+
+// Build runs `gradlew assembleRelease` and says where the signed APK is. Gradle itself refuses, with a
+// message that names the fix, when there is no signing configuration.
+func (p *Phone) BuildRelease(ctx context.Context) error {
+	p.logf("./gradlew assembleRelease")
+	if _, err := p.R.Run(ctx, runner.Cmd{Name: "./gradlew", Args: []string{"assembleRelease"}, Dir: p.AndroidDir, Stdout: p.Out, Stderr: p.Err}); err != nil {
+		return fmt.Errorf("gradle assembleRelease failed: %w", err)
+	}
+	p.logf("signed APK: %s", filepath.Join(p.AndroidDir, "app", "build", "outputs", "apk", "release", "app-release.apk"))
 	return nil
 }
 
@@ -224,13 +255,13 @@ func (p *Phone) Logs(ctx context.Context) error {
 	if err := p.Connect(ctx); err != nil {
 		return err
 	}
-	res, err := p.R.Run(ctx, p.adbCmd("shell", "pidof", AppID))
+	res, err := p.R.Run(ctx, p.adbCmd("shell", "pidof", p.appID()))
 	pid := ""
 	if f := strings.Fields(res.Stdout); err == nil && len(f) > 0 {
 		pid = f[0]
 	}
 	if pid == "" {
-		return fmt.Errorf("%s is not running; start it on the phone first", AppID)
+		return fmt.Errorf("%s is not running; start it on the phone first", p.appID())
 	}
 	_, err = p.R.Run(ctx, runner.Cmd{Name: p.adb, Args: []string{"logcat", "--pid=" + pid}, Stdout: p.Out, Stderr: p.Err})
 	return err
@@ -246,14 +277,14 @@ func (p *Phone) SendSetupLink(ctx context.Context, link, token string) error {
 	if err := p.findAdb(); err != nil {
 		return err
 	}
-	cmd := p.adbCmd("shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", "'"+link+"'", AppID)
+	cmd := p.adbCmd("shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", "'"+link+"'", p.appID())
 	cmd.Secrets = []string{token, link}
 	res, err := p.R.Run(ctx, cmd)
 	if err != nil {
-		return fmt.Errorf("could not open the setup link on the phone (is %s installed? run `mise run android:install`): %w", AppID, err)
+		return fmt.Errorf("could not open the setup link on the phone (is %s installed? run `mise run android:install`, or android:install:release): %w", p.appID(), err)
 	}
 	if strings.Contains(res.Stdout, "Error") {
-		return fmt.Errorf("the phone did not accept the setup link (is %s installed and up to date? run `mise run android:install`)", AppID)
+		return fmt.Errorf("the phone did not accept the setup link (is %s installed and up to date? run `mise run android:install`, or android:install:release)", p.appID())
 	}
 	p.logf("sent the setup link; confirm it on the phone")
 	return nil

@@ -77,7 +77,7 @@ func TestInstallStartsServerThenConnectsViaMdns(t *testing.T) {
 	if err := tb.p.Install(context.Background()); err != nil {
 		t.Fatalf("%v\n%s", err, tb.out)
 	}
-	order := []string{adbPath + " nodaemon server", adbPath + " mdns services", adbPath + " connect 192.168.1.46:34069", "./gradlew installDebug", "shell monkey -p se.trackky -c android.intent.category.LAUNCHER 1"}
+	order := []string{adbPath + " nodaemon server", adbPath + " mdns services", adbPath + " connect 192.168.1.46:34069", "./gradlew installDebug", "shell monkey -p se.trackky.debug -c android.intent.category.LAUNCHER 1"}
 	last := -1
 	for _, want := range order {
 		i := tb.fake.Index(want)
@@ -287,7 +287,7 @@ func TestSendSetupLink(t *testing.T) {
 	for _, c := range tb.fake.Calls {
 		if len(c.Cmd.Args) > 0 && c.Cmd.Args[0] == "shell" {
 			found = true
-			want := []string{"shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", "'" + setupLink + "'", "se.trackky"}
+			want := []string{"shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", "'" + setupLink + "'", "se.trackky.debug"}
 			if strings.Join(c.Cmd.Args, "\x00") != strings.Join(want, "\x00") {
 				t.Errorf("args = %q", c.Cmd.Args)
 			}
@@ -326,5 +326,65 @@ func TestSendSetupLinkFailures(t *testing.T) {
 				t.Errorf("token leaked: %v / %s", err, tb.out)
 			}
 		})
+	}
+}
+
+func TestReleaseInstallBuildsAndLaunchesTheReleaseApp(t *testing.T) {
+	tb := newPhone()
+	tb.p.Release = true
+	tb.fake.On("adb devices", runner.Result{Stdout: devicesOne})
+	if err := tb.p.Install(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !tb.fake.Has("./gradlew installRelease") || tb.fake.Has("installDebug") {
+		t.Errorf("calls: %v", tb.fake.Lines())
+	}
+	if !tb.fake.Has("shell monkey -p se.trackky -c") || tb.fake.Has("se.trackky.debug") {
+		t.Errorf("calls: %v", tb.fake.Lines())
+	}
+}
+
+func TestReleaseBuildFailureIsReported(t *testing.T) {
+	tb := newPhone()
+	tb.p.Release = true
+	tb.fake.On("adb devices", runner.Result{Stdout: devicesOne})
+	tb.fake.Fail("./gradlew installRelease", 1, "Cannot build a signed release")
+	err := tb.p.Install(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "installRelease failed") {
+		t.Fatalf("err = %v", err)
+	}
+	if tb.fake.Has("monkey") {
+		t.Error("launched after a failed build")
+	}
+}
+
+func TestBuildRelease(t *testing.T) {
+	tb := newPhone()
+	if err := tb.p.BuildRelease(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !tb.fake.Has("./gradlew assembleRelease") || tb.fake.Has("adb") {
+		t.Errorf("calls: %v", tb.fake.Lines())
+	}
+	if !strings.Contains(tb.out.String(), "app/build/outputs/apk/release/app-release.apk") {
+		t.Errorf("no APK path in %q", tb.out)
+	}
+	tb = newPhone()
+	tb.fake.Fail("assembleRelease", 1, "no signing config")
+	if err := tb.p.BuildRelease(context.Background()); err == nil || !strings.Contains(err.Error(), "assembleRelease failed") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestLogsAndSetupTargetTheChosenVariant(t *testing.T) {
+	tb := newPhone()
+	tb.p.Release = true
+	tb.fake.On("adb devices", runner.Result{Stdout: devicesOne})
+	tb.fake.On("pidof", runner.Result{Stdout: "123\n"})
+	if err := tb.p.Logs(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !tb.fake.Has("shell pidof se.trackky") || tb.fake.Has("pidof se.trackky.debug") {
+		t.Errorf("calls: %v", tb.fake.Lines())
 	}
 }

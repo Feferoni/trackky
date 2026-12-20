@@ -414,11 +414,80 @@ func TestDockerBuildPi(t *testing.T) {
 
 func TestAndroidInstallRelease(t *testing.T) {
 	c := newCLI(t)
-	if got := c.run("android", "install", "--release"); got != ExitFailure || !strings.Contains(c.errb.String(), "signing") {
+	// Which adb is found depends on the machine; the Gradle task chosen is covered in package android.
+	c.fake.On("devices", runner.Result{Stdout: "List of devices attached\n192.168.1.46:34069\tdevice\n"})
+	got := c.run("android", "install", "--release")
+	if got == ExitUsage || c.fake.Has("installDebug") {
+		t.Errorf("exit %d, calls: %v", got, c.fake.Lines())
+	}
+}
+
+func TestAndroidReleaseBuildsWithGradleOnly(t *testing.T) {
+	c := newCLI(t)
+	if got := c.run("android", "release"); got != ExitOK {
+		t.Fatalf("exit %d, stderr %q", got, c.errb)
+	}
+	call, ok := c.fake.Find("./gradlew assembleRelease")
+	if !ok || call.Cmd.Dir != filepath.Join(c.root, "android") || len(c.fake.Calls) != 1 {
+		t.Errorf("calls: %v", c.fake.Lines())
+	}
+	c = newCLI(t)
+	c.fake.Fail("assembleRelease", 1, "Cannot build a signed release")
+	if got := c.run("android", "release"); got != ExitFailure {
+		t.Errorf("exit %d", got)
+	}
+}
+
+func TestAndroidKeystoreWritesIntoHomeAndNeverPrintsThePassword(t *testing.T) {
+	c := newCLI(t)
+	home := t.TempDir()
+	c.vars["HOME"] = home
+	c.fake.On("keytool", runner.Result{}).Fn = func(cmd runner.Cmd) runner.Result {
+		for i, a := range cmd.Args {
+			if a == "-keystore" {
+				_ = os.WriteFile(cmd.Args[i+1], []byte("ks"), 0o644)
+			}
+		}
+		return runner.Result{}
+	}
+	if got := c.run("android", "keystore"); got != ExitOK {
+		t.Fatalf("exit %d, stderr %q", got, c.errb)
+	}
+	props := filepath.Join(home, ".config", "trackky", "release.properties")
+	b, err := os.ReadFile(props)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		if pw, ok := strings.CutPrefix(l, "storePassword="); ok && (pw == "" || strings.Contains(c.out.String()+c.errb.String(), pw)) {
+			t.Errorf("bad or printed password %q", pw)
+		}
+	}
+	// A second run must not overwrite.
+	if got := c.run("android", "keystore"); got != ExitFailure || !strings.Contains(c.errb.String(), "not overwriting") {
 		t.Errorf("exit %d, stderr %q", got, c.errb)
 	}
-	if len(c.fake.Calls) != 0 {
-		t.Errorf("did something: %v", c.fake.Lines())
+	if c.fake.Count("keytool") != 1 {
+		t.Errorf("keytool ran %d times", c.fake.Count("keytool"))
+	}
+}
+
+func TestAndroidFlagMisuse(t *testing.T) {
+	for _, args := range [][]string{
+		{"android", "release", "--release"},
+		{"android", "keystore", "--release"},
+		{"android", "connect", "--release"},
+		{"android", "install", "--prompt"},
+		{"android", "install", "--alg", "RSA"},
+		{"android", "nonsense"},
+	} {
+		c := newCLI(t)
+		if got := c.run(args...); got != ExitUsage {
+			t.Errorf("%v: exit %d", args, got)
+		}
+		if len(c.fake.Calls) != 0 {
+			t.Errorf("%v ran %v", args, c.fake.Lines())
+		}
 	}
 }
 

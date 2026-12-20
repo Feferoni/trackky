@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The debug build installs next to the release app, so it needs its own label. -->
+    <string name="app_name" translatable="false">trackky (debug)</string>
+</resources>

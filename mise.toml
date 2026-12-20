@@ -72,6 +72,21 @@ description = "Install the debug app on the phone over wireless adb and launch i
 depends = ["tools:build"]
 run = "tools/trk/bin/trk android install"
 
+[tasks."android:keystore"]
+description = "Create the release keystore and ~/.config/trackky/release.properties (once; back them up)"
+depends = ["tools:build"]
+run = "tools/trk/bin/trk android keystore"
+
+[tasks."android:release"]
+description = "Build the signed, minified release APK (Gradle assembleRelease)"
+depends = ["tools:build"]
+run = "tools/trk/bin/trk android release"
+
+[tasks."android:install:release"]
+description = "Install the signed release app on the phone over wireless adb and launch it"
+depends = ["tools:build"]
+run = "tools/trk/bin/trk android install --release"
+
 [tasks."android:logs"]
 description = "logcat for the running app on the phone"
 depends = ["tools:build"]

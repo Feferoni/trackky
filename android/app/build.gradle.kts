@@ -1,4 +1,7 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.nio.file.Files
+import java.nio.file.attribute.PosixFilePermission
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -8,6 +11,90 @@ plugins {
     alias(libs.plugins.ktlint)
 }
 
+// ---- version: both numbers come from git, so every build says exactly what it is.
+fun git(vararg args: String): String? =
+    runCatching {
+        providers
+            .exec {
+                commandLine("git", *args)
+                workingDir = rootProject.projectDir
+                isIgnoreExitValue = true
+            }.standardOutput.asText
+            .get()
+            .trim()
+            .ifEmpty { null }
+    }.getOrNull()
+
+val gitVersionCode = git("rev-list", "--count", "HEAD")?.toIntOrNull() ?: 1
+// Only [A-Za-z0-9._+-], at most 64 characters: the server accepts nothing else in X-Client-Version.
+val gitVersionName =
+    (git("describe", "--tags", "--always", "--dirty") ?: "0.0.0-nogit")
+        .replace(Regex("[^A-Za-z0-9._+-]"), "-")
+        .take(64)
+
+// ---- release signing: never from files in the repo. Either ~/.config/trackky/release.properties
+// (keystore, alias, storePassword, keyPassword; mode 0600; written by `trk android keystore`) or the
+// environment variables TRACKKY_KEYSTORE, TRACKKY_KEYSTORE_PASSWORD, TRACKKY_KEY_ALIAS and
+// TRACKKY_KEY_PASSWORD (the key password falls back to the keystore password).
+class ReleaseSigning(
+    val storeFile: File,
+    val storePassword: String,
+    val keyAlias: String,
+    val keyPassword: String,
+)
+
+val releasePropertiesFile: File =
+    File(System.getenv("HOME") ?: System.getProperty("user.home"), ".config/trackky/release.properties")
+
+/** The signing config, or null with the reason (never a secret) why there is none. */
+fun loadReleaseSigning(): Pair<ReleaseSigning?, String?> {
+    val env = System.getenv()
+    val fromEnv = env["TRACKKY_KEYSTORE"]?.takeIf { it.isNotBlank() }
+    val values: Map<String, String>
+    if (fromEnv != null) {
+        val storePassword = env["TRACKKY_KEYSTORE_PASSWORD"].orEmpty()
+        values =
+            mapOf(
+                "keystore" to fromEnv,
+                "storePassword" to storePassword,
+                "alias" to env["TRACKKY_KEY_ALIAS"].orEmpty(),
+                "keyPassword" to (env["TRACKKY_KEY_PASSWORD"]?.takeIf { it.isNotEmpty() } ?: storePassword),
+            )
+    } else if (releasePropertiesFile.isFile) {
+        val perms = Files.getPosixFilePermissions(releasePropertiesFile.toPath())
+        val loose =
+            perms.any {
+                it in
+                    setOf(
+                        PosixFilePermission.GROUP_READ,
+                        PosixFilePermission.GROUP_WRITE,
+                        PosixFilePermission.OTHERS_READ,
+                        PosixFilePermission.OTHERS_WRITE,
+                    )
+            }
+        if (loose) return null to "$releasePropertiesFile is readable by others; run: chmod 600 $releasePropertiesFile"
+        val props = Properties()
+        releasePropertiesFile.inputStream().use { props.load(it) }
+        values = props.stringPropertyNames().associateWith { props.getProperty(it) }
+    } else {
+        return null to "no release signing config"
+    }
+    for (key in listOf("keystore", "storePassword", "alias", "keyPassword")) {
+        if (values[key].isNullOrEmpty()) return null to "release signing config is missing '$key'"
+    }
+    val store = File(values.getValue("keystore"))
+    if (!store.isFile) return null to "the keystore ${values.getValue("keystore")} does not exist"
+    return ReleaseSigning(
+        store,
+        values.getValue("storePassword"),
+        values.getValue("alias"),
+        values.getValue("keyPassword"),
+    ) to
+        null
+}
+
+val (releaseSigning, releaseSigningProblem) = loadReleaseSigning()
+
 android {
     namespace = "se.trackky"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
@@ -16,12 +103,28 @@ android {
         applicationId = "se.trackky"
         minSdk = 29
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = gitVersionCode
+        versionName = gitVersionName
+    }
+
+    signingConfigs {
+        if (releaseSigning != null) {
+            create("release") {
+                storeFile = releaseSigning.storeFile
+                storePassword = releaseSigning.storePassword
+                keyAlias = releaseSigning.keyAlias
+                keyPassword = releaseSigning.keyPassword
+            }
+        }
     }
 
     buildTypes {
+        debug {
+            // Installs next to the release app (se.trackky); its label comes from src/debug/res.
+            applicationIdSuffix = ".debug"
+        }
         release {
+            if (releaseSigning != null) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -68,6 +171,25 @@ android {
         disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion")
     }
 }
+
+// Building a release without a signing config fails at once with a clear message; debug and lint do not care.
+val checkReleaseSigning by tasks.registering {
+    val problem = releaseSigningProblem
+    val where = releasePropertiesFile.path
+    doFirst {
+        if (problem != null) {
+            throw GradleException(
+                "Cannot build a signed release: $problem.\n" +
+                    "Create the keystore once with `mise run android:keystore` (it writes $where, mode 600),\n" +
+                    "or set TRACKKY_KEYSTORE, TRACKKY_KEYSTORE_PASSWORD, TRACKKY_KEY_ALIAS and TRACKKY_KEY_PASSWORD.",
+            )
+        }
+    }
+}
+tasks
+    .matching {
+        it.name == "packageRelease" || it.name == "bundleRelease"
+    }.configureEach { dependsOn(checkReleaseSigning) }
 
 kotlin {
     // Compile with a full JDK 21 (auto-detected); bytecode target stays 17.

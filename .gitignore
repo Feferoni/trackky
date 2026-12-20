@@ -38,3 +38,6 @@ backups/
 
 # Local mise overrides
 mise.local.toml
+
+# Signing config lives in ~/.config/trackky; never here
+release.properties
