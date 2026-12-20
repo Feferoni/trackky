@@ -161,6 +161,7 @@ class SyncEngine(
                     // Events written while this pass ran get one more pass (bounded).
                 } while (passes < MAX_PASSES && local.unsyncedEvents().isNotEmpty())
                 syncIcons(api, token)
+                recordVia(api, lastRequestId)
                 SyncResult.Success(pushed, pulledEvents, pulledTrackers)
             } catch (e: ApiFailure) {
                 lastRequestId = e.requestId ?: lastRequestId
@@ -174,6 +175,16 @@ class SyncEngine(
             }
         finish(started, lastRequestId, result, pushed, pulledEvents, pulledTrackers)
         return result
+    }
+
+    /** Remembers and logs (host only) which address the sync went through; nothing when there is only one. */
+    private fun recordVia(
+        api: SyncApi,
+        requestId: String?,
+    ) {
+        val via = api.usedVia ?: return
+        prefs.setLastVia(via)
+        Timber.i("sync: request=%s via=%s host=%s", requestId, via.wireName, api.usedHost)
     }
 
     /** Uploads missing icons and fetches the ones live trackers reference; never fails the sync. */
@@ -260,6 +271,18 @@ class SyncEngine(
                     "server address: ${check.problem}",
                 )
             }
+        val remote =
+            settings.remoteAddress.takeIf { it.isNotBlank() }?.let {
+                when (val r = ServerAddress.parseRemote(it)) {
+                    is AddressCheck.Valid -> r.url
+
+                    is AddressCheck.Invalid -> throw ApiFailure(
+                        ErrorKind.CONFIG,
+                        r.problem.name.lowercase(),
+                        "remote address: ${r.problem}",
+                    )
+                }
+            }
         if (tokens.get().isNullOrEmpty()) throw ApiFailure(ErrorKind.CONFIG, "no_token", "no API token is set")
         val pin = pins.get()
         if (url.isHttps &&
@@ -274,7 +297,7 @@ class SyncEngine(
                 "the pinned certificate is an intermediate that Caddy rotates; re-pin in Settings (root CA)",
             )
         }
-        return apiFactory.create(url, pin) { prefs.state.value.settings.allowPlainHttp }
+        return apiFactory.createRouted(url, remote, pin) { prefs.state.value.settings.allowPlainHttp }
     }
 
     companion object {

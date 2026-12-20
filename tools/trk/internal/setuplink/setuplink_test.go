@@ -81,3 +81,45 @@ func TestErrorsDoNotContainTheToken(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestRemoteParameter(t *testing.T) {
+	tests := []struct {
+		name    string
+		p       Params
+		want    string // expected remote= value after unescaping; "" = parameter absent
+		wantErr bool
+	}{
+		{"absent", Params{Host: "pi.lan", Port: 8443}, "", false},
+		{"ip with custom port", Params{Host: "pi.lan", Port: 8443, Remote: "100.64.1.2"}, "100.64.1.2:8443", false},
+		{"default port omitted", Params{Host: "pi.lan", Port: 443, Remote: "pi.tail1.ts.net"}, "pi.tail1.ts.net", false},
+		{"port unset", Params{Host: "pi.lan", Remote: "pi.tail1.ts.net"}, "pi.tail1.ts.net", false},
+		{"ipv6 bracketed", Params{Host: "pi.lan", Port: 8443, Remote: "fd7a:115c::1"}, "[fd7a:115c::1]:8443", false},
+		{"path", Params{Host: "pi.lan", Remote: "a/b"}, "", true},
+		{"userinfo", Params{Host: "pi.lan", Remote: "u@h"}, "", true},
+		{"query", Params{Host: "pi.lan", Remote: "h?x=1"}, "", true},
+		{"ampersand", Params{Host: "pi.lan", Remote: "a&b"}, "", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.p.Token, tt.p.CA = tok, ca
+			link, err := tt.p.Link()
+			if tt.wantErr {
+				if err == nil {
+					t.Fatalf("want error, got %s", link)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			u, _ := url.Parse(link)
+			q := u.Query()
+			if q.Get("remote") != tt.want {
+				t.Errorf("remote = %q, want %q", q.Get("remote"), tt.want)
+			}
+			if _, has := q["remote"]; has != (tt.want != "") {
+				t.Errorf("remote present = %v", has)
+			}
+		})
+	}
+}

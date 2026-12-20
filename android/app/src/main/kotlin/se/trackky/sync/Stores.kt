@@ -169,11 +169,26 @@ enum class SyncInterval(
     }
 }
 
+/** Which of the two server addresses answered: the home (LAN) one or the optional remote (Tailscale) one. */
+enum class Via(
+    val wireName: String,
+) {
+    HOME("home"),
+    REMOTE("remote"),
+    ;
+
+    companion object {
+        fun fromWire(name: String?): Via? = entries.firstOrNull { it.wireName == name }
+    }
+}
+
 data class SyncSettings(
     val address: String = "",
     val allowPlainHttp: Boolean = false,
     val enabled: Boolean = false,
     val interval: SyncInterval = SyncInterval.DEFAULT,
+    /** Optional second address, https only (Tailscale IP or MagicDNS name); empty for none. */
+    val remoteAddress: String = "",
 )
 
 /** Everything the sync code persists besides the token and the pin. */
@@ -184,6 +199,8 @@ data class SyncState(
     val lastSuccessEpochMs: Long? = null,
     /** Set by an auth/TLS/config failure: no scheduled attempt until the settings change. */
     val blockedReason: String? = null,
+    /** The address the last successful sync went through. */
+    val lastVia: Via? = null,
 )
 
 /**
@@ -208,10 +225,13 @@ class SyncPrefs(
     @Synchronized
     fun setBlocked(reason: String?) = save(flow.value.copy(blockedReason = reason))
 
+    @Synchronized
+    fun setLastVia(via: Via?) = save(flow.value.copy(lastVia = via))
+
     /** The server (or its trust) changed: the old cursor means nothing and the block is lifted. */
     @Synchronized
     fun resetForNewServer(settings: SyncSettings) =
-        save(flow.value.copy(settings = settings, cursor = null, blockedReason = null))
+        save(flow.value.copy(settings = settings, cursor = null, blockedReason = null, lastVia = null))
 
     private fun save(new: SyncState) {
         flow.value = new
@@ -223,6 +243,8 @@ class SyncPrefs(
             putString(CURSOR, new.cursor)
             putLong(LAST_SUCCESS, new.lastSuccessEpochMs ?: NONE)
             putString(BLOCKED, new.blockedReason)
+            putString(REMOTE, new.settings.remoteAddress)
+            putString(LAST_VIA, new.lastVia?.wireName)
         }
     }
 
@@ -234,10 +256,12 @@ class SyncPrefs(
                     allowPlainHttp = prefs.getBoolean(PLAIN, false),
                     enabled = prefs.getBoolean(ENABLED, false),
                     interval = SyncInterval.fromKey(prefs.getString(INTERVAL, null)),
+                    remoteAddress = prefs.getString(REMOTE, "").orEmpty(),
                 ),
             cursor = prefs.getString(CURSOR, null),
             lastSuccessEpochMs = prefs.getLong(LAST_SUCCESS, NONE).takeIf { it != NONE },
             blockedReason = prefs.getString(BLOCKED, null),
+            lastVia = Via.fromWire(prefs.getString(LAST_VIA, null)),
         )
 
     companion object {
@@ -249,6 +273,8 @@ class SyncPrefs(
         private const val CURSOR = "cursor"
         private const val LAST_SUCCESS = "last_success_ms"
         private const val BLOCKED = "blocked_reason"
+        private const val REMOTE = "remote_address"
+        private const val LAST_VIA = "last_via"
         private const val NONE = -1L
     }
 }

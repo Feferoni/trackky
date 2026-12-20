@@ -198,7 +198,10 @@ var composeFile = func() string { return filepath.Join(repoDir, "deploy", "docke
 
 // newStack prepares an isolated project (own name, env file, ports) and registers its teardown.
 // Nothing is started yet.
-func newStack(t *testing.T, name string) *stack {
+func newStack(t *testing.T, name string) *stack { return newStackEnv(t, name, nil) }
+
+// newStackEnv is newStack with extra .env overrides (e.g. TRACKKY_REMOTE_HOST).
+func newStackEnv(t *testing.T, name string, extra map[string]string) *stack {
 	t.Helper()
 	s := &stack{t: t, httpsPort: freePort(t), httpPort: freePort(t)}
 	s.project = fmt.Sprintf("trackky-e2e-%s-%d", name, os.Getpid())
@@ -207,7 +210,7 @@ func newStack(t *testing.T, name string) *stack {
 		t.Fatal(err)
 	}
 	s.envFile = filepath.Join(s.dir, "stack.env")
-	vals, err := genEnv(s.envFile, map[string]string{
+	over := map[string]string{
 		"LOG_LEVEL":            "debug",
 		"VERSION":              "e2e",
 		"COMMIT":               "e2e",
@@ -216,7 +219,11 @@ func newStack(t *testing.T, name string) *stack {
 		"BIND_ADDR":            "127.0.0.1",
 		"TRACKKY_HTTPS_SUFFIX": ":" + strconv.Itoa(s.httpsPort),
 		"TRACKKY_TAG":          imageTag,
-	})
+	}
+	for k, v := range extra {
+		over[k] = v
+	}
+	vals, err := genEnv(s.envFile, over)
 	if err != nil {
 		t.Fatal(err)
 	}

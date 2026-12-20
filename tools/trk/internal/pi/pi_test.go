@@ -401,6 +401,54 @@ func TestStatus(t *testing.T) {
 	}
 }
 
+func TestStatusReportsHealthForBothHosts(t *testing.T) {
+	ok := "rc=0\nhttp=200\n" + `{"status":"ok"}`
+	tests := []struct {
+		name         string
+		remote       string // probe output for TRACKKY_REMOTE_HOST
+		wantRemote   string
+		wantHome     string
+		homeOverride string
+	}{
+		{"remote unset", "nohost\n", "health (remote): not configured", "health (home): ok", ""},
+		{"remote healthy", ok, "health (remote): ok", "health (home): ok", ""},
+		{"remote unreachable", "rc=7\nhttp=000\n", "health (remote): FAILED (curl exit 7)", "health (home): ok", ""},
+		{"home down, remote up", ok, "health (remote): ok", "health (home): FAILED (curl exit 28)", "rc=28\nhttp=000\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.fake.On("cat ~/trackky/release.env", runner.Result{Stdout: "TRACKKY_TAG=b\n"})
+			// Rules are matched first-to-last: the remote probe is the only script naming TRACKKY_REMOTE_HOST.
+			rules := []*runner.Rule{{Match: "s/^TRACKKY_REMOTE_HOST=//p", Result: runner.Result{Stdout: tt.remote}}}
+			if tt.homeOverride != "" {
+				rules = append(rules, &runner.Rule{Match: "s/^TRACKKY_HOST=//p", Result: runner.Result{Stdout: tt.homeOverride}})
+			}
+			e.fake.Rules = append(rules, e.fake.Rules...)
+			if err := e.cfg.Status(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{tt.wantHome, tt.wantRemote} {
+				if !strings.Contains(e.out.String(), want) {
+					t.Errorf("output lacks %q:\n%s", want, e.out)
+				}
+			}
+		})
+	}
+}
+
+func TestStatusProbeSSHFailureIsReported(t *testing.T) {
+	e := newEnv(t)
+	e.fake.On("cat ~/trackky/release.env", runner.Result{Stdout: "TRACKKY_TAG=b\n"})
+	e.fake.Rules = append([]*runner.Rule{{Match: "port caddy 8443", Result: runner.Result{ExitCode: 255}}}, e.fake.Rules...)
+	if err := e.cfg.Status(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(e.out.String(), "health (home): ssh error") {
+		t.Errorf("output:\n%s", e.out)
+	}
+}
+
 func TestLogs(t *testing.T) {
 	e := newEnv(t)
 	if err := e.cfg.Logs(context.Background(), "caddy"); err != nil {

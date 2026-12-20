@@ -20,10 +20,12 @@ var hexRe = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
 
 // Params are the values a link carries.
 type Params struct {
-	Host  string
-	Port  int    // 0 or 443: omitted from the URL
-	Token string // 64 hex characters
-	CA    string // SHA-256 of the root CA: 64 hex characters, colons allowed
+	Host string
+	Port int // 0 or 443: omitted from the URL
+	// Remote is the optional second address (Tailscale IP or MagicDNS name). It uses the same Port.
+	Remote string
+	Token  string // 64 hex characters
+	CA     string // SHA-256 of the root CA: 64 hex characters, colons allowed
 }
 
 // Link is the setup link. It contains the token: callers must not print or log it unasked.
@@ -53,5 +55,18 @@ func (p Params) Link() (string, error) {
 		"&url=" + url.QueryEscape(server) +
 		"&token=" + strings.ToLower(p.Token) +
 		"&ca=" + strings.ToLower(ca)
+	if p.Remote != "" {
+		if !envfile.ValidHost(p.Remote) {
+			return "", errors.New("TRACKKY_REMOTE_HOST has unexpected characters")
+		}
+		remote := p.Remote
+		if strings.Contains(remote, ":") {
+			remote = "[" + remote + "]"
+		}
+		if p.Port != 0 && p.Port != 443 {
+			remote += ":" + strconv.Itoa(p.Port)
+		}
+		q += "&remote=" + url.QueryEscape(remote)
+	}
 	return "trackky://setup?" + q, nil
 }

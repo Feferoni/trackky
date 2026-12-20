@@ -68,6 +68,10 @@ private fun Confirm(
     Text(stringResource(R.string.setup_server), style = MaterialTheme.typography.titleSmall)
     Text(state.host, fontFamily = FontFamily.Monospace, modifier = Modifier.testTag("setup_host"))
     Text(stringResource(R.string.setup_port, state.port), modifier = Modifier.testTag("setup_port"))
+    state.remoteHost?.let {
+        Text(stringResource(R.string.setup_remote), style = MaterialTheme.typography.titleSmall)
+        Text(it, fontFamily = FontFamily.Monospace, modifier = Modifier.testTag("setup_remote"))
+    }
     val fingerprint = state.fingerprint
     if (fingerprint != null) {
         Text(stringResource(R.string.setup_fingerprint), style = MaterialTheme.typography.titleSmall)
@@ -189,6 +193,7 @@ private fun addressProblemText(problem: AddressProblem): Int =
     when (problem) {
         AddressProblem.PLAIN_HTTP_OFF -> R.string.settings_problem_http_off
         AddressProblem.PLAIN_HTTP_NOT_PRIVATE -> R.string.settings_problem_http_public
+        AddressProblem.REMOTE_NOT_HTTPS -> R.string.settings_problem_remote_https
         else -> R.string.settings_problem_not_url
     }
 

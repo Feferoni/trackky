@@ -590,7 +590,7 @@ func setupFixture(t *testing.T, c *cliEnv) {
 		t.Fatal(err)
 	}
 	c.fake.On("exec -T caddy cat", runner.Result{Stdout: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))})
-	c.fake.On("grep -E '^(TRACKKY_HOST|API_TOKEN|HTTPS_PORT)=' ~/trackky/.env",
+	c.fake.On("grep -E '^(TRACKKY_HOST|API_TOKEN|HTTPS_PORT|TRACKKY_REMOTE_HOST)=' ~/trackky/.env",
 		runner.Result{Stdout: "TRACKKY_HOST=192.168.1.50\nAPI_TOKEN=" + cliToken + "\nHTTPS_PORT=8443\n"})
 }
 

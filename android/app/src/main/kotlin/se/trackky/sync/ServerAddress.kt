@@ -14,6 +14,9 @@ enum class AddressProblem {
     BAD_PORT,
     PLAIN_HTTP_OFF,
     PLAIN_HTTP_NOT_PRIVATE,
+
+    /** The remote address must be `https://`: plain http is for private home addresses only. */
+    REMOTE_NOT_HTTPS,
 }
 
 sealed interface AddressCheck {
@@ -61,6 +64,32 @@ object ServerAddress {
         if (extras) return AddressCheck.Invalid(AddressProblem.EXTRA_PARTS)
         violation(url, allowPlainHttp)?.let { return AddressCheck.Invalid(it) }
         return AddressCheck.Valid(url)
+    }
+
+    /**
+     * The optional remote (Tailscale) address: like [parse], but https only. Blank input is not valid here:
+     * callers treat "no remote address" before calling this.
+     */
+    fun parseRemote(input: String): AddressCheck =
+        when (val check = parse(input, allowPlainHttp = false)) {
+            is AddressCheck.Valid -> {
+                check
+            }
+
+            is AddressCheck.Invalid -> {
+                if (check.problem == AddressProblem.PLAIN_HTTP_OFF) {
+                    AddressCheck.Invalid(AddressProblem.REMOTE_NOT_HTTPS)
+                } else {
+                    check
+                }
+            }
+        }
+
+    /** [parseRemote] for the Settings fields; the port range is checked too. */
+    fun checkRemote(parts: AddressParts): AddressCheck {
+        if (parts.host.isBlank()) return AddressCheck.Invalid(AddressProblem.EMPTY)
+        if (parts.port.isNotBlank() && !validPort(parts.port)) return AddressCheck.Invalid(AddressProblem.BAD_PORT)
+        return parseRemote(build(parts))
     }
 
     /** Checks [parts] the way [parse] checks a whole address, plus the port range. */

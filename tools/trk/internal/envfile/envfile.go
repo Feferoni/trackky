@@ -31,6 +31,7 @@ var Keys = []Key{
 	{Name: "TRACKKY_HOST", Required: true, Doc: "LAN IP or hostname the phone connects to (give the Pi a DHCP reservation)."},
 	{Name: "API_TOKEN", Required: true, Doc: "Bearer token the app sends (32 random bytes, hex). Paste it into the app's settings."},
 	{Name: "GRAFANA_ADMIN_PASSWORD", Required: true, Doc: "Grafana \"admin\" login."},
+	{Name: "TRACKKY_REMOTE_HOST", Doc: "Optional second address (Tailscale IP or MagicDNS name) Caddy also serves and the setup link carries; leave empty for none."},
 	{Name: "HTTPS_PORT", Default: "443", Doc: "Host port for HTTPS (Caddy)."},
 	{Name: "HTTP_PORT", Default: "80", Doc: "Host port for the HTTP to HTTPS redirect."},
 	{Name: "TRACKKY_HTTPS_SUFFIX", Doc: "Appended to the https redirect; only needed with a non-standard HTTPS_PORT, e.g. :1337."},

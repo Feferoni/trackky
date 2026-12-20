@@ -3,6 +3,7 @@ package se.trackky.ui.setup
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -50,5 +51,38 @@ class SetupScreenTest {
         }
         compose.onNodeWithTag("scan_qr").performClick()
         assertEquals(1, scans)
+    }
+
+    @Test
+    fun confirmScreen_showsTheRemoteHost_onlyWhenTheLinkHasOne() {
+        compose.setContent {
+            TrackkyTheme {
+                SetupScreen(
+                    SetupState(
+                        SetupStage.CONFIRM,
+                        host = "pi.lan",
+                        port = 443,
+                        fingerprint = "AA",
+                        remoteHost = "100.64.1.2",
+                    ),
+                    SetupActions(),
+                )
+            }
+        }
+        compose.onNodeWithTag("setup_remote").assertIsDisplayed()
+        compose.onNodeWithText("100.64.1.2").assertIsDisplayed()
+    }
+
+    @Test
+    fun confirmScreen_hasNoRemoteLine_withoutARemoteHost() {
+        compose.setContent {
+            TrackkyTheme {
+                SetupScreen(
+                    SetupState(SetupStage.CONFIRM, host = "pi.lan", port = 443, fingerprint = "AA"),
+                    SetupActions(),
+                )
+            }
+        }
+        compose.onNodeWithTag("setup_remote").assertDoesNotExist()
     }
 }

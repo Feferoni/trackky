@@ -84,7 +84,7 @@ Work only on files in scope. If a task needs something out of scope, stop and sa
 - Rows carry `created_at`, `updated_at`, and events carry `source` (app, widget, tile).
 
 ### Security
-- LAN only, no port forwarding. TLS via Caddy `tls internal`; the app pins the cert
+- LAN or your own Tailscale tailnet only, no port forwarding. TLS via Caddy `tls internal`; the app pins the cert
   fingerprint after the user confirms it. Plain `http://` only when the user opts in, and
   only to private IP ranges (enforced in code).
 - API token: 32 random bytes, from `.env` (git-ignored), compared in constant time.

@@ -254,6 +254,23 @@ data volume (`/data/caddy/pki/authorities/local/root.crt`). Nothing else of that
   that handshake. A `404` (or any non-200, or a body that is not a certificate) means a server from before
   this endpoint existed: the app falls back to pinning the last certificate of the chain, which rotates.
 
+## Setup link (`trackky://setup`, made by `trk`, read by the app)
+
+Not an HTTP endpoint: the QR code and `android setup` carry this link to the phone.
+
+```
+trackky://setup?v=1&url=<urlencoded https://host[:port]>&token=<64 hex>&ca=<64 hex>[&remote=<urlencoded host[:port]>]
+```
+
+- `v` is `1`. `url`, `token` and `ca` are required; no field repeats and no other field is allowed.
+- `remote` is optional: the second (Tailscale) address of the same server, as a bare `host[:port]` with the same
+  validation as the host in `url`: no scheme, path, query or userinfo, port 1-65535 (an IPv6 literal in brackets).
+  It means `https://<remote>`; there is no plain-http remote, and a link whose `url` is http cannot carry one.
+  The same `token` and the same root (`ca`) apply to both addresses.
+- Sync tries the address that worked last on the current network first, then the other. Only a failure to
+  connect (refused, unreachable, connect timeout) moves on; any HTTP response and any TLS failure is final.
+- Links without `remote` are valid, and applying one clears a saved remote address.
+
 ## Errors
 
 Every error response has this shape (fixtures `contract/error_*.json`):

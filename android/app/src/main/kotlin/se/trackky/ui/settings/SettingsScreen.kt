@@ -56,6 +56,7 @@ import se.trackky.sync.ErrorKind
 import se.trackky.sync.PinStatus
 import se.trackky.sync.SyncInterval
 import se.trackky.sync.SyncServices
+import se.trackky.sync.Via
 
 @Composable
 fun SettingsRoute(sync: SyncServices) {
@@ -79,6 +80,8 @@ fun SettingsRoute(sync: SyncServices) {
             SettingsActions(
                 onHost = vm::onHost,
                 onPort = vm::onPort,
+                onRemoteHost = vm::onRemoteHost,
+                onRemotePort = vm::onRemotePort,
                 onScheme = vm::onScheme,
                 onInterval = vm::onInterval,
                 onAllowPlainHttp = vm::onAllowPlainHttp,
@@ -107,6 +110,8 @@ fun SettingsRoute(sync: SyncServices) {
 class SettingsActions(
     val onHost: (String) -> Unit = {},
     val onPort: (String) -> Unit = {},
+    val onRemoteHost: (String) -> Unit = {},
+    val onRemotePort: (String) -> Unit = {},
     val onScheme: (String) -> Unit = {},
     val onInterval: (SyncInterval) -> Unit = {},
     val onAllowPlainHttp: (Boolean) -> Unit = {},
@@ -189,6 +194,40 @@ fun SettingsScreen(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.fillMaxWidth().testTag("port"),
         )
+        Text(stringResource(R.string.settings_remote_title), style = MaterialTheme.typography.titleSmall)
+        OutlinedTextField(
+            value = state.remoteHost,
+            onValueChange = actions.onRemoteHost,
+            label = { Text(stringResource(R.string.settings_remote_host)) },
+            placeholder = { Text("100.64.0.1") },
+            singleLine = true,
+            isError = state.remoteProblem != null && state.remoteProblem != AddressProblem.BAD_PORT,
+            supportingText = {
+                val problem = state.remoteProblem?.takeIf { it != AddressProblem.BAD_PORT }
+                if (problem != null) {
+                    Text(stringResource(problemText(problem)))
+                } else {
+                    Text(stringResource(R.string.settings_remote_hint))
+                }
+            },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            modifier = Modifier.fillMaxWidth().testTag("remote_host"),
+        )
+        OutlinedTextField(
+            value = state.remotePort,
+            onValueChange = actions.onRemotePort,
+            label = { Text(stringResource(R.string.settings_remote_port)) },
+            placeholder = { Text("443") },
+            singleLine = true,
+            isError = state.remoteProblem == AddressProblem.BAD_PORT,
+            supportingText = {
+                if (state.remoteProblem == AddressProblem.BAD_PORT) {
+                    Text(stringResource(problemText(AddressProblem.BAD_PORT)))
+                }
+            },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.fillMaxWidth().testTag("remote_port"),
+        )
         SwitchRow(R.string.settings_allow_plain, state.allowPlainHttp, actions.onAllowPlainHttp, "allow_plain")
         // Masked by SecureTextField (no copy, no suggestions). The text lives only in this plain `remember` state
         // (never rememberSaveable, so it is not written to the saved instance state) and the VM draft.
@@ -261,6 +300,12 @@ fun SettingsScreen(
             ),
             modifier = Modifier.testTag("last_success"),
         )
+        state.lastVia?.let {
+            Text(
+                stringResource(if (it == Via.REMOTE) R.string.settings_via_remote else R.string.settings_via_home),
+                modifier = Modifier.testTag("last_via"),
+            )
+        }
         val error = state.lastError
         if (error == null) {
             Text(stringResource(R.string.settings_no_error), modifier = Modifier.testTag("last_error"))
@@ -348,6 +393,13 @@ private fun NoticeText(
         when (notice) {
             Notice.Saved -> {
                 Text(stringResource(R.string.settings_saved))
+            }
+
+            is Notice.RemoteInvalid -> {
+                Text(
+                    stringResource(R.string.settings_remote_invalid, stringResource(problemText(notice.problem))),
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
 
             is Notice.AddressInvalid -> {
@@ -447,6 +499,7 @@ private fun problemText(problem: AddressProblem): Int =
         AddressProblem.BAD_PORT -> R.string.settings_problem_port
         AddressProblem.PLAIN_HTTP_OFF -> R.string.settings_problem_http_off
         AddressProblem.PLAIN_HTTP_NOT_PRIVATE -> R.string.settings_problem_http_public
+        AddressProblem.REMOTE_NOT_HTTPS -> R.string.settings_problem_remote_https
     }
 
 private fun kindText(kind: ErrorKind): String = kind.wireName

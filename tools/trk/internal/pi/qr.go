@@ -14,7 +14,7 @@ import (
 )
 
 // setupKeys are the only keys read for the setup link.
-var setupKeys = []string{"TRACKKY_HOST", "API_TOKEN", "HTTPS_PORT"}
+var setupKeys = []string{"TRACKKY_HOST", "API_TOKEN", "HTTPS_PORT", "TRACKKY_REMOTE_HOST"}
 
 // SetupLink builds the phone setup link. See SetupLinkToken.
 func (c *Config) SetupLink(ctx context.Context, envPath string) (string, error) {
@@ -44,7 +44,7 @@ func (c *Config) SetupLinkToken(ctx context.Context, envPath string) (link, toke
 	if err != nil {
 		return "", "", err
 	}
-	p := setuplink.Params{Host: m["TRACKKY_HOST"], Token: m["API_TOKEN"]}
+	p := setuplink.Params{Host: m["TRACKKY_HOST"], Token: m["API_TOKEN"], Remote: m["TRACKKY_REMOTE_HOST"]}
 	var missing []string
 	for _, k := range []string{"TRACKKY_HOST", "API_TOKEN"} {
 		if m[k] == "" {

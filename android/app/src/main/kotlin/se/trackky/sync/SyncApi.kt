@@ -12,6 +12,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import se.trackky.Clock
+import timber.log.Timber
 import java.io.IOException
 import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
@@ -62,40 +63,128 @@ fun interface ApiFactory {
         pin: X509Certificate?,
         allowPlainHttp: () -> Boolean,
     ): SyncApi
+
+    /** Like [create], with an optional https-only [remote] address to fall back to when [url] cannot be connected to. */
+    fun createRouted(
+        url: HttpUrl,
+        remote: HttpUrl?,
+        pin: X509Certificate?,
+        allowPlainHttp: () -> Boolean,
+    ): SyncApi = create(url, pin, allowPlainHttp)
 }
 
 data class ApiTimeouts(
     val connectMs: Long = 10_000,
     val readMs: Long = 30_000,
     val callMs: Long = 90_000,
+    /** Connect timeout of the first address when a second one exists, so a dead home address costs little. */
+    val firstTryConnectMs: Long = 3_000,
 )
+
+/**
+ * Remembers, per network, which address answered last, in memory only. [networkId] identifies the current
+ * network (the `ConnectivityManager` network handle); when it differs from the remembered one the choice is
+ * forgotten. Without a provider every call counts as the same network.
+ */
+class AddressMemory(
+    private val networkId: () -> Long?,
+) {
+    private var network: Long? = null
+    private var known = false
+    private var via: Via? = null
+
+    /** The order to try the addresses in: the one that worked last on this network first, else home first. */
+    @Synchronized
+    fun order(): List<Via> {
+        val now = networkId()
+        if (!known || now != network) {
+            network = now
+            known = true
+            via = null
+        }
+        return if (via == Via.REMOTE) listOf(Via.REMOTE, Via.HOME) else listOf(Via.HOME, Via.REMOTE)
+    }
+
+    @Synchronized
+    fun worked(via: Via) {
+        network = networkId()
+        known = true
+        this.via = via
+    }
+}
+
+/** The addresses one client may use, and which one answered. [remote] is null when there is no remote address. */
+class AddressRoute(
+    val home: HttpUrl,
+    val remote: HttpUrl?,
+    private val memory: AddressMemory,
+) {
+    /** The address that answered the latest request (any HTTP response counts: the server was reached). */
+    @Volatile
+    var used: Via? = null
+        private set
+
+    /** The host (only the host) of [used]. */
+    val usedHost: String? get() = used?.let { urlOf(it).host }
+
+    /** At most two entries; just home when there is no remote address. */
+    fun order(): List<Via> = if (remote == null) listOf(Via.HOME) else memory.order()
+
+    fun urlOf(via: Via): HttpUrl = if (via == Via.REMOTE) checkNotNull(remote) else home
+
+    fun reached(via: Via) {
+        used = via
+        memory.worked(via)
+    }
+}
 
 class DefaultApiFactory(
     private val clock: Clock,
     private val clientVersion: String,
     private val timeouts: ApiTimeouts = ApiTimeouts(),
+    networkId: () -> Long? = { null },
 ) : ApiFactory {
+    private val memory = AddressMemory(networkId)
+
     override fun create(
         url: HttpUrl,
         pin: X509Certificate?,
         allowPlainHttp: () -> Boolean,
-    ): SyncApi = SyncApi(client(pin, allowPlainHttp, clock, timeouts), url, clientVersion)
+    ): SyncApi = createRouted(url, null, pin, allowPlainHttp)
+
+    override fun createRouted(
+        url: HttpUrl,
+        remote: HttpUrl?,
+        pin: X509Certificate?,
+        allowPlainHttp: () -> Boolean,
+    ): SyncApi {
+        val route = AddressRoute(url, remote, memory)
+        return SyncApi(client(pin, allowPlainHttp, clock, timeouts, route), url, clientVersion, route)
+    }
 
     companion object {
         /**
          * Never uses the system trust store: [PinnedTrustManager] is the only trust decision, and the
          * default hostname verifier stays on. Redirects are not followed so the token cannot be forwarded
          * to another host. The interceptor re-checks the plain-HTTP rules on every request.
+         *
+         * With a [route] that has a remote address, a request is tried on the first address (short connect
+         * timeout) and, only when no connection was made at all (refused, unreachable, DNS, connect timeout),
+         * once on the other. Anything that got a connection is final: HTTP errors, TLS failures and read
+         * timeouts are reported as they are. At most two attempts, never a loop.
          */
         fun client(
             pin: X509Certificate?,
             allowPlainHttp: () -> Boolean,
             clock: Clock,
             timeouts: ApiTimeouts = ApiTimeouts(),
+            route: AddressRoute? = null,
         ): OkHttpClient {
             val trust = PinnedTrustManager(pin, clock)
+            val calls = ConnectionTracker()
             return OkHttpClient
                 .Builder()
+                .eventListenerFactory { calls.listener() }
                 .sslSocketFactory(PinnedTrustManager.sslContext(trust).socketFactory, trust)
                 .followRedirects(false)
                 .followSslRedirects(false)
@@ -105,21 +194,130 @@ class DefaultApiFactory(
                 .callTimeout(timeouts.callMs, TimeUnit.MILLISECONDS)
                 .addInterceptor(
                     Interceptor { chain ->
-                        ServerAddress.violation(chain.request().url, allowPlainHttp())?.let {
-                            throw EndpointRejectedException(it)
+                        if (route?.remote == null) {
+                            ServerAddress.violation(chain.request().url, allowPlainHttp())?.let {
+                                throw EndpointRejectedException(it)
+                            }
+                            chain.proceed(chain.request())
+                        } else {
+                            proceedWithFallback(chain, route, allowPlainHttp, timeouts, calls)
                         }
-                        chain.proceed(chain.request())
                     },
                 ).build()
         }
+
+        private fun proceedWithFallback(
+            chain: Interceptor.Chain,
+            route: AddressRoute,
+            allowPlainHttp: () -> Boolean,
+            timeouts: ApiTimeouts,
+            calls: ConnectionTracker,
+        ): Response {
+            val order = route.order()
+            val original = chain.request()
+            var failure: IOException? = null
+            for ((i, via) in order.withIndex()) {
+                val base = route.urlOf(via)
+                val problem =
+                    if (via == Via.REMOTE) {
+                        AddressProblem.REMOTE_NOT_HTTPS.takeIf { !base.isHttps }
+                    } else {
+                        ServerAddress.violation(base, allowPlainHttp())
+                    }
+                if (problem != null) throw EndpointRejectedException(problem)
+                val target =
+                    original
+                        .newBuilder()
+                        .url(
+                            original.url
+                                .newBuilder()
+                                .scheme(base.scheme)
+                                .host(base.host)
+                                .port(base.port)
+                                .build(),
+                        ).build()
+                val last = i == order.lastIndex
+                val hop =
+                    if (last) {
+                        chain
+                    } else {
+                        chain.withConnectTimeout(
+                            timeouts.firstTryConnectMs.toInt(),
+                            TimeUnit.MILLISECONDS,
+                        )
+                    }
+                calls.reset(chain.call())
+                try {
+                    return hop.proceed(target).also { route.reached(via) }
+                } catch (e: IOException) {
+                    val noConnection = !calls.connected(chain.call()) && !chain.call().isCanceled()
+                    if (last || !noConnection || e is SSLException) throw e
+                    Timber.w(
+                        "sync: %s address %s is not reachable (%s), trying the other",
+                        via.wireName,
+                        base.host,
+                        e.javaClass.simpleName,
+                    )
+                    failure = e
+                }
+            }
+            throw failure ?: IOException("no address to try")
+        }
     }
+}
+
+/** Per call: did OkHttp get a connection at all? Distinguishes "could not connect" from "failed after connecting". */
+internal class ConnectionTracker {
+    private val states = java.util.concurrent.ConcurrentHashMap<Call, java.util.concurrent.atomic.AtomicBoolean>()
+
+    fun listener(): okhttp3.EventListener =
+        object : okhttp3.EventListener() {
+            override fun connectionAcquired(
+                call: Call,
+                connection: okhttp3.Connection,
+            ) {
+                states
+                    .getOrPut(call) {
+                        java.util.concurrent.atomic
+                            .AtomicBoolean()
+                    }.set(true)
+            }
+
+            override fun callEnd(call: Call) {
+                states.remove(call)
+            }
+
+            override fun callFailed(
+                call: Call,
+                ioe: IOException,
+            ) {
+                states.remove(call)
+            }
+        }
+
+    fun reset(call: Call) {
+        states
+            .getOrPut(call) {
+                java.util.concurrent.atomic
+                    .AtomicBoolean()
+            }.set(false)
+    }
+
+    fun connected(call: Call): Boolean = states[call]?.get() == true
 }
 
 class SyncApi(
     private val client: OkHttpClient,
     private val baseUrl: HttpUrl,
     private val clientVersion: String,
+    private val route: AddressRoute? = null,
 ) {
+    /** Which address answered the latest request, when there is a remote address to choose from. */
+    val usedVia: Via? get() = route?.used
+
+    /** Host (only) of [usedVia]. */
+    val usedHost: String? get() = route?.usedHost
+
     /** `GET /api/health`: no token is sent. */
     suspend fun health(requestId: String): Health =
         call(

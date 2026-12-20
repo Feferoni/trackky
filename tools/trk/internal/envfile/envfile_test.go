@@ -197,3 +197,21 @@ func TestNames(t *testing.T) {
 		t.Error(buf.String())
 	}
 }
+
+func TestRemoteHostIsOptionalAndDocumented(t *testing.T) {
+	k, ok := Lookup("TRACKKY_REMOTE_HOST")
+	if !ok || k.Required || k.Default != "" || k.Doc == "" {
+		t.Fatalf("key = %+v, found %v", k, ok)
+	}
+	out, err := Generate("192.168.1.50", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := Parse(strings.NewReader(out))
+	if v, present := m["TRACKKY_REMOTE_HOST"]; !present || v != "" {
+		t.Errorf("generated TRACKKY_REMOTE_HOST = %q (present %v), want empty", v, present)
+	}
+	if rep := Check(Parse(strings.NewReader("TRACKKY_HOST=h\nAPI_TOKEN=a\nGRAFANA_ADMIN_PASSWORD=g\n"))); len(rep.Missing) != 0 {
+		t.Errorf("remote host reported missing: %v", rep.Missing)
+	}
+}

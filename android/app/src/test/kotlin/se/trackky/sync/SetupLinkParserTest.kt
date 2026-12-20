@@ -126,4 +126,66 @@ class SetupLinkParserTest {
         val r = SetupLinkParser.parse(link(v = "9")) as SetupLinkResult.Invalid
         assertTrue(!r.toString().contains(token))
     }
+
+    private fun remoteLink(
+        remote: String?,
+        url: String = "https://192.168.1.50:8443",
+        caValue: String? = ca,
+    ) = link(url = url, caValue = caValue, extra = remote?.let { "&remote=${enc(it)}" }.orEmpty())
+
+    @Test
+    fun aLinkWithoutRemote_stillWorks() {
+        val r = SetupLinkParser.parse(link()) as SetupLinkResult.Valid
+        assertEquals(null, r.link.remoteAddress)
+        assertEquals(null, r.link.remoteHost)
+    }
+
+    @Test
+    fun remote_isParsed_forIpsNamesPortsAndIpv6() {
+        val cases =
+            mapOf(
+                "100.64.1.2" to "https://100.64.1.2",
+                "100.64.1.2:8443" to "https://100.64.1.2:8443",
+                "pi.tail1234.ts.net" to "https://pi.tail1234.ts.net",
+                "PI.tail1234.ts.net:8443" to "https://pi.tail1234.ts.net:8443",
+                "[fd7a:115c::1]:8443" to "https://[fd7a:115c::1]:8443",
+                "pi.ts.net:443" to "https://pi.ts.net",
+            )
+        for ((value, address) in cases) {
+            val r = SetupLinkParser.parse(remoteLink(value)) as SetupLinkResult.Valid
+            assertEquals(value, address, r.link.remoteAddress)
+        }
+        val r = SetupLinkParser.parse(remoteLink("100.64.1.2:8443")) as SetupLinkResult.Valid
+        assertEquals("100.64.1.2", r.link.remoteHost)
+        assertFalse(r.link.toString().contains(token))
+    }
+
+    @Test
+    fun remote_isValidatedLikeTheHomeHost() {
+        val bad =
+            listOf(
+                "",
+                "pi.ts.net/path",
+                "pi.ts.net?x=1",
+                "user@pi.ts.net",
+                "https://pi.ts.net",
+                "http://pi.ts.net",
+                " pi.ts.net",
+                "pi.ts.net:0",
+                "pi.ts.net:99999",
+                "pi.ts.net:abc",
+                "a b",
+                "pi.ts.net#x",
+            )
+        for (value in bad) assertEquals(value, SetupLinkProblem.BAD_REMOTE, problem(remoteLink(value)))
+    }
+
+    @Test
+    fun remote_needsAnHttpsHomeAddress_andMayNotRepeat() {
+        assertEquals(
+            SetupLinkProblem.BAD_REMOTE,
+            problem(remoteLink("100.64.1.2", url = "http://192.168.1.50:8080", caValue = null)),
+        )
+        assertEquals(SetupLinkProblem.DUPLICATE_FIELD, problem(remoteLink("100.64.1.2") + "&remote=100.64.1.3"))
+    }
 }

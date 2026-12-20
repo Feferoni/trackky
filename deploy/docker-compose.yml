@@ -21,6 +21,8 @@ services:
     environment:
       TRACKKY_HOST: ${TRACKKY_HOST:?set TRACKKY_HOST in .env}
       TRACKKY_HTTPS_SUFFIX: ${TRACKKY_HTTPS_SUFFIX:-}
+      # Optional second address (Tailscale). "localhost" keeps the Caddyfile's second site valid when unset.
+      TRACKKY_REMOTE_HOST: ${TRACKKY_REMOTE_HOST:-localhost}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data # internal CA and certificates; must persist
@@ -85,6 +87,8 @@ services:
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
       GF_SERVER_DOMAIN: ${TRACKKY_HOST:?set TRACKKY_HOST in .env}
+      # Grafana is reached through either host (LAN or remote): never redirect to GF_SERVER_DOMAIN.
+      GF_SERVER_ENFORCE_DOMAIN: "false"
       GF_PATHS_DATA: /var/lib/grafana
       GF_PATHS_LOGS: /tmp/grafana-logs
       GF_LOG_MODE: console

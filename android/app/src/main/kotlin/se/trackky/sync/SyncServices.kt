@@ -15,11 +15,18 @@ sealed interface SaveResult {
     data class Invalid(
         val problem: AddressProblem,
     ) : SaveResult
+
+    /** The remote address is not acceptable (not https, a path, a bad port, ...). Nothing was saved. */
+    data class InvalidRemote(
+        val problem: AddressProblem,
+    ) : SaveResult
 }
 
 sealed interface ConnectionResult {
     data class Ok(
         val health: Health,
+        /** The address that answered; null when there is only a home address. */
+        val via: Via? = null,
     ) : ConnectionResult
 
     /** First contact (or a re-pin): the user must confirm [candidate] before anything is trusted. */
@@ -88,17 +95,29 @@ class SyncServices(
     /**
      * Stores the settings. Any save lifts an auth/TLS block (the user changed something). Moving to a
      * different server (scheme, host or port) forgets the pin and the cursor. A non-blank [newToken]
-     * replaces the stored token.
+     * replaces the stored token. [remoteAddress] is the optional second address (https only, blank for none);
+     * it is under the same root CA, so changing it never touches the pin.
      */
     fun save(
         address: String,
         allowPlainHttp: Boolean,
         newToken: String?,
+        remoteAddress: String = prefs.state.value.settings.remoteAddress,
     ): SaveResult {
         val check = ServerAddress.parse(address, allowPlainHttp)
         if (check is AddressCheck.Invalid) return SaveResult.Invalid(check.problem)
+        if (remoteAddress.isNotBlank()) {
+            (ServerAddress.parseRemote(remoteAddress) as? AddressCheck.Invalid)?.let {
+                return SaveResult.InvalidRemote(it.problem)
+            }
+        }
         val old = prefs.state.value.settings
-        val next = old.copy(address = address.trim(), allowPlainHttp = allowPlainHttp)
+        val next =
+            old.copy(
+                address = address.trim(),
+                allowPlainHttp = allowPlainHttp,
+                remoteAddress = remoteAddress.trim(),
+            )
         if (origin(old) != origin(next)) {
             (check as AddressCheck.Valid).url.let {
                 Timber.i(
@@ -181,11 +200,18 @@ class SyncServices(
                 is Fetched.Rejected -> return checked.result
             }
         }
-        save(link.address, allowPlainHttp, link.token)
+        // The link describes the whole setup: a link without `remote` clears an old remote address.
+        save(link.address, allowPlainHttp, link.token, link.remoteAddress.orEmpty())
         root?.let { pins.set(it, fallback = false) }
         prefs.setBlocked(null)
         setEnabled(true)
-        Timber.i("setup applied: host=%s port=%d pinned=%s", link.host, link.port, root != null)
+        Timber.i(
+            "setup applied: host=%s port=%d pinned=%s remote=%s",
+            link.host,
+            link.port,
+            root != null,
+            link.remoteHost,
+        )
         return SetupResult.Applied(root?.let(Fingerprint::of))
     }
 
@@ -239,10 +265,16 @@ class SyncServices(
         if (url.isHttps && (pin == null || repin || pins.status() == PinStatus.OUTDATED)) {
             return discoverPin(url, pin)
         }
+        val remote = settings.remoteAddress.takeIf { it.isNotBlank() }?.let { ServerAddress.parseRemote(it) }
+        if (remote is AddressCheck.Invalid) return ConnectionResult.Invalid(remote.problem)
         val requestId = newRequestId()
         return try {
-            val api = apiFactory.create(url, pin) { prefs.state.value.settings.allowPlainHttp }
-            ConnectionResult.Ok(api.health(requestId))
+            val api =
+                apiFactory.createRouted(url, (remote as? AddressCheck.Valid)?.url, pin) {
+                    prefs.state.value.settings.allowPlainHttp
+                }
+            val health = api.health(requestId)
+            ConnectionResult.Ok(health, api.usedVia)
         } catch (e: ApiFailure) {
             ConnectionResult.Failed(
                 e.kind,

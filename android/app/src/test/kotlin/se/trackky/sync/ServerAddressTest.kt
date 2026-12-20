@@ -192,4 +192,62 @@ class ServerAddressTest {
         assertEquals(AddressProblem.NOT_A_URL, (check(host = "a b") as AddressCheck.Invalid).problem)
         assertEquals(AddressProblem.EXTRA_PARTS, (check(host = "pi.local/path") as AddressCheck.Invalid).problem)
     }
+
+    private fun remoteProblem(text: String): AddressProblem? =
+        (ServerAddress.parseRemote(text) as? AddressCheck.Invalid)?.problem
+
+    @Test
+    fun remoteAddress_acceptsHttpsHostsIpsAndPorts() {
+        for (text in listOf(
+            "https://100.64.1.2",
+            "https://100.64.1.2:8443",
+            "https://pi.tail1234.ts.net",
+            "https://pi.tail1234.ts.net:8443",
+            "https://[fd7a:115c:a1e0::1]:8443",
+        )) {
+            assertNull(text, remoteProblem(text))
+        }
+    }
+
+    @Test
+    fun remoteAddress_rejectionsAreTableDriven() {
+        val cases =
+            listOf(
+                "" to AddressProblem.EMPTY,
+                "http://100.64.1.2" to AddressProblem.REMOTE_NOT_HTTPS,
+                "http://192.168.1.5" to AddressProblem.REMOTE_NOT_HTTPS, // no plain http, even if private
+                "https://pi.ts.net/api" to AddressProblem.EXTRA_PARTS,
+                "https://pi.ts.net/?a=b" to AddressProblem.EXTRA_PARTS,
+                "https://u:p@pi.ts.net" to AddressProblem.EXTRA_PARTS,
+                "https://pi.ts.net/#x" to AddressProblem.EXTRA_PARTS,
+                "ftp://pi.ts.net" to AddressProblem.BAD_SCHEME,
+                "https://pi.ts.net:0" to AddressProblem.NOT_A_URL,
+                "https://pi.ts.net:70000" to AddressProblem.NOT_A_URL,
+                "https://pi.ts.net:abc" to AddressProblem.NOT_A_URL,
+            )
+        for ((text, expected) in cases) assertEquals(text, expected, remoteProblem(text))
+    }
+
+    @Test
+    fun remoteFields_checkThePortRange_andNeverAllowHttp() {
+        fun check(
+            host: String,
+            port: String = "",
+        ) = ServerAddress.checkRemote(AddressParts("https", host, port))
+        assertTrue(check("100.64.1.2", "8443") is AddressCheck.Valid)
+        assertEquals(AddressProblem.BAD_PORT, (check("100.64.1.2", "0") as AddressCheck.Invalid).problem)
+        assertEquals(AddressProblem.BAD_PORT, (check("100.64.1.2", "65536") as AddressCheck.Invalid).problem)
+        assertEquals(AddressProblem.EMPTY, (check("") as AddressCheck.Invalid).problem)
+        assertEquals(
+            AddressProblem.REMOTE_NOT_HTTPS,
+            (ServerAddress.checkRemote(AddressParts("http", "192.168.1.5")) as AddressCheck.Invalid).problem,
+        )
+    }
+
+    @Test
+    fun theTailscaleRange_isNotAPrivateHost() {
+        // Carriers use 100.64.0.0/10 too: plain http stays off for it.
+        assertFalse(ServerAddress.isPrivateHost("100.64.1.2"))
+        assertEquals(AddressProblem.PLAIN_HTTP_NOT_PRIVATE, problem("http://100.64.1.2", plain = true))
+    }
 }

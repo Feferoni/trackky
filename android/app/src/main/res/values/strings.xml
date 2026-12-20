@@ -110,6 +110,14 @@
     <string name="diagnostics_refresh">Refresh</string>
     <string name="settings_host">Host (IP address or name)</string>
     <string name="settings_port">Port</string>
+    <string name="settings_remote_title">Remote address (optional)</string>
+    <string name="settings_remote_host">Remote host (Tailscale IP or name)</string>
+    <string name="settings_remote_port">Remote port</string>
+    <string name="settings_remote_hint">Used when the home address does not answer. https only, same token.</string>
+    <string name="settings_remote_invalid">Remote address not saved: %1$s</string>
+    <string name="settings_problem_remote_https">The remote address must be https://</string>
+    <string name="settings_via_home">Last synced via home</string>
+    <string name="settings_via_remote">Last synced via remote</string>
     <string name="settings_port_default">Empty = default (443 for https, 80 for http)</string>
     <string name="settings_token_show">Show</string>
     <string name="settings_token_hide">Hide</string>
@@ -209,6 +217,7 @@
     <string name="setup_title">Set up sync</string>
     <string name="setup_explain">A setup link wants to connect this phone to a server. Check that the server and the fingerprint are the ones you expect (run `mise run pi:ca` on your PC to see the fingerprint), then confirm. It also contains the API token, which is saved encrypted and not shown.</string>
     <string name="setup_server">Server</string>
+    <string name="setup_remote">Remote address (used when the server is not reachable at home)</string>
     <string name="setup_port">Port %1$d</string>
     <string name="setup_fingerprint">Root CA fingerprint (SHA-256)</string>
     <string name="setup_compare">Confirming trusts this root CA, but only if the server serves exactly this one.</string>

@@ -67,6 +67,8 @@ data class SetupState(
     val https: Boolean = true,
     /** Uppercase hex pairs separated by colons, as `mise run pi:ca` prints it; null for a plain-http link. */
     val fingerprint: String? = null,
+    /** The remote (Tailscale) host the link carries, or null when it has none. */
+    val remoteHost: String? = null,
     val rejected: SetupLinkProblem? = null,
     val outcome: SetupOutcome? = null,
     /** One-shot: launch the local network permission dialog, then call [SetupViewModel.onPermissionResult]. */
@@ -100,6 +102,7 @@ class SetupViewModel(
                         port = link.port,
                         https = link.isHttps,
                         fingerprint = link.caDisplay,
+                        remoteHost = link.remoteHost,
                     )
             }
 

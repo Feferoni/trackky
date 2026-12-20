@@ -341,7 +341,7 @@ func (c *Config) waitHealthy(ctx context.Context) (string, error) {
 	var health, last string
 	var noHost bool
 	if err := c.poll(ctx, budget, func() bool {
-		res, err := c.ssh(ctx, c.caddyScript(), nil)
+		res, err := c.ssh(ctx, c.caddyScript("TRACKKY_HOST"), nil)
 		if err != nil {
 			last = "ssh error: " + truncate(err.Error())
 			return false
@@ -368,11 +368,12 @@ const xdgRuntimeDir = `export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id
 
 const userSystemctl = xdgRuntimeDir + "systemctl --user daemon-reload && systemctl --user enable --now trackky-backup.timer"
 
-// caddyScript probes /api/health through Caddy on the Pi. Caddy only has a site for TRACKKY_HOST, so the
-// request carries that host (curl --resolve) while still connecting to loopback. Output: "nohost", or
-// "rc=<curl exit>", "http=<code>" and then the body. Only TRACKKY_HOST is read from the Pi's .env.
-func (c *Config) caddyScript() string {
-	return `host=$(sed -n 's/^TRACKKY_HOST=//p' ` + c.Dir + `/.env | head -n 1 | tr -d '"\r '); ` +
+// caddyScript probes /api/health through Caddy on the Pi. Caddy only has sites for TRACKKY_HOST and
+// TRACKKY_REMOTE_HOST, so the request carries that host (curl --resolve) while still connecting to
+// loopback. key is the .env key holding the host. Output: "nohost" (key unset), or "rc=<curl exit>",
+// "http=<code>" and then the body. Only that one key is read from the Pi's .env.
+func (c *Config) caddyScript(key string) string {
+	return `host=$(sed -n 's/^` + key + `=//p' ` + c.Dir + `/.env | head -n 1 | tr -d '"\r '); ` +
 		`if [ -z "$host" ]; then echo nohost; exit 0; fi; ` +
 		c.compose("port caddy 8443") + ` | sed 's/.*://' | { read -r p; p=${p:-443}; t=$(mktemp); ` +
 		`code=$(curl -sk --max-time 3 -o "$t" -w '%{http_code}' --resolve "$host:$p:127.0.0.1" "https://$host:$p/api/health"); rc=$?; ` +
@@ -494,6 +495,25 @@ func (c *Config) Status(ctx context.Context) error {
 	fmt.Fprintf(c.Out, "release: %s (previous: %s)\n", orDash(tag), orDash(prev))
 	res, err := c.ssh(ctx, c.compose("ps"), nil)
 	fmt.Fprint(c.Out, res.Stdout)
+	// Health through each host name Caddy serves. A failing probe is reported, not an error of status itself.
+	for _, h := range []struct{ label, key string }{{"home", "TRACKKY_HOST"}, {"remote", "TRACKKY_REMOTE_HOST"}} {
+		pr, perr := c.ssh(ctx, c.caddyScript(h.key), nil)
+		if perr != nil {
+			fmt.Fprintf(c.Out, "health (%s): ssh error: %s\n", h.label, truncate(perr.Error()))
+			continue
+		}
+		r := parseCaddyProbe(pr.Stdout)
+		switch {
+		case r.noHost && h.key == "TRACKKY_REMOTE_HOST":
+			fmt.Fprintln(c.Out, "health (remote): not configured (TRACKKY_REMOTE_HOST unset)")
+		case r.noHost:
+			fmt.Fprintf(c.Out, "health (%s): %s is not set in %s/.env on the Pi\n", h.label, h.key, c.Dir)
+		case r.ok:
+			fmt.Fprintf(c.Out, "health (%s): ok %s\n", h.label, r.body)
+		default:
+			fmt.Fprintf(c.Out, "health (%s): FAILED (%s)\n", h.label, r.last)
+		}
+	}
 	return err
 }
 

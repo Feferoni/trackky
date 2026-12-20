@@ -16,11 +16,17 @@ class SetupLink(
     val token: String,
     /** SHA-256 of the root CA, 64 lowercase hex characters; null only for a plain-http link. */
     val ca: String?,
+    /** The optional second address as `https://host[:port]` (Tailscale); null when the link has none. */
+    val remoteAddress: String? = null,
 ) {
+    /** Host of [remoteAddress], for the confirm screen. */
+    val remoteHost: String? get() = remoteAddress?.let { ServerAddress.split(it).host }
+
     /** The CA fingerprint as the app and `mise run pi:ca` show it: uppercase hex pairs separated by colons. */
     val caDisplay: String? get() = ca?.uppercase()?.chunked(2)?.joinToString(":")
 
-    override fun toString(): String = "SetupLink(host=$host, port=$port, https=$isHttps, token=***, ca=$ca)"
+    override fun toString(): String =
+        "SetupLink(host=$host, port=$port, https=$isHttps, token=***, ca=$ca, remote=$remoteHost)"
 }
 
 enum class SetupLinkProblem {
@@ -36,6 +42,9 @@ enum class SetupLinkProblem {
     NOT_HTTPS,
     HTTP_NOT_PRIVATE,
     HTTP_WITH_CA,
+
+    /** `remote=` is not a bare `host[:port]`, or the link is not https (a remote address needs the pinned root). */
+    BAD_REMOTE,
 }
 
 sealed interface SetupLinkResult {
@@ -51,7 +60,7 @@ sealed interface SetupLinkResult {
 }
 
 /**
- * The one parser of `trackky://setup?v=1&url=<urlencoded https://host:port>&token=<64 hex>&ca=<64 hex>`
+ * The one parser of `trackky://setup?v=1&url=<urlencoded https://host:port>&token=<64 hex>&ca=<64 hex>[&remote=<host[:port]>]`
  * (format documented in docs/pi-setup.md). Strict: an unknown version, a missing, repeated or extra field,
  * a malformed token or fingerprint, or a url that is not a bare https origin is rejected.
  * `http://` is accepted only for a private address and only when the link has no `ca` (nothing to pin
@@ -111,6 +120,12 @@ object SetupLinkParser {
                     )
                 }
             }
+        val remote = values["remote"]
+        var remoteAddress: String? = null
+        if (remote != null) {
+            if (!origin.isHttps) return bad(SetupLinkProblem.BAD_REMOTE)
+            remoteAddress = remoteOrigin(remote) ?: return bad(SetupLinkProblem.BAD_REMOTE)
+        }
         if (origin.isHttps) {
             if (ca == null) return bad(SetupLinkProblem.MISSING_FIELD)
         } else {
@@ -125,9 +140,19 @@ object SetupLinkParser {
                 isHttps = origin.isHttps,
                 token = token.lowercase(),
                 ca = ca?.lowercase(),
+                remoteAddress = remoteAddress,
             ),
         )
     }
 
-    private val KNOWN = setOf("v", "url", "token", "ca")
+    /** `host[:port]` as the Pi's `trk` writes it, validated like the home address but https only. Null if not valid. */
+    private fun remoteOrigin(value: String): String? {
+        if (value.isEmpty() || value.trim() != value || "://" in value || '/' in value || '@' in value) return null
+        return when (ServerAddress.parseRemote("https://$value")) {
+            is AddressCheck.Valid -> ServerAddress.build(ServerAddress.split("https://$value"))
+            is AddressCheck.Invalid -> null
+        }
+    }
+
+    private val KNOWN = setOf("v", "url", "token", "ca", "remote")
 }

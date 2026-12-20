@@ -163,7 +163,7 @@ func TestQRDoesNotWriteFiles(t *testing.T) {
 	}
 }
 
-const piGrep = "grep -E '^(TRACKKY_HOST|API_TOKEN|HTTPS_PORT)=' ~/trackky/.env"
+const piGrep = "grep -E '^(TRACKKY_HOST|API_TOKEN|HTTPS_PORT|TRACKKY_REMOTE_HOST)=' ~/trackky/.env"
 
 func TestSetupLinkFromThePi(t *testing.T) {
 	e := newEnv(t)
@@ -253,5 +253,46 @@ func TestSetupLinkEnvFileOverridesThePi(t *testing.T) {
 	}
 	if e.fake.Has("grep -E") {
 		t.Error("the Pi's .env was read")
+	}
+}
+
+func TestSetupLinkRemote(t *testing.T) {
+	tests := []struct {
+		name, env, wantRemote string
+		wantParams            int
+	}{
+		{"unset: no remote parameter", "", "", 4},
+		{"empty value: no remote parameter", "TRACKKY_REMOTE_HOST=\n", "", 4},
+		{"tailscale ip, same port as home", "TRACKKY_REMOTE_HOST=100.64.1.2\n", "100.64.1.2:8443", 5},
+		{"magicdns name", "TRACKKY_REMOTE_HOST=pi.tail1234.ts.net\n", "pi.tail1234.ts.net:8443", 5},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEnv(t)
+			healthyCA(t, e)
+			e.fake.On(piGrep, runner.Result{Stdout: "TRACKKY_HOST=pi.lan\nAPI_TOKEN=" + testToken + "\nHTTPS_PORT=8443\n" + tt.env})
+			link, err := e.cfg.SetupLink(context.Background(), "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			u, _ := url.Parse(link)
+			q := u.Query()
+			if q.Get("remote") != tt.wantRemote || len(q) != tt.wantParams {
+				t.Errorf("remote = %q, %d params; link %s", q.Get("remote"), len(q), strings.ReplaceAll(link, testToken, "<token>"))
+			}
+		})
+	}
+}
+
+func TestSetupLinkRemoteFromEnvFileAndInvalid(t *testing.T) {
+	e := newEnv(t)
+	healthyCA(t, e)
+	link, err := e.cfg.SetupLink(context.Background(), writeEnv(t, "TRACKKY_HOST=pi.lan\nAPI_TOKEN="+testToken+"\nTRACKKY_REMOTE_HOST=100.64.1.2\n"))
+	if err != nil || !strings.Contains(link, "&remote=100.64.1.2") {
+		t.Fatalf("%v %v", err, link)
+	}
+	_, err = e.cfg.SetupLink(context.Background(), writeEnv(t, "TRACKKY_HOST=pi.lan\nAPI_TOKEN="+testToken+"\nTRACKKY_REMOTE_HOST=a/b\n"))
+	if err == nil || strings.Contains(err.Error(), testToken) {
+		t.Fatalf("err = %v", err)
 	}
 }

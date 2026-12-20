@@ -141,6 +141,10 @@ class SyncHarness(
         enqueue(200, Wire.json.encodeToString(SyncResponse.serializer(), body))
     }
 
+    /** The first request another MockWebServer received, within 2 s. */
+    fun extraRequest(other: MockWebServer): mockwebserver3.RecordedRequest =
+        checkNotNull(other.takeRequest(2, java.util.concurrent.TimeUnit.SECONDS)) { "no request" }
+
     fun takeSync(): SyncRequest {
         val request = checkNotNull(server.takeRequest(2, java.util.concurrent.TimeUnit.SECONDS)) { "no request" }
         return Wire.json.decodeFromString(SyncRequest.serializer(), request.body!!.utf8())

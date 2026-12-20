@@ -26,6 +26,7 @@ import se.trackky.sync.ServerAddress
 import se.trackky.sync.SyncInterval
 import se.trackky.sync.SyncResult
 import se.trackky.sync.SyncServices
+import se.trackky.sync.Via
 import se.trackky.sync.status
 import java.time.Instant
 import java.time.ZonedDateTime
@@ -34,6 +35,11 @@ import java.time.format.DateTimeFormatter
 /** Result of the last button press, shown under the buttons. Never contains the token. */
 sealed interface Notice {
     data object Saved : Notice
+
+    /** The remote address field is not acceptable; nothing was saved. */
+    data class RemoteInvalid(
+        val problem: AddressProblem,
+    ) : Notice
 
     data class AddressInvalid(
         val problem: AddressProblem,
@@ -95,6 +101,12 @@ data class SettingsState(
     val allowPlainHttp: Boolean = false,
     val enabled: Boolean = false,
     val addressProblem: AddressProblem? = null,
+    /** The optional remote (Tailscale) address: host and port, always https. */
+    val remoteHost: String = "",
+    val remotePort: String = "",
+    val remoteProblem: AddressProblem? = null,
+    /** The address the last successful sync went through. */
+    val lastVia: Via? = null,
     val tokenSet: Boolean = false,
     val pinnedFingerprint: String? = null,
     /** [PinStatus.OUTDATED] is the pin of an older version: the tab explains and offers re-pin. */
@@ -115,7 +127,10 @@ class SettingsViewModel(
     private val sync: SyncServices,
 ) : ViewModel() {
     private val saved = sync.prefs.state.value.settings
-    private val draft = MutableStateFlow(Draft(ServerAddress.split(saved.address), saved.allowPlainHttp))
+    private val draft =
+        MutableStateFlow(
+            Draft(ServerAddress.split(saved.address), saved.allowPlainHttp, remoteParts(saved.remoteAddress)),
+        )
     private val ui =
         MutableStateFlow(
             Ui(tokenSet = sync.tokens.isSet(), pinned = pinnedFingerprint(), pinStatus = sync.pins.status()),
@@ -123,6 +138,7 @@ class SettingsViewModel(
     private val token = MutableStateFlow("")
     private var knownAddress = saved.address
     private var knownPlain = saved.allowPlainHttp
+    private var knownRemote = saved.remoteAddress
 
     /** The token being typed. Kept apart from [state] so it never ends up in a logged or saved state object. */
     val tokenDraft: StateFlow<String> = token.asStateFlow()
@@ -138,6 +154,10 @@ class SettingsViewModel(
                 allowPlainHttp = d.allowPlainHttp,
                 enabled = prefs.settings.enabled,
                 addressProblem = problemOf(d),
+                remoteHost = d.remote.host,
+                remotePort = d.remote.port,
+                remoteProblem = remoteProblemOf(d),
+                lastVia = prefs.lastVia,
                 tokenSet = u.tokenSet,
                 pinnedFingerprint = u.pinned,
                 pinStatus = u.pinStatus,
@@ -171,6 +191,21 @@ class SettingsViewModel(
     fun onPort(text: String) =
         draft.update {
             it.copy(parts = it.parts.copy(port = text.filter { c -> c.isDigit() }.take(MAX_PORT_DIGITS)))
+        }
+
+    /** The remote host field. A pasted `https://host:port` or `host:port` is split over the two fields. */
+    fun onRemoteHost(text: String) =
+        draft.update {
+            if ("://" in text || HOST_PORT.matches(text.trim())) {
+                it.copy(remote = ServerAddress.split(text).copy(scheme = "https"))
+            } else {
+                it.copy(remote = it.remote.copy(host = text))
+            }
+        }
+
+    fun onRemotePort(text: String) =
+        draft.update {
+            it.copy(remote = it.remote.copy(port = text.filter { c -> c.isDigit() }.take(MAX_PORT_DIGITS)))
         }
 
     fun onScheme(scheme: String) = draft.update { it.copy(parts = it.parts.copy(scheme = scheme)) }
@@ -209,10 +244,23 @@ class SettingsViewModel(
             ui.update { it.copy(notice = Notice.AddressInvalid(invalid.problem)) }
             return false
         }
-        return when (val r = sync.save(ServerAddress.build(d.parts), d.allowPlainHttp, token.value)) {
+        (remoteProblemOf(d))?.let { problem ->
+            ui.update { it.copy(notice = Notice.RemoteInvalid(problem)) }
+            return false
+        }
+        return when (
+            val r =
+                sync.save(
+                    ServerAddress.build(d.parts),
+                    d.allowPlainHttp,
+                    token.value,
+                    ServerAddress.build(d.remote),
+                )
+        ) {
             SaveResult.Saved -> {
                 knownAddress = sync.prefs.state.value.settings.address
                 knownPlain = sync.prefs.state.value.settings.allowPlainHttp
+                knownRemote = sync.prefs.state.value.settings.remoteAddress
                 token.value = ""
                 ui.update {
                     it.copy(
@@ -227,6 +275,11 @@ class SettingsViewModel(
 
             is SaveResult.Invalid -> {
                 ui.update { it.copy(notice = Notice.AddressInvalid(r.problem)) }
+                false
+            }
+
+            is SaveResult.InvalidRemote -> {
+                ui.update { it.copy(notice = Notice.RemoteInvalid(r.problem)) }
                 false
             }
         }
@@ -277,10 +330,11 @@ class SettingsViewModel(
     /** A setup (QR or link) may have changed the saved settings while this screen was away: show them. */
     private fun refreshFromStore() {
         val now = sync.prefs.state.value.settings
-        if (now.address != knownAddress || now.allowPlainHttp != knownPlain) {
+        if (now.address != knownAddress || now.allowPlainHttp != knownPlain || now.remoteAddress != knownRemote) {
             knownAddress = now.address
             knownPlain = now.allowPlainHttp
-            draft.value = Draft(ServerAddress.split(now.address), now.allowPlainHttp)
+            knownRemote = now.remoteAddress
+            draft.value = Draft(ServerAddress.split(now.address), now.allowPlainHttp, remoteParts(now.remoteAddress))
         }
         ui.update {
             it.copy(
@@ -376,12 +430,21 @@ class SettingsViewModel(
             (ServerAddress.check(d.parts, d.allowPlainHttp) as? AddressCheck.Invalid)?.problem
         }
 
+    /** Null while the remote fields are empty (the address is optional). */
+    private fun remoteProblemOf(d: Draft): AddressProblem? =
+        if (d.remote.host.isBlank() && d.remote.port.isBlank()) {
+            null
+        } else {
+            (ServerAddress.checkRemote(d.remote) as? AddressCheck.Invalid)?.problem
+        }
+
     private fun format(at: Instant): String =
         ZonedDateTime.ofInstant(at, sync.clock.zone()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
 
     private data class Draft(
         val parts: AddressParts,
         val allowPlainHttp: Boolean,
+        val remote: AddressParts = AddressParts(),
     )
 
     private data class Ui(
@@ -402,6 +465,9 @@ class SettingsViewModel(
     companion object {
         private val HOST_PORT = Regex("""^[^:/\s]+:\d+$""")
         private const val MAX_PORT_DIGITS = 5
+
+        private fun remoteParts(address: String): AddressParts =
+            if (address.isBlank()) AddressParts() else ServerAddress.split(address).copy(scheme = "https")
 
         fun factory(sync: SyncServices) = viewModelFactory { initializer { SettingsViewModel(sync) } }
     }

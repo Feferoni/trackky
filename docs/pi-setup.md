@@ -120,7 +120,7 @@ Caddy uses its own internal CA (`tls internal`), so no browser or phone trusts i
 the app pins the CA's root certificate instead. The easiest way to give the phone the server
 address, the API token and that pin in one step is a **setup link**, from the PC. The Pi is the source of
 truth: `trk` reads `TRACKKY_HOST`, `HTTPS_PORT` and `API_TOKEN` from `$PI_DIR/.env` over ssh (only those three
-keys, nothing is written to disk) and takes the root fingerprint from the Pi too. The PC needs no `.env` for this.
+keys plus the optional `TRACKKY_REMOTE_HOST`, nothing is written to disk) and takes the root fingerprint from the Pi too. The PC needs no `.env` for this.
 With `--env-file <path>` (after `--`, e.g. `mise run pi:qr -- --env-file x.env`) a local file is used instead; its
 token is not checked against the Pi's, so a stale file gives a link the server rejects. If the Pi's `.env` lacks
 a key, run `mise run pi:setup`.
@@ -136,11 +136,15 @@ not the one in the link, then saves the address, the token (encrypted) and the p
 network access if needed, switches sync on and runs a test sync. Do not share the QR code or the
 link: they contain the API token.
 
-Link format (version 1), all fields required, none repeated, no others:
+Link format (version 1), none repeated, no others; `remote` is optional, the rest required:
 
 ```
-trackky://setup?v=1&url=<urlencoded https://host[:port]>&token=<64 hex>&ca=<64 hex SHA-256 of the root CA>
+trackky://setup?v=1&url=<urlencoded https://host[:port]>&token=<64 hex>&ca=<64 hex SHA-256 of the root CA>[&remote=<urlencoded host[:port]>]
 ```
+
+`remote` is the optional second address (section 10), written as `host[:port]` (the port is `HTTPS_PORT`, left out
+when 443; an IPv6 literal in brackets). It is https only and needs an https `url` with `ca`. A link without it
+still works, and applying it removes a remote address saved earlier.
 
 `http://` urls are accepted only for a private address and only without `ca` (nothing to pin);
 they also need "Allow plain HTTP" switched on in the Sync tab.
@@ -221,19 +225,39 @@ Tests: the Go tests of `tools/trk` (`mise run tools:test`) and the docker test
 `mise run docker:up` builds and starts the stack here (it always rebuilds); `docker:logs`,
 `docker:down`. The Pi uses the same compose file but runs the shipped images.
 
-## 10. Optional: Tailscale (reach it away from home)
+## 10. Remote access with Tailscale (optional)
 
-Don't forward ports. Tailscale gives the phone a private path to the Pi:
+Like the Home Assistant app, the phone can have two addresses: the **home address** (`TRACKKY_HOST`, the LAN
+IP) and an optional **remote address** (the Pi's Tailscale IP `100.x.y.z` or its MagicDNS name
+`pi.<tailnet>.ts.net`). A sync tries the address that worked last on the current network, then the other one;
+only "could not connect" (refused, unreachable, connect timeout; the first try waits 3 s) moves on. An HTTP
+answer (401, 500, ...) or a TLS failure is reported as it is and never falls back. The remote address is https
+only and uses the same token. No ports are forwarded and no Wi-Fi name or location permission is used.
 
-```sh
-curl -fsSL https://tailscale.com/install.sh | sh
-sudo tailscale up
-tailscale ip -4                       # the Pi's 100.x address
-```
+1. Install Tailscale on the Pi and sign in:
 
-Install Tailscale on the phone, sign in to the same tailnet, then use the Pi's tailnet name or
-100.x address in the app. The certificate is issued for `TRACKKY_HOST`, so either set
-`TRACKKY_HOST` to the tailnet name/IP the app will use (clients on the LAN then use that
-name too), or pin a second certificate; re-pin in the app after changing it. Keep ufw as is;
-add `sudo ufw allow in on tailscale0 to any port 443 proto tcp` for the tailnet interface.
-Don't enable Tailscale Funnel (it publishes to the internet).
+   ```sh
+   curl -fsSL https://tailscale.com/install.sh | sh
+   sudo tailscale up
+   tailscale ip -4                   # the Pi's 100.x address; the MagicDNS name is in `tailscale status`
+   ```
+
+2. Install Tailscale on the phone and sign in to the same tailnet.
+3. On the Pi, add the address to `$PI_DIR/.env` (default `~/trackky/.env`):
+
+   ```sh
+   TRACKKY_REMOTE_HOST=100.64.1.2    # or pi.tailnet-name.ts.net; empty or absent = no remote address
+   ```
+
+   `trk env gen` writes the key empty. Caddy then serves both host names from one site, so both leaf
+   certificates come from the same root CA the app already pins: no second pin and no new trust prompt.
+4. `mise run pi:deploy` (it restarts Caddy with the new variable). `mise run pi:status` now also reports
+   health through the remote host.
+5. `mise run pi:qr` and scan again: the link now carries `remote=`, the app shows it on the confirm screen
+   and saves it with the rest. Or type it in Settings > Sync > **Remote address (optional)**.
+   The Sync tab's status then reads "Last synced via home" or "via remote".
+
+Keep ufw as is and add `sudo ufw allow in on tailscale0 to any port 443 proto tcp` (use your `HTTPS_PORT`) for the
+tailnet interface. Keep the tailnet ACL limited to your own devices: anything on the tailnet that is allowed to
+reach the Pi can reach the login page and the API (the token still protects the API). Do not enable Tailscale
+Funnel (it publishes to the internet). Grafana is reachable through either host name and does not redirect to the other.

@@ -688,4 +688,76 @@ class SettingsViewModelTest {
             timber.log.Timber.uproot(tree)
         }
     }
+
+    @Test
+    fun theRemoteAddress_isSavedAndShown_andBlankMeansNone() {
+        val vm = vm()
+        vm.onRemoteHost("pi.tail1234.ts.net")
+        vm.onRemotePort("8443")
+        assertNull(vm.state.value.remoteProblem)
+        vm.save()
+        assertEquals("https://pi.tail1234.ts.net:8443", h.prefs.state.value.settings.remoteAddress)
+        assertEquals(Notice.Saved, vm.state.value.notice)
+        assertEquals("pi.tail1234.ts.net", vm().state.value.remoteHost)
+        assertEquals("8443", vm().state.value.remotePort)
+        val again = vm()
+        again.onRemoteHost("")
+        again.onRemotePort("")
+        again.save()
+        assertEquals("", h.prefs.state.value.settings.remoteAddress)
+    }
+
+    @Test
+    fun aPastedRemoteAddress_isSplitIntoHostAndPort() {
+        val vm = vm()
+        vm.onRemoteHost("https://100.64.1.2:8443")
+        assertEquals("100.64.1.2", vm.state.value.remoteHost)
+        assertEquals("8443", vm.state.value.remotePort)
+        vm.onRemoteHost("100.64.1.2:9443")
+        assertEquals("9443", vm.state.value.remotePort)
+    }
+
+    @Test
+    fun anInvalidRemote_isShownWhileTyping_andNothingIsSaved() {
+        for (host in listOf("pi.ts.net/path", "u@pi.ts.net", "a b")) {
+            val vm = vm()
+            vm.onRemoteHost(host)
+            assertNotNull(host, vm.state.value.remoteProblem)
+            vm.save()
+            assertEquals(host, true, vm.state.value.notice is Notice.RemoteInvalid)
+            assertEquals(host, "", h.prefs.state.value.settings.remoteAddress)
+        }
+        val vm = vm()
+        vm.onRemoteHost("100.64.1.2")
+        vm.onRemotePort("70000")
+        assertEquals(AddressProblem.BAD_PORT, vm.state.value.remoteProblem)
+        vm.save()
+        assertEquals("", h.prefs.state.value.settings.remoteAddress)
+    }
+
+    @Test
+    fun theStatus_showsWhichAddressWasUsedLast() {
+        val vm = vm()
+        assertNull(vm.state.value.lastVia)
+        h.prefs.setLastVia(se.trackky.sync.Via.REMOTE)
+        assertEquals(se.trackky.sync.Via.REMOTE, vm.state.value.lastVia)
+    }
+
+    @Test
+    fun changingOnlyTheRemote_keepsThePinAndTheCursor() {
+        h.tokens.set(TEST_TOKEN)
+        h.prefs.setCursor("keep")
+        h.pins.set(
+            HeldCertificate
+                .Builder()
+                .commonName("x")
+                .build()
+                .certificate,
+        )
+        val vm = vm()
+        vm.onRemoteHost("100.64.1.2")
+        vm.save()
+        assertEquals("keep", h.prefs.state.value.cursor)
+        assertNotNull(h.pins.get())
+    }
 }

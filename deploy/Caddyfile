@@ -9,8 +9,10 @@
 	default_sni {$TRACKKY_HOST}
 }
 
-# TRACKKY_HOST is the LAN IP (or hostname) clients use, e.g. 192.168.1.50.
-https://{$TRACKKY_HOST}:8443 {
+# TRACKKY_HOST is the LAN IP (or hostname) clients use, e.g. 192.168.1.50. TRACKKY_REMOTE_HOST is the
+# optional second address (the Pi's Tailscale IP or MagicDNS name); one site serves both, so both leaf
+# certificates come from the same root CA the app pins. Unset, it defaults to localhost (still valid).
+https://{$TRACKKY_HOST}:8443, https://{$TRACKKY_REMOTE_HOST:localhost}:8443 {
 	tls internal
 
 	# Only the sync API's own paths go to the server: Grafana's UI and API also live under

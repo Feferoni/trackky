@@ -293,4 +293,43 @@ class SettingsUiTest {
         compose.onNodeWithTag("interval_manual").performScrollTo().performClick()
         assertEquals(SyncInterval.MANUAL, picked)
     }
+
+    @Test
+    fun remoteFields_areShown_andReportInput() {
+        var host = ""
+        show(SettingsState(remoteHost = "100.64.1.2"), actions = SettingsActions(onRemoteHost = { host = it }))
+        compose.onNodeWithTag("remote_host").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("remote_host").performTextInput("9")
+        assertTrue(host, host.contains("9") && host.contains("100.64.1.2"))
+        compose.onNodeWithTag("remote_port").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun theStatus_namesTheAddressUsedLast() {
+        show(SettingsState(lastVia = se.trackky.sync.Via.HOME))
+        compose.onNodeWithText("Last synced via home").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("last_via").assertIsDisplayed()
+    }
+
+    @Test
+    fun theStatus_namesTheRemoteAddress() {
+        show(SettingsState(lastVia = se.trackky.sync.Via.REMOTE))
+        compose.onNodeWithText("Last synced via remote").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun theStatus_hasNoViaLine_beforeTheFirstSync() {
+        show(SettingsState())
+        compose.onNodeWithTag("last_via").assertDoesNotExist()
+    }
+
+    @Test
+    fun aRemoteProblem_isShownUnderTheField() {
+        show(SettingsState(remoteHost = "x", remoteProblem = AddressProblem.EXTRA_PARTS))
+        compose
+            .onNodeWithText(
+                "Use only scheme, host and port, no path, login or query",
+            ).performScrollTo()
+            .assertIsDisplayed()
+    }
 }

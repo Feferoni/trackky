@@ -326,4 +326,40 @@ class SetupFlowTest {
         vm.onLink(linkFor(9, "22".repeat(32)))
         assertEquals(port, vm.state.value.port)
     }
+
+    @Test
+    fun aLinkWithARemote_showsItOnTheConfirmScreen_andSavesItOnlyOnConfirm() {
+        val vm = vm()
+        val (port, root) = server()
+        vm.onLink(linkFor(port, hex(root)) + "&remote=localhost%3A$port")
+        assertEquals("localhost", vm.state.value.remoteHost)
+        assertEquals("", h.prefs.state.value.settings.remoteAddress)
+        vm.confirm()
+        assertEquals(SetupOutcome.SyncOk, vm.await { it.stage == SetupStage.DONE }.outcome)
+        assertEquals("https://localhost:$port", h.prefs.state.value.settings.remoteAddress)
+        assertEquals("https://127.0.0.1:$port", h.prefs.state.value.settings.address)
+    }
+
+    @Test
+    fun cancelling_aLinkWithARemote_savesNoRemote() {
+        val vm = vm()
+        val (port, root) = server()
+        vm.onLink(linkFor(port, hex(root)) + "&remote=localhost%3A$port")
+        vm.cancel()
+        assertEquals("", h.prefs.state.value.settings.remoteAddress)
+    }
+
+    @Test
+    fun aLinkWithoutARemote_clearsAnOldRemoteAddress() {
+        h.prefs.updateSettings(
+            h.prefs.state.value.settings
+                .copy(remoteAddress = "https://100.64.1.2"),
+        )
+        val vm = vm()
+        val (port, root) = server()
+        vm.onLink(linkFor(port, hex(root)))
+        vm.confirm()
+        vm.await { it.stage == SetupStage.DONE }
+        assertEquals("", h.prefs.state.value.settings.remoteAddress)
+    }
 }
