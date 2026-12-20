@@ -9,6 +9,8 @@ vendor/
 
 # Gradle / Android
 build/
+# ...but not the trk build package (Go source)
+!/tools/trk/internal/build/
 .gradle/
 local.properties
 *.jks
