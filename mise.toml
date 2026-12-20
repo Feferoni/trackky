@@ -10,6 +10,7 @@ java = "temurin-21.0.13+9.0.LTS"
 shellcheck = "0.12.0"
 "go:honnef.co/go/tools/cmd/staticcheck" = "0.8.2"
 "go:golang.org/x/vuln/cmd/govulncheck" = "1.11.0"
+"npm:backlog.md" = "2.0.0"
 
 [env]
 ANDROID_HOME = "{{env.HOME}}/Android/Sdk"

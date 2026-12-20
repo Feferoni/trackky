@@ -99,3 +99,13 @@ Work only on files in scope. If a task needs something out of scope, stop and sa
 - Android: export only what the system needs (widget receiver, tile service); R8 for
   release; signing keys never in the repo.
 - No third-party analytics or crash SDKs. Minimal dependencies, pinned versions.
+
+<!-- BACKLOG.MD GUIDELINES START -->
+<!-- backlog.md-instructions-version: 2.0.0 -->
+<h2>Backlog.md</h2>
+<p>This project uses Backlog.md for tasks (plans, acceptance criteria, Q&amp;A), drafts, milestones, docs and project decisions.</p>
+<ul>
+<li><code>backlog agent-instructions</code> — Start here for Backlog work.</li>
+<li><code>backlog &lt;command&gt; --help</code> — Commands and options (record changes via CLI only).</li>
+</ul>
+<!-- BACKLOG.MD GUIDELINES END -->
