@@ -41,7 +41,7 @@ func newCLI(t *testing.T) *cliEnv {
 	c := &cliEnv{fake: &runner.Fake{}, out: &bytes.Buffer{}, errb: &bytes.Buffer{}, root: root, vars: map[string]string{}, now: time.Date(2026, 12, 19, 3, 15, 0, 0, time.UTC)}
 	c.fake.On("rev-parse --short HEAD", runner.Result{Stdout: "abc1234\n"})
 	c.fake.On("ps -q trackky-server", runner.Result{Stdout: "healthy\n"})
-	c.fake.On("port caddy 8443", runner.Result{Stdout: `{"status":"ok"}`})
+	c.fake.On("port caddy 8443", runner.Result{Stdout: "rc=0\nhttp=200\n" + `{"status":"ok"}`})
 	c.fake.On("describe", runner.Result{Stdout: "v1-abc1234\n"})
 	c.fake.On("docker image inspect --format {{.Id}}", runner.Result{Stdout: "sha256:id\n"})
 	sub := filepath.Join(root, "tools", "trk")

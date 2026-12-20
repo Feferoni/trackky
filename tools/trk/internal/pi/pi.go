@@ -325,6 +325,7 @@ func (c *Config) fail(ctx context.Context, cause error) error {
 // waitHealthy waits for the server container to be healthy and Caddy to serve /api/health,
 // and returns the health JSON.
 func (c *Config) waitHealthy(ctx context.Context) (string, error) {
+	start := c.now()
 	serverScript := c.compose("ps -q trackky-server") + ` | head -n 1 | xargs -r docker inspect -f '{{.State.Health.Status}}'`
 	if err := c.poll(ctx, c.wait(), func() bool {
 		res, err := c.ssh(ctx, serverScript, nil)
@@ -332,20 +333,86 @@ func (c *Config) waitHealthy(ctx context.Context) (string, error) {
 	}); err != nil {
 		return "", fmt.Errorf("trackky-server did not become healthy within %s", c.wait())
 	}
-	// Caddy serves the published HTTPS port locally (internal CA, so -k).
-	caddyScript := c.compose("port caddy 8443") + ` | sed 's/.*://' | { read -r p; curl -skf --max-time 3 "https://127.0.0.1:${p:-443}/api/health"; }`
-	var health string
-	if err := c.poll(ctx, 30*time.Second, func() bool {
-		res, err := c.ssh(ctx, caddyScript, nil)
-		if err == nil && strings.TrimSpace(res.Stdout) != "" {
-			health = res.Stdout
+	// Whatever is left of the overall budget, but at least 30 s.
+	budget := c.wait() - c.now().Sub(start)
+	if budget < 30*time.Second {
+		budget = 30 * time.Second
+	}
+	var health, last string
+	var noHost bool
+	if err := c.poll(ctx, budget, func() bool {
+		res, err := c.ssh(ctx, c.caddyScript(), nil)
+		if err != nil {
+			last = "ssh error: " + truncate(err.Error())
+			return false
+		}
+		r := parseCaddyProbe(res.Stdout)
+		last = r.last
+		if r.noHost {
+			noHost = true
 			return true
 		}
-		return false
+		health = r.body
+		return r.ok
 	}); err != nil {
-		return "", errors.New("caddy is not serving /api/health on the Pi")
+		return "", fmt.Errorf("caddy is not serving /api/health on the Pi (last: %s)", last)
+	}
+	if noHost {
+		return "", errors.New("TRACKKY_HOST is not set in " + c.Dir + "/.env on the Pi")
 	}
 	return health, nil
+}
+
+// xdgRuntimeDir lets `systemctl --user` find the user bus in a non-interactive ssh session.
+const xdgRuntimeDir = `export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"; `
+
+const userSystemctl = xdgRuntimeDir + "systemctl --user daemon-reload && systemctl --user enable --now trackky-backup.timer"
+
+// caddyScript probes /api/health through Caddy on the Pi. Caddy only has a site for TRACKKY_HOST, so the
+// request carries that host (curl --resolve) while still connecting to loopback. Output: "nohost", or
+// "rc=<curl exit>", "http=<code>" and then the body. Only TRACKKY_HOST is read from the Pi's .env.
+func (c *Config) caddyScript() string {
+	return `host=$(sed -n 's/^TRACKKY_HOST=//p' ` + c.Dir + `/.env | head -n 1 | tr -d '"\r '); ` +
+		`if [ -z "$host" ]; then echo nohost; exit 0; fi; ` +
+		c.compose("port caddy 8443") + ` | sed 's/.*://' | { read -r p; p=${p:-443}; t=$(mktemp); ` +
+		`code=$(curl -sk --max-time 3 -o "$t" -w '%{http_code}' --resolve "$host:$p:127.0.0.1" "https://$host:$p/api/health"); rc=$?; ` +
+		`printf 'rc=%s\nhttp=%s\n' "$rc" "$code"; head -c 400 "$t"; rm -f "$t"; }`
+}
+
+type caddyProbe struct {
+	ok, noHost bool
+	body, last string
+}
+
+func parseCaddyProbe(out string) caddyProbe {
+	if strings.TrimSpace(out) == "nohost" {
+		return caddyProbe{noHost: true, last: "TRACKKY_HOST missing"}
+	}
+	lines := strings.SplitN(out, "\n", 3)
+	if len(lines) < 3 || !strings.HasPrefix(lines[0], "rc=") || !strings.HasPrefix(lines[1], "http=") {
+		return caddyProbe{last: "unexpected output: " + truncate(out)}
+	}
+	rc, code, body := strings.TrimPrefix(lines[0], "rc="), strings.TrimPrefix(lines[1], "http="), strings.TrimSpace(lines[2])
+	if rc != "0" {
+		return caddyProbe{last: "curl exit " + rc}
+	}
+	if code == "200" && strings.Contains(body, `"status":"ok"`) {
+		return caddyProbe{ok: true, body: body}
+	}
+	if body == "" {
+		body = "empty body"
+	} else {
+		body = "body " + truncate(body)
+	}
+	return caddyProbe{last: "HTTP " + code + ", " + body}
+}
+
+func truncate(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) > 200 {
+		return s[:200]
+	}
+	return s
 }
 
 var errTimeout = errors.New("timeout")
@@ -637,9 +704,12 @@ func (c *Config) installTimer(ctx context.Context) error {
 			return err
 		}
 	}
-	if _, err := c.ssh(ctx, "systemctl --user daemon-reload && systemctl --user enable --now trackky-backup.timer", nil); err != nil {
+	if _, err := c.ssh(ctx, userSystemctl, nil); err != nil {
 		c.UI.Warnf("could not enable the backup timer (no user systemd session over ssh?): %v", err)
-		c.UI.Warnf("on the Pi run: systemctl --user daemon-reload && systemctl --user enable --now trackky-backup.timer")
+		c.UI.Warnf("on the Pi run: %s", userSystemctl)
+		if strings.Contains(err.Error(), "No medium found") || strings.Contains(err.Error(), "Failed to connect to bus") {
+			c.UI.Warnf("on the Pi run: sudo loginctl enable-linger $USER (or create /var/lib/systemd/linger/$USER)")
+		}
 	} else {
 		c.UI.Infof("backup timer installed (user unit, nightly 03:15; runs %s/trk backup)", absDir)
 	}

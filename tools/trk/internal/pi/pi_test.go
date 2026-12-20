@@ -47,7 +47,7 @@ func newEnv(t *testing.T) *env {
 	fake.On("git -C "+repo+" describe", runner.Result{Stdout: "v1-abc1234\n"})
 	fake.On("docker image inspect --format {{.Id}}", runner.Result{Stdout: "sha256:localid\n"})
 	fake.On("ps -q trackky-server", runner.Result{Stdout: "healthy\n"})
-	fake.On("port caddy 8443", runner.Result{Stdout: `{"status":"ok","counts":{"events":3}}`})
+	fake.On("port caddy 8443", runner.Result{Stdout: "rc=0\nhttp=200\n" + `{"status":"ok","counts":{"events":3}}`})
 	fake.On("compose --env-file .env --env-file release.env -f docker-compose.yml ps", runner.Result{Stdout: "NAME STATUS\ntrackky-server healthy\n"})
 	out := &bytes.Buffer{}
 	clk := &clock{t: time.Unix(1_700_000_000, 0)}
@@ -590,7 +590,7 @@ func TestSetupInstallsBackupTimerPointingAtPiDir(t *testing.T) {
 	if !strings.Contains(svc.Stdin, "ExecStart=/home/feferoni/trackky/trk backup --dir /home/feferoni/trackky") || strings.Contains(svc.Stdin, "@PI_DIR@") {
 		t.Errorf("unit not rendered:\n%s", svc.Stdin)
 	}
-	if !e.fake.Has("systemctl --user daemon-reload && systemctl --user enable --now trackky-backup.timer") {
+	if !e.fake.Has(`export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"; systemctl --user daemon-reload && systemctl --user enable --now trackky-backup.timer`) {
 		t.Error("timer not enabled")
 	}
 	if !e.fake.Has("cat > ~/.config/systemd/user/trackky-backup.timer") {
@@ -606,7 +606,7 @@ func TestSetupTimerFailureIsAWarning(t *testing.T) {
 	if err := e.cfg.Setup(context.Background()); err != nil {
 		t.Fatalf("setup failed on a timer problem: %v", err)
 	}
-	for _, want := range []string{"could not enable the backup timer", "enable-linger"} {
+	for _, want := range []string{"could not enable the backup timer", "enable-linger", "on the Pi run: export XDG_RUNTIME_DIR=", "on the Pi run: sudo loginctl enable-linger $USER (or create /var/lib/systemd/linger/$USER)"} {
 		if !strings.Contains(e.out.String(), want) {
 			t.Errorf("no warning %q:\n%s", want, e.out)
 		}
