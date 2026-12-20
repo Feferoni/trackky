@@ -1,6 +1,6 @@
 # Task status
 
-Last updated 2026-12-20 (after task 031b). Task specs are in this folder; project rules are in /CLAUDE.md.
+Last updated 2026-12-20 (after task 045). Task specs are in this folder; project rules are in /CLAUDE.md.
 
 ## Done
 | Task | Commit | Notes |
@@ -17,8 +17,8 @@ Last updated 2026-12-20 (after task 031b). Task specs are in this folder; projec
 | 012 pi-setup | b27745b | `docs/pi-setup.md`, backup/restore scripts, systemd backup timer, `gen-env.sh`. |
 | 011 android-diagnostics | 59fb9fe | Timber rolling log, Diagnostics screen, share via FileProvider. |
 | 010 android-sync | a5bdf48 | okhttp 5.5.1, tink-android 1.24.0, kotlinx-serialization 1.13.0. Settings screen pins the LAST cert of the served chain. Open issue: Caddy usually does not send its root, so the app would pin the rotating intermediate (needs a follow-up task). R8 release not run on a device. |
-| 027b go-e2e-tests | (see git log) | `e2e/` (own module, build tag `e2e`, stdlib only) replaces `smoke.sh`/`test-backup.sh`; `mise run docker:test` builds the images once and runs `TestEnvGen`, `TestComposeConfigRequiredVariables`, `TestStack`, `TestBackupRestore` (~1-2 min, one compose project and port set each, `down -v` on cleanup/Ctrl-C/timeout). `e2e:lint` is part of `lint`. |
-| 028 icon-sync | (see git log) | `PUT/GET/HEAD /api/icons/{key}`, key = `custom_` + first 32 hex of SHA-256 of the uploaded PNG; server re-encodes and stores in `icons` (migration 004, schema 4). The app uploads/downloads after each sync (`sync/IconSync.kt`). Icons made before 028 have random keys and are not synced; icons over 64 KB are not uploaded. |
+| 027b go-e2e-tests | 883bdf6 | `e2e/` (own module, build tag `e2e`, stdlib only) replaces `smoke.sh`/`test-backup.sh`; `mise run docker:test` builds the images once and runs `TestEnvGen`, `TestComposeConfigRequiredVariables`, `TestStack`, `TestBackupRestore` (~1-2 min, one compose project and port set each, `down -v` on cleanup/Ctrl-C/timeout). `e2e:lint` is part of `lint`. |
+| 028 icon-sync | 02dd182 | `PUT/GET/HEAD /api/icons/{key}`, key = `custom_` + first 32 hex of SHA-256 of the uploaded PNG; server re-encodes and stores in `icons` (migration 004). The app uploads/downloads after each sync (`sync/IconSync.kt`). Icons made before 028 have random keys and are not synced; icons over 64 KB are not uploaded. |
 | 014 phone-pi-scripts | 54645b7 | Superseded by 027a (scripts removed). |
 | 017 local-network-permission | fbd6e48 | Android 17 `ACCESS_LOCAL_NETWORK`. |
 | 018 tracker-delete-api | d5befb9 | |
@@ -38,13 +38,31 @@ Last updated 2026-12-20 (after task 031b). Task specs are in this folder; projec
 | 032 setup-link-from-pi-env | 328ab78 | `pi:qr` reads the Pi's `.env`; proven against the Pi. |
 | 031 remote-address | ba3639c | Optional Tailscale address with fallback. Deployed (e97e690); `TRACKKY_REMOTE_HOST` not yet set on the Pi. |
 | 031b network-change-wiring | 158830e | |
+| 034 one-pi-setting | 454331a | One Pi setting (`PI_REPO`); the stack runs from `$PI_REPO/deploy`. `PI_DIR` is gone. |
+| 035 explicit-variants-full-deploy | 88e3497, 4eccf21 | `android:*:debug\|release` task names; `full:deploy:debug\|release`. |
+| 036 drop-old-layout-warning | ef0f54b, 6e355d1, 0ccf7a3 | Old-folder warning and tests removed; tests assert compose runs in the deploy folder. |
+| 037 say-where-to-run | bcead93 | Hints say where to run each command. |
+| 038 setup-insets | 1d52e03 | Setup screens stay clear of the camera cutout. |
+| 039 security-check | 7147b05 | Read-only security check of PC, Pi and phone. |
+| 039b security-check-real-pi | 4da7898 | Fixes from the first real Pi run. |
+| 040 no-defaults-merge-duplicates | a6f5a46 | No default trackers; duplicate names merged after sync. |
+| 041 lock-screen-buttons | f2aed34 | Lock-screen tracker buttons; events `source` migration (server schema 5). |
+| 042 time-format-setting | 909a082 | Time-format setting. |
+| 045 settings-areas | 5d388bc | Settings split into areas, as tabs or a list. |
 
 ## Next, in order
-1. User: add `TRACKKY_REMOTE_HOST` to `.env.example` (agents can't read it) and set it in the Pi's `~/trackky/.env` (`raspberrypi.tail4abbdb.ts.net`), then `pi:deploy` and re-scan the QR code.
-2. User: release migration (`docs/android-release.md`): `android:keystore`, sync, uninstall the old `se.trackky` debug app, `android:install:release`, set up via QR.
-3. User decision: 033, a web page for the setup QR code (Grafana-admin login via Caddy `forward_auth`, or one-time pairing codes).
-4. 013 end-to-end-check (needs phone + Pi).
-- The Pi's user systemd needs linger (done 2026-12-20); its backup timer runs daily.
+1. 043 tracker-fields-and-cost: in progress (migration `006`, `tracker_fields` and cost views).
+2. 044 grafana-cost (depends on 043).
+3. 013 end-to-end-check (needs phone + Pi).
+4. User items:
+   - Release switch: `mise run android:keystore`, then `mise run full:deploy:release` (the old `se.trackky` is already uninstalled).
+   - Grafana admin password is only 3 characters (security check FAIL): set a strong one.
+   - `git pull` on the Pi checkout.
+   - Add `TRACKKY_REMOTE_HOST` to `.env.example` (agents can't read it).
+   - Decide task 033 (web page for the setup QR code: Grafana-admin login via Caddy `forward_auth`, or one-time pairing codes).
+   - Push: master is ahead of origin.
+   - Delete the two pre-wipe Pi backups, or keep them.
+- The Pi's user systemd has linger (done 2026-12-20); its backup timer runs daily.
 
 ## Environment facts
 - Tools are pinned in `mise.toml` (go 1.27.5, java temurin 21, shellcheck 0.12.0, staticcheck 0.8.2, govulncheck 1.11.0). mise lives in ~/.local/bin and is not activated in non-interactive shells: use `~/.local/bin/mise run <task>` or `mise exec -- <cmd>`. Run `mise trust` once per checkout. `mise run dev:doctor -- --offline` checks the machine. `PI_SSH` goes in the git-ignored `mise.local.toml` (see `mise.local.toml.example`).
@@ -52,14 +70,14 @@ Last updated 2026-12-20 (after task 031b). Task specs are in this folder; projec
 - No emulator. UI tests run on the JVM with Robolectric.
 - Docker 29 works without sudo (docker.io, compose v2, buildx; no QEMU, so arm64 images are cross-compiled).
 - Permission rules deny reading `**/.env` and `**/.env.*`, and that includes the root `.env.example`. The user edits that file; agents may only write it.
-- Build and deploy (task 027a): `tools/trk` (Go) is the one tool; `mise run pi:setup` once, then `mise run pi:deploy` builds arm64 images on the PC (no QEMU: both Dockerfiles cross-compile), ships them with `docker save | zstd | ssh`, and starts them on the Pi in `$PI_DIR` (default `~/trackky`, settings in `$PI_DIR/.env`, release tag in `release.env`). The Pi never builds. Local stack: `mise run docker:up` with the root `.env`. The local machine needs zstd and rsync for deploys (`dev:doctor` warns).
+- Build and deploy (task 027a): `tools/trk` (Go) is the one tool; `mise run pi:setup` once, then `mise run pi:deploy` builds arm64 images on the PC (no QEMU: both Dockerfiles cross-compile), ships them with `docker save | zstd | ssh`, and starts them on the Pi from the checkout's `deploy/` folder (`$PI_REPO/deploy`, settings in `$PI_REPO/deploy/.env`, release tag in `release.env`). The Pi never builds. Local stack: `mise run docker:up` with the root `.env`. The local machine needs zstd and rsync for deploys (`dev:doctor` warns).
 - Docker tests are Go (`e2e/`); no shell test harness remains. Run Go tests under memory caps (`capped go test ...` with `-timeout`).
 
 ## API details later tasks must respect (see docs/api.md)
 - Timestamps are RFC 3339 UTC with milliseconds (`…T12:34:56.789Z`). UUIDs are lowercase. Icon keys match `[a-z0-9_]{1,64}`.
 - A sync request is atomic: one invalid event gives a 422 and nothing is stored. Paging is 5000 rows per kind, signalled by `has_more`.
 - The rate limit is 5 auth failures per IP per minute.
-- Views: `events_local`, `daily_counts`, `last_event_per_day`. `weekday` is 0 for Sunday.
+- Server schema is 5; 006 comes with 043. Views: `events_local`, `daily_counts`, `last_event_per_day` (043 adds `tracker_fields` and `daily_cost`). `weekday` is 0 for Sunday.
 
 ## How the work is run
 - Each task goes to a Sonnet subagent, one task per agent. The prompt names CLAUDE.md, the task file, the files in scope, and the machine facts above.
