@@ -14,6 +14,7 @@ import org.junit.rules.TestWatcher
 import org.junit.runner.Description
 import se.trackky.FakeClock
 import se.trackky.data.Event
+import se.trackky.data.EventQuery
 import se.trackky.data.EventSource
 import se.trackky.data.Tracker
 import se.trackky.data.TrackerError
@@ -189,6 +190,46 @@ class FakeTrackkyData(
         val gone = e.copy(deleted = true)
         events.value = events.value.map { if (it.id == eventId) gone else it }
         return gone
+    }
+
+    private fun matches(
+        e: Event,
+        q: EventQuery,
+    ) = !e.deleted &&
+        trackerList.value.any { it.id == e.trackerId } &&
+        (q.trackerIds.isEmpty() || e.trackerId in q.trackerIds) &&
+        (q.fromMs == null || e.timestampUtc >= q.fromMs) &&
+        (q.toMs == null || e.timestampUtc <= q.toMs)
+
+    override fun history(
+        query: EventQuery,
+        limit: Int,
+    ): Flow<List<Event>> =
+        events.map { all ->
+            all
+                .filter {
+                    matches(it, query)
+                }.sortedWith(compareByDescending<Event> { it.timestampUtc }.thenByDescending { it.id })
+                .take(limit)
+        }
+
+    override fun historyCount(query: EventQuery): Flow<Int> = events.map { all -> all.count { matches(it, query) } }
+
+    override suspend fun historyIds(query: EventQuery): List<String> =
+        events.value
+            .filter { matches(it, query) }
+            .sortedByDescending { it.timestampUtc }
+            .map { it.id }
+
+    /** Id lists passed to [deleteEvents], in call order. */
+    val bulkDeletes = mutableListOf<List<String>>()
+
+    override suspend fun deleteEvents(eventIds: Collection<String>): Int {
+        bulkDeletes += eventIds.toList()
+        val ids = eventIds.toSet()
+        val live = events.value.count { it.id in ids && !it.deleted }
+        events.value = events.value.map { if (it.id in ids) it.copy(deleted = true) else it }
+        return live
     }
 
     private fun Event.localDate(): LocalDate =

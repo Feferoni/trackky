@@ -202,6 +202,26 @@ class TrackkyRepository(
         return event.copy(deleted = true, synced = false, updatedAt = nowMs)
     }
 
+    override fun history(
+        query: EventQuery,
+        limit: Int,
+    ): Flow<List<Event>> =
+        eventDao.observeHistory(query.trackerIds.isEmpty(), query.trackerIds.toList(), query.fromMs, query.toMs, limit)
+
+    override fun historyCount(query: EventQuery): Flow<Int> =
+        eventDao.observeHistoryCount(query.trackerIds.isEmpty(), query.trackerIds.toList(), query.fromMs, query.toMs)
+
+    override suspend fun historyIds(query: EventQuery): List<String> =
+        eventDao.historyIds(query.trackerIds.isEmpty(), query.trackerIds.toList(), query.fromMs, query.toMs)
+
+    override suspend fun deleteEvents(eventIds: Collection<String>): Int {
+        if (eventIds.isEmpty()) return 0
+        val changed = eventDao.markDeletedChunked(eventIds, clock.now().toEpochMilli())
+        Timber.i("events deleted count=%d", changed)
+        if (changed > 0) widgets.refresh()
+        return changed
+    }
+
     /** Local-day bounds as if local time were UTC, the form the DAO's range queries expect. */
     private fun localDayBoundsMs(day: LocalDate): Pair<Long, Long> =
         day.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli() to

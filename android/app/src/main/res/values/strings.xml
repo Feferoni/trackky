@@ -16,8 +16,6 @@
         <item quantity="one">Delete \"%1$s\"? This also deletes its %2$d entry, here and on the server. This cannot be undone.</item>
         <item quantity="other">Delete \"%1$s\"? This also deletes its %2$d entries, here and on the server. This cannot be undone.</item>
     </plurals>
-    <string name="main_today_events">Today</string>
-    <string name="main_no_events">Nothing logged today</string>
     <plurals name="main_tracker_button">
         <item quantity="one">%1$s, %2$d entry today. Tap to log one.</item>
         <item quantity="other">%1$s, %2$d entries today. Tap to log one.</item>
@@ -152,4 +150,45 @@
     <string name="pin_cancel">Cancel</string>
     <string name="sync_channel_name">Sync</string>
     <string name="sync_notification_title">Syncing trackky</string>
+    <string name="history_title">History</string>
+    <string name="history_empty">No entries</string>
+    <string name="history_empty_filtered">No entries match the filter</string>
+    <string name="history_today">Today</string>
+    <string name="history_yesterday">Yesterday</string>
+    <string name="history_filter">Filter</string>
+    <string name="history_filter_clear">Clear filter</string>
+    <string name="history_filter_title">Filter</string>
+    <string name="history_filter_trackers">Trackers</string>
+    <string name="history_filter_time">Time</string>
+    <string name="history_range_all">All</string>
+    <string name="history_range_today">Today</string>
+    <string name="history_range_7">7 days</string>
+    <string name="history_range_30">30 days</string>
+    <string name="history_range_custom">Custom</string>
+    <string name="history_filter_from">From</string>
+    <string name="history_filter_to">To</string>
+    <string name="history_filter_not_set">Not set</string>
+    <string name="history_filter_invalid">From must not be after To</string>
+    <string name="history_filter_apply">Apply</string>
+    <string name="history_filter_reset">Reset</string>
+    <string name="history_pick_ok">OK</string>
+    <string name="history_summary_both">%1$s, %2$s</string>
+    <string name="history_summary_from_to">%1$s – %2$s</string>
+    <string name="history_summary_from">From %1$s</string>
+    <string name="history_summary_until">Until %1$s</string>
+    <string name="history_source_app">app</string>
+    <string name="history_source_widget">widget</string>
+    <string name="history_source_tile">tile</string>
+    <string name="history_row">%1$s at %2$s, %3$s</string>
+    <string name="history_select_all">Select all</string>
+    <string name="history_select_exit">Leave select mode</string>
+    <string name="history_delete">Delete selected</string>
+    <plurals name="history_selected">
+        <item quantity="one">%d selected</item>
+        <item quantity="other">%d selected</item>
+    </plurals>
+    <plurals name="history_delete_title">
+        <item quantity="one">Delete %d entry?</item>
+        <item quantity="other">Delete %d entries?</item>
+    </plurals>
 </resources>

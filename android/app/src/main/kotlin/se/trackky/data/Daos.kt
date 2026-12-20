@@ -140,12 +140,12 @@ abstract class TrackerDao {
 }
 
 @Dao
-interface EventDao {
+abstract class EventDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
-    suspend fun insert(event: Event)
+    abstract suspend fun insert(event: Event)
 
     @Query("SELECT * FROM event WHERE id = :id")
-    suspend fun get(id: String): Event?
+    abstract suspend fun get(id: String): Event?
 
     /** The most recent live event of a tracker; ties on time are broken by creation time, then id. */
     @Query(
@@ -153,11 +153,11 @@ interface EventDao {
             "AND " + LIVE_TRACKER + " " +
             "ORDER BY timestampUtc DESC, createdAt DESC, id DESC LIMIT 1",
     )
-    suspend fun latestLive(trackerId: String): Event?
+    abstract suspend fun latestLive(trackerId: String): Event?
 
     /** Soft delete: the row is kept (and flagged unsynced) so the deletion can sync. */
     @Query("UPDATE event SET deleted = 1, synced = 0, updatedAt = :now WHERE id = :id")
-    suspend fun markDeleted(
+    abstract suspend fun markDeleted(
         id: String,
         now: Long,
     ): Int
@@ -165,20 +165,20 @@ interface EventDao {
     @Query(
         "SELECT * FROM event WHERE synced = 0 AND trackerId NOT IN (SELECT id FROM tracker WHERE deleted = 1) ORDER BY createdAt, id",
     )
-    suspend fun unsynced(): List<Event>
+    abstract suspend fun unsynced(): List<Event>
 
     @Query("SELECT COUNT(*) FROM event WHERE deleted = 0 AND " + LIVE_TRACKER)
-    suspend fun countLive(): Int
+    abstract suspend fun countLive(): Int
 
     /** Live events ever logged for one tracker (what deleting that tracker would wipe). */
     @Query("SELECT COUNT(*) FROM event WHERE trackerId = :trackerId AND deleted = 0")
-    suspend fun countForTracker(trackerId: String): Int
+    abstract suspend fun countForTracker(trackerId: String): Int
 
     @Query("SELECT COUNT(*) FROM event WHERE synced = 0 AND " + LIVE_TRACKER)
-    suspend fun countUnsynced(): Int
+    abstract suspend fun countUnsynced(): Int
 
     @Query("UPDATE event SET synced = 1 WHERE id IN (:ids)")
-    suspend fun markSynced(ids: List<String>)
+    abstract suspend fun markSynced(ids: List<String>)
 
     /**
      * Live events of [trackerId] whose *local* time (UTC timestamp plus the event's own stored
@@ -193,7 +193,7 @@ interface EventDao {
             "AND timestampUtc + utcOffsetMinutes * 60000 >= :localFromMs " +
             "AND timestampUtc + utcOffsetMinutes * 60000 < :localToMs",
     )
-    fun observeCountInLocalRange(
+    abstract fun observeCountInLocalRange(
         trackerId: String,
         localFromMs: Long,
         localToMs: Long,
@@ -210,8 +210,67 @@ interface EventDao {
             "AND timestampUtc + utcOffsetMinutes * 60000 < :localToMs " +
             "ORDER BY timestampUtc DESC, createdAt DESC, id DESC",
     )
-    fun observeEventsInLocalRange(
+    abstract fun observeEventsInLocalRange(
         localFromMs: Long,
         localToMs: Long,
     ): Flow<List<Event>>
+
+    /**
+     * Live events matching a history filter, newest first (ties broken by creation time, then id).
+     * [allTrackers] true ignores [trackerIds]; a null bound is open; both bounds are inclusive.
+     */
+    @Query(
+        "SELECT * FROM event WHERE deleted = 0 AND " + LIVE_TRACKER + " " +
+            "AND (:allTrackers = 1 OR trackerId IN (:trackerIds)) " +
+            "AND (:fromMs IS NULL OR timestampUtc >= :fromMs) AND (:toMs IS NULL OR timestampUtc <= :toMs) " +
+            "ORDER BY timestampUtc DESC, createdAt DESC, id DESC LIMIT :limit",
+    )
+    abstract fun observeHistory(
+        allTrackers: Boolean,
+        trackerIds: List<String>,
+        fromMs: Long?,
+        toMs: Long?,
+        limit: Int,
+    ): Flow<List<Event>>
+
+    @Query(
+        "SELECT COUNT(*) FROM event WHERE deleted = 0 AND " + LIVE_TRACKER + " " +
+            "AND (:allTrackers = 1 OR trackerId IN (:trackerIds)) " +
+            "AND (:fromMs IS NULL OR timestampUtc >= :fromMs) AND (:toMs IS NULL OR timestampUtc <= :toMs)",
+    )
+    abstract fun observeHistoryCount(
+        allTrackers: Boolean,
+        trackerIds: List<String>,
+        fromMs: Long?,
+        toMs: Long?,
+    ): Flow<Int>
+
+    /** Ids of every live event the filter matches (what "select all" selects). */
+    @Query(
+        "SELECT id FROM event WHERE deleted = 0 AND " + LIVE_TRACKER + " " +
+            "AND (:allTrackers = 1 OR trackerId IN (:trackerIds)) " +
+            "AND (:fromMs IS NULL OR timestampUtc >= :fromMs) AND (:toMs IS NULL OR timestampUtc <= :toMs) " +
+            "ORDER BY timestampUtc DESC, createdAt DESC, id DESC",
+    )
+    abstract suspend fun historyIds(
+        allTrackers: Boolean,
+        trackerIds: List<String>,
+        fromMs: Long?,
+        toMs: Long?,
+    ): List<String>
+
+    @Query("UPDATE event SET deleted = 1, synced = 0, updatedAt = :now WHERE id IN (:ids) AND deleted = 0")
+    abstract suspend fun markManyDeleted(
+        ids: List<String>,
+        now: Long,
+    ): Int
+
+    /** Soft-deletes many events in one transaction (chunked below SQLite's variable limit). Returns how many changed. */
+    @Transaction
+    open suspend fun markDeletedChunked(
+        ids: Collection<String>,
+        now: Long,
+    ): Int = ids.distinct().chunked(DELETE_CHUNK).sumOf { markManyDeleted(it, now) }
 }
+
+private const val DELETE_CHUNK = 500

@@ -54,4 +54,19 @@ interface TrackkyData {
     fun todayEvents(): Flow<List<Event>>
 
     suspend fun deleteEvent(eventId: String): Event?
+
+    /** The first [limit] live events matching [query], newest first. Archived trackers' events included. */
+    fun history(
+        query: EventQuery,
+        limit: Int,
+    ): Flow<List<Event>>
+
+    /** How many live events [query] matches. */
+    fun historyCount(query: EventQuery): Flow<Int>
+
+    /** Ids of every live event [query] matches, newest first. */
+    suspend fun historyIds(query: EventQuery): List<String>
+
+    /** Soft-deletes the given events in one transaction; they sync as deletes. Returns how many were live. */
+    suspend fun deleteEvents(eventIds: Collection<String>): Int
 }

@@ -27,7 +27,9 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import se.trackky.AppContainer
+import se.trackky.Clock
 import se.trackky.R
+import se.trackky.SystemClock
 import se.trackky.data.TrackkyData
 import se.trackky.diagnostics.DiagnosticsSource
 import se.trackky.diagnostics.EmptyDiagnostics
@@ -94,6 +96,7 @@ fun TrackkyNavHost(
     onRouteHandled,
     container.diagnostics,
     container.sync,
+    container.clock,
 )
 
 @Composable
@@ -105,6 +108,7 @@ fun TrackkyNavHost(
     onRouteHandled: () -> Unit = {},
     diagnostics: DiagnosticsSource = remember { EmptyDiagnostics },
     sync: SyncServices? = null,
+    clock: Clock = SystemClock,
 ) {
     val nav = rememberNavController()
     LaunchedEffect(openRoute) {
@@ -135,7 +139,7 @@ fun TrackkyNavHost(
             composable(Routes.MAIN) {
                 MainRoute(data = data, onNavigate = { route -> nav.navigate(route) })
             }
-            composable(Routes.HISTORY) { HistoryRoute(data) }
+            composable(Routes.HISTORY) { HistoryRoute(data, clock) }
             composable(
                 Routes.SETTINGS_PATTERN,
                 arguments =
