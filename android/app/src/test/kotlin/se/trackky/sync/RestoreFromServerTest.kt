@@ -13,7 +13,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 /**
- * Moving from the debug app to the release app (docs/android-release.md): a brand new database plus one
+ * Moving from the debug app to the release app (backlog/docs/android-release.md): a brand new database plus one
  * full pull from the server must bring back trackers (order, archived and deleted state) and events.
  */
 @RunWith(RobolectricTestRunner::class)

@@ -66,7 +66,7 @@ func TestBackupRestore(t *testing.T) {
 		fail("server not reachable through Caddy: %v", err)
 	}
 
-	// The command docs/pi-setup.md gives for Caddy's root CA fingerprint must work.
+	// The command backlog/docs/pi-setup.md gives for Caddy's root CA fingerprint must work.
 	pem := s.mustDC(time.Minute, "exec", "-T", "caddy", "cat", "/data/caddy/pki/authorities/local/root.crt")
 	if fp, err := certFingerprint(pem); err != nil {
 		t.Errorf("Caddy root CA fingerprint not readable: %v", err)

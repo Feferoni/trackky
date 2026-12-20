@@ -1,4 +1,4 @@
--- Tracker tombstones. A deleted tracker is final (see docs/api.md); its events are tombstoned
+-- Tracker tombstones. A deleted tracker is final (see backlog/docs/api.md); its events are tombstoned
 -- with it. Rows older than TOMBSTONE_RETENTION_DAYS are purged by the nightly cleanup, which
 -- finds them through (deleted, updated_at).
 

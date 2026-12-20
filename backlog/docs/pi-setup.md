@@ -1,3 +1,8 @@
+---
+id: doc-003
+title: Raspberry Pi setup
+created_date: '2026-12-20T14:30:00Z'
+---
 # Raspberry Pi setup
 
 Runbook for running trackky (Caddy + server + Grafana) on a Raspberry Pi 4/5 with Raspberry

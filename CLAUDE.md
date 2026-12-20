@@ -15,8 +15,9 @@ data. Everything runs on the home LAN via docker-compose (`deploy/`) behind Cadd
 - `.env` (git-ignored, mode 600) secrets and deploy settings for the local stack; `.env.example` documents
   every key. On the Pi it is `$PI_REPO/deploy/.env` (the stack runs from the checkout's `deploy/`; setup never moves or regenerates it). mise never loads it.
 - `contract/` shared JSON fixtures for the sync API, checked by Go AND Kotlin tests
-- `backlog/` the tasks (Backlog.md, one Markdown file per task; change them only through the `backlog` CLI);
-  `docs/api.md` the sync API spec; `docs/pi-setup.md` the Pi runbook;
+- `backlog/` the tasks (Backlog.md, one Markdown file per task; change tasks only through the `backlog` CLI);
+  `backlog/docs/` the docs, shown on the board too: `api.md` the sync API spec, `pi-setup.md` the Pi runbook,
+  `android-release.md` (edit them as normal files; keep the short header block at the top);
   `e2e/` Go end-to-end tests (build tag `e2e`, `mise run docker:test`); `scripts/` the pre-push hook
 - `mise.toml` pinned tools (go, java 21, shellcheck, staticcheck, govulncheck), non-secret settings
   (`ANDROID_HOME`, `PI_REPO` = the Pi's checkout, `PI_SSH`) and all tasks; personal overrides in git-ignored `mise.local.toml`
@@ -76,7 +77,7 @@ Work only on files in scope. If a task needs something out of scope, stop and sa
   tests under `capped` with an explicit `-timeout`.
 - Inject time (`Clock` interface in Go and Kotlin). No sleeps, no dependence on the real
   date or the machine's time zone in tests.
-- Sync API changes update `docs/api.md` and the `contract/` fixtures in the same change.
+- Sync API changes update `backlog/docs/api.md` and the `contract/` fixtures in the same change.
 - Test failure paths (offline, wrong token, server down, duplicates, malformed input),
   not only the happy path.
 - Go: table-driven tests, `go test -race ./...`, `go vet`, `staticcheck`, `govulncheck`.

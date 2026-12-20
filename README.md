@@ -12,7 +12,7 @@ visualizes the data. Everything runs via docker-compose behind Caddy (TLS).
 - `tools/trk/` the Go build, deploy and developer tool (tested; replaces the old shell scripts)
 - `contract/` shared JSON fixtures checked by Go and Kotlin tests
 - `backlog/` the task board ([Backlog.md](https://github.com/MrLesk/Backlog.md)): one Markdown file per task
-- `docs/` API spec, Pi runbook, release notes
+- `backlog/docs/` the docs: sync API spec (`api.md`), Pi runbook (`pi-setup.md`), release app (`android-release.md`)
 - `e2e/` Go end-to-end tests of the compose stack (build tag `e2e`); `scripts/` the pre-push hook
 
 ## Setup: what goes where
@@ -90,8 +90,8 @@ After editing it, run `mise run pi:deploy` from the PC so the stack picks the ch
 | run all tests | PC | `mise run test` (unit) or `mise run ci` (adds lint and docker e2e) |
 | open the dashboards | browser | `https://<TRACKKY_HOST>:<HTTPS_PORT>/`, login `admin` |
 
-Details, including backups and restore, Tailscale and troubleshooting, are in [docs/pi-setup.md](docs/pi-setup.md). The
-release app is covered in [docs/android-release.md](docs/android-release.md).
+Details, including backups and restore, Tailscale and troubleshooting, are in [backlog/docs/pi-setup.md](backlog/docs/pi-setup.md). The
+release app is covered in [backlog/docs/android-release.md](backlog/docs/android-release.md).
 
 ## Tasks
 
@@ -100,7 +100,7 @@ mise tasks                      # every task, grouped by where it acts (server:,
 mise run test                   # unit tests: server, Android, tools
 mise run ci                     # lint + test + docker e2e tests
 mise run env:gen                # write .env with fresh secrets
-mise run pi:setup               # first time: prepare the Pi (see docs/pi-setup.md)
+mise run pi:setup               # first time: prepare the Pi (see backlog/docs/pi-setup.md)
 mise run pi:deploy              # build arm64 images here, ship them, start them, check health
 ./scripts/install-hooks.sh      # run `mise run test` before every git push
 ```

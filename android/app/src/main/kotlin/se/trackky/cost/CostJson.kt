@@ -8,7 +8,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /**
- * The JSON of fields and cost formulas, exactly as in `docs/api.md`: used on the wire and, as text, in Room.
+ * The JSON of fields and cost formulas, exactly as in `backlog/docs/api.md`: used on the wire and, as text, in Room.
  * Parsing is strict and returns null for anything that is not that shape.
  */
 object CostJson {

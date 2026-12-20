@@ -7,7 +7,7 @@ import se.trackky.data.Event
 import se.trackky.data.Tracker
 
 /**
- * A tiny in-memory sync server with the real rules of docs/api.md: last-write-wins on `updatedAt` (a tie keeps
+ * A tiny in-memory sync server with the real rules of backlog/docs/api.md: last-write-wins on `updatedAt` (a tie keeps
  * the stored row), a tracker tombstone is final and tombstones all of the tracker's events, a client's own writes
  * are not echoed. Several devices can share one instance (each MockWebServer gets it as its dispatcher).
  */

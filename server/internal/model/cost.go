@@ -9,7 +9,7 @@ import (
 	"unicode/utf8"
 )
 
-// Limits for tracker fields, cost formulas and stamped costs (task 043; see docs/api.md).
+// Limits for tracker fields, cost formulas and stamped costs (task 043; see backlog/docs/api.md).
 const (
 	MaxFields         = 10
 	MaxFieldNameRunes = 40

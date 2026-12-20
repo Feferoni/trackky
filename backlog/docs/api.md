@@ -1,3 +1,8 @@
+---
+id: doc-002
+title: Sync API
+created_date: '2026-12-20T14:30:00Z'
+---
 # trackky sync API
 
 Version 1. Implemented by `server/`; the same JSON fixtures in `contract/` are checked by

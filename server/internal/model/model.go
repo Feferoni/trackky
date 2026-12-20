@@ -1,4 +1,4 @@
-// Package model holds the wire types of the sync API (see docs/api.md) and the small
+// Package model holds the wire types of the sync API (see backlog/docs/api.md) and the small
 // format helpers shared by the api and store packages.
 package model
 

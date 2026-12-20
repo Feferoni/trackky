@@ -17,7 +17,7 @@ import (
 	"github.com/feferoni/trackky/server/internal/model"
 )
 
-// Validation limits (see docs/api.md).
+// Validation limits (see backlog/docs/api.md).
 const (
 	MaxEventsPerRequest   = 5000
 	MaxTrackersPerRequest = 500

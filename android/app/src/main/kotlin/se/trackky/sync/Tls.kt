@@ -30,7 +30,7 @@ import javax.net.ssl.X509TrustManager
 
 /**
  * SHA-256 of the DER certificate, formatted exactly like `openssl x509 -noout -fingerprint -sha256`
- * prints it after `SHA256 Fingerprint=`: uppercase hex pairs separated by colons. docs/pi-setup.md
+ * prints it after `SHA256 Fingerprint=`: uppercase hex pairs separated by colons. backlog/docs/pi-setup.md
  * tells the user to compare this string with the Pi's output.
  */
 object Fingerprint {
@@ -147,7 +147,7 @@ class Discovery(
     val root: X509Certificate?,
 )
 
-/** The server's root CA is served here, unauthenticated (deploy/Caddyfile, docs/api.md). */
+/** The server's root CA is served here, unauthenticated (deploy/Caddyfile, backlog/docs/api.md). */
 const val ROOT_PATH = "/trackky-ca.crt"
 
 /** The most the app reads from [ROOT_PATH]; a root certificate is about 0.5 KB. */

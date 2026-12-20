@@ -61,7 +61,7 @@ sealed interface SetupLinkResult {
 
 /**
  * The one parser of `trackky://setup?v=1&url=<urlencoded https://host:port>&token=<64 hex>&ca=<64 hex>[&remote=<host[:port]>]`
- * (format documented in docs/pi-setup.md). Strict: an unknown version, a missing, repeated or extra field,
+ * (format documented in backlog/docs/pi-setup.md). Strict: an unknown version, a missing, repeated or extra field,
  * a malformed token or fingerprint, or a url that is not a bare https origin is rejected.
  * `http://` is accepted only for a private address and only when the link has no `ca` (nothing to pin
  * over http); whether plain http is switched on is checked again when the setup is applied.

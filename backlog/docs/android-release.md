@@ -1,3 +1,8 @@
+---
+id: doc-004
+title: Android release app
+created_date: '2026-12-20T14:30:00Z'
+---
 # Android release build
 
 A signed, minified (R8) build that is installed on the phone for daily use. The debug build stays for development and
@@ -59,7 +64,7 @@ Android refuses to install over it. The server holds all data, so move over with
    variant is `se.trackky.debug` and does not conflict.)
 3. `mise run android:install:release`.
 4. Set up the release app: scan the QR from `mise run pi:qr`, or `trk android setup --release`, or enter the address,
-   token and certificate by hand (see `docs/pi-setup.md`).
+   token and certificate by hand (see `backlog/docs/pi-setup.md`).
 5. Sync. The first sync has no cursor, so it pulls every tracker (order, hidden and deleted state) and every event
    back, and downloads the custom icons afterwards. `RestoreFromServerTest` covers the pull into an empty database.
    Check the tracker list and today's counts against what you remember.

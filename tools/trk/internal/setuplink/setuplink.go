@@ -1,5 +1,5 @@
 // Package setuplink builds the trackky://setup link that carries the server address, the API
-// token and the root CA fingerprint to the phone (see docs/pi-setup.md for the format).
+// token and the root CA fingerprint to the phone (see backlog/docs/pi-setup.md for the format).
 package setuplink
 
 import (

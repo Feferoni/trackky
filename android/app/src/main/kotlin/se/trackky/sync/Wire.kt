@@ -26,7 +26,7 @@ data class WireField(
     val value: String,
 )
 
-/** The JSON shapes of `docs/api.md`. Field names are the wire names; `contract/` fixtures pin them. */
+/** The JSON shapes of `backlog/docs/api.md`. Field names are the wire names; `contract/` fixtures pin them. */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class WireTracker(
