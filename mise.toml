@@ -108,9 +108,14 @@ depends = ["tools:build"]
 run = "tools/trk/bin/trk docker logs"
 
 [tasks."docker:test"]
-description = "Docker tests: smoke test of the stack, then backup and restore (until task 027b)"
-depends = ["tools:build"]
-run = ["scripts/smoke.sh", "scripts/test-backup.sh"]
+description = "Go end-to-end tests of the real compose stack (builds the images; several minutes)"
+dir = "e2e"
+run = "go test -tags e2e -count=1 -timeout 25m ./..."
+
+[tasks."e2e:lint"]
+description = "go vet and staticcheck on the e2e tests (build tag e2e)"
+dir = "e2e"
+run = ["go vet -tags e2e ./...", "staticcheck -tags e2e ./..."]
 
 [tasks."pi:setup"]
 description = "First-time Pi setup over ssh: checks, directory, .env (migrates the old one), backup timer"
@@ -153,8 +158,8 @@ depends = ["tools:build"]
 run = "tools/trk/bin/trk dev deps"
 
 [tasks."scripts:lint"]
-description = "shellcheck on the remaining scripts (scripts/*.sh)"
-run = "shellcheck scripts/*.sh scripts/hooks/pre-push"
+description = "shellcheck on the git hook scripts"
+run = "shellcheck scripts/install-hooks.sh scripts/hooks/pre-push"
 
 [tasks."build"]
 description = "Build everything: server, trk, Android debug APK, local images"
@@ -165,8 +170,8 @@ description = "Unit tests of the server, Android and trk"
 depends = ["server:test", "android:test", "tools:test"]
 
 [tasks."lint"]
-description = "Lint the server, Android, trk and the remaining shell scripts"
-depends = ["server:lint", "android:lint", "tools:lint", "scripts:lint"]
+description = "Lint the server, Android, trk, the e2e tests and the remaining shell scripts"
+depends = ["server:lint", "android:lint", "tools:lint", "e2e:lint", "scripts:lint"]
 
 [tasks."ci"]
 description = "lint, test, then the docker tests"

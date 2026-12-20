@@ -1,0 +1,361 @@
+//go:build e2e
+
+package e2e
+
+import (
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+const (
+	firstRequestID = "9b2e5c1a-3f4d-4a6b-8c7d-1e2f3a4b5c6d"
+	secondEventID  = "e0000002-0000-4000-8000-000000000001"
+	// A fixed local timestamp, UTC+2: the event's local hour is 12.
+	secondEventTS = "2026-12-15T10:30:00.000Z"
+)
+
+// TestStack is the smoke test of the whole stack (Caddy, server, Grafana) on a throwaway project.
+// The checks share one running stack, in order; the rate-limit check is last because it blocks
+// this client's IP for a minute.
+func TestStack(t *testing.T) {
+	s := newStack(t, "stack")
+	s.up()
+	t.Logf("project=%s https=%d http=%d", s.project, s.httpsPort, s.httpPort)
+
+	step := func(name string, fn func(t *testing.T)) {
+		if !t.Run(name, fn) {
+			s.dumpLogs("caddy", "trackky-server", "grafana")
+			t.FailNow()
+		}
+	}
+
+	step("server container healthy", func(t *testing.T) {
+		err := eventually(90*time.Second, func() error {
+			in, err := s.inspect("trackky-server")
+			if err != nil {
+				return err
+			}
+			if in.State.Health.Status != "healthy" {
+				return fmt.Errorf("health status %q", in.State.Health.Status)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	step("health over HTTPS through Caddy", func(t *testing.T) {
+		if err := s.waitStatus("/api/health", 200, 90*time.Second); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	step("second up on existing volumes (caddy-init regression)", func(t *testing.T) {
+		s.mustDC(5*time.Minute, "up", "-d")
+		if err := s.waitStatus("/api/health", 200, 90*time.Second); err != nil {
+			t.Fatalf("Caddy does not serve after the second up: %v\n%s", err, s.logs("caddy", "caddy-init"))
+		}
+	})
+
+	step("wrong token gets 401 with request ID echoed", func(t *testing.T) {
+		const rid = "0f8e7d6c-5b4a-4392-8170-6a5b4c3d2e1f"
+		r, err := s.sync(readContract(t, "sync_request.json"), tokenWrong, rid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Code != 401 {
+			t.Fatalf("want 401, got %s", r)
+		}
+		assertError(t, r, "unauthorized", rid)
+	})
+
+	step("sync of the contract fixture", func(t *testing.T) {
+		r, err := s.sync(readContract(t, "sync_request.json"), "", firstRequestID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Code != 200 {
+			t.Fatalf("want 200, got %s", r)
+		}
+		if got := r.Header.Get("X-Request-ID"); got != firstRequestID {
+			t.Errorf("X-Request-ID echoed as %q, want %q", got, firstRequestID)
+		}
+		h, err := s.health()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h.Counts.Events == 0 {
+			t.Errorf("synced data not visible in /api/health counts: %+v", h.Counts)
+		}
+	})
+
+	step("port 80 only redirects to HTTPS", func(t *testing.T) {
+		r, err := doReq("GET", "http://127.0.0.1:"+strconv.Itoa(s.httpPort)+"/", nil, nil, "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		loc := r.Header.Get("Location")
+		if (r.Code != 301 && r.Code != 308) || !strings.HasPrefix(loc, "https://127.0.0.1:") {
+			t.Fatalf("want 301/308 to https://127.0.0.1:..., got %d %q", r.Code, loc)
+		}
+	})
+
+	step("Grafana reachable through Caddy", func(t *testing.T) {
+		if err := s.waitStatus("/login", 200, 90*time.Second); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	step("Grafana provisioning", func(t *testing.T) {
+		err := eventually(60*time.Second, func() error {
+			r, err := s.gGet("/api/datasources")
+			if err != nil || r.Code != 200 {
+				return fmt.Errorf("datasources: %v %s", err, r)
+			}
+			var ds []struct{ UID, Type string }
+			if err := json.Unmarshal(r.Body, &ds); err != nil {
+				return err
+			}
+			for _, d := range ds {
+				if d.UID == dsUID && d.Type == "frser-sqlite-datasource" {
+					return nil
+				}
+			}
+			return fmt.Errorf("datasource %s of type frser-sqlite-datasource not listed: %s", dsUID, r)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = eventually(60*time.Second, func() error {
+			r, err := s.gGet("/api/dashboards/uid/trackky")
+			if err != nil || r.Code != 200 || !strings.Contains(string(r.Body), `"title":"trackky"`) {
+				return fmt.Errorf("dashboard: %v %s", err, r)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := s.gGet("/api/frontend/settings")
+		if err != nil || !strings.Contains(string(r.Body), `"frser-sqlite-datasource"`) {
+			t.Errorf("SQLite plugin not installed in Grafana: %v %s", err, r)
+		}
+		anon, err := doReq("GET", s.base+"/api/datasources", nil, nil, "", "")
+		if err != nil || anon.Code != 401 {
+			t.Errorf("Grafana API must require login, got %v %s", err, anon)
+		}
+	})
+
+	step("datasource sees the synced data", func(t *testing.T) {
+		// The fixture holds 2 non-deleted events.
+		n, err := s.gNumber("select count(*) from events_local")
+		if err != nil || n != 2 {
+			t.Fatalf("events_local count = %v (%v), want 2", n, err)
+		}
+		if n, err = s.gNumber("select count(*) from daily_counts"); err != nil || n < 1 {
+			t.Fatalf("daily_counts count = %v (%v), want >= 1", n, err)
+		}
+	})
+
+	step("every dashboard panel query runs against the current schema", func(t *testing.T) {
+		names, targets, err := s.dashboardTargets()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(targets) < 8 {
+			t.Fatalf("found only %d panel queries in the dashboard, expected at least 8", len(targets))
+		}
+		// The dashboard variable's own query too.
+		r, err := s.gGet("/api/dashboards/uid/trackky")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var d struct {
+			Dashboard struct {
+				Templating struct {
+					List []struct{ Name, Query string } `json:"list"`
+				} `json:"templating"`
+			} `json:"dashboard"`
+		}
+		if err := json.Unmarshal(r.Body, &d); err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range d.Dashboard.Templating.List {
+			if q := v.Query; q != "" {
+				names = append(names, "variable "+v.Name)
+				targets = append(targets, map[string]any{"queryText": q, "rawQueryText": q, "queryType": "table"})
+			}
+		}
+		for i, tg := range targets {
+			res, raw, err := s.gQuery(tg)
+			if err != nil {
+				t.Errorf("%s: %v", names[i], err)
+				continue
+			}
+			a, ok := res.Results["A"]
+			switch {
+			case raw.Code != 200 || !ok:
+				t.Errorf("%s: %s", names[i], raw)
+			case a.Error != "":
+				t.Errorf("%s: query error: %s\n%v", names[i], a.Error, tg["queryText"])
+			case len(a.Frames) == 0:
+				t.Errorf("%s: no data frame returned", names[i])
+			}
+		}
+		t.Logf("%d dashboard queries ran", len(targets))
+	})
+
+	step("new event visible in Grafana right away", func(t *testing.T) {
+		body := fmt.Sprintf(`{"device_id":%q,"trackers":[],"events":[{"id":%q,"tracker_id":"a1f3c2d4-6b57-4e89-9c01-3d5e7f9a1b23","timestamp_utc":%q,"utc_offset_minutes":120,"source":"app","deleted":false,"created_at":%q,"updated_at":%q}]}`,
+			deviceA, secondEventID, secondEventTS, secondEventTS, secondEventTS)
+		r, err := s.sync([]byte(body), "", "")
+		if err != nil || r.Code != 200 {
+			t.Fatalf("second sync: %v %s", err, r)
+		}
+		// WAL database held open by the server, read-only mount in Grafana, no restart.
+		if n, err := s.gNumber("select count(*) from events_local"); err != nil || n != 3 {
+			t.Fatalf("events_local count = %v (%v), want 3", n, err)
+		}
+		if h, err := s.gNumber("select hour from events_local where id = '" + secondEventID + "'"); err != nil || h != 12 {
+			t.Fatalf("hour of the UTC+2 event = %v (%v), want 12", h, err)
+		}
+	})
+
+	step("Grafana cannot write to the database", func(t *testing.T) {
+		_, raw, err := s.gSQL("delete from events")
+		if err != nil {
+			t.Fatal(err)
+		}
+		low := strings.ToLower(string(raw.Body))
+		if !strings.Contains(low, "readonly") && !strings.Contains(low, "read-only") && !strings.Contains(low, "read only") {
+			t.Errorf("delete through Grafana was not refused as read-only: %s", raw)
+		}
+		h, err := s.health()
+		if err != nil || h.Counts.Events != 3 {
+			t.Errorf("server events after the attempted delete = %+v (%v), want 3", h.Counts, err)
+		}
+	})
+
+	step("hardening of the running containers", func(t *testing.T) {
+		for _, svc := range []string{"caddy", "trackky-server", "grafana"} {
+			in, err := s.inspect(svc)
+			if err != nil {
+				t.Errorf("%s: %v", svc, err)
+				continue
+			}
+			hc := in.HostConfig
+			if !hc.ReadonlyRootfs {
+				t.Errorf("%s: rootfs is not read-only", svc)
+			}
+			if !contains(hc.SecurityOpt, "no-new-privileges:true") && !contains(hc.SecurityOpt, "no-new-privileges") {
+				t.Errorf("%s: no-new-privileges missing (%v)", svc, hc.SecurityOpt)
+			}
+			if !contains(hc.CapDrop, "ALL") {
+				t.Errorf("%s: cap_drop ALL missing (%v)", svc, hc.CapDrop)
+			}
+			if svc == "caddy" {
+				if len(hc.CapAdd) != 0 {
+					t.Errorf("caddy: has cap_add %v", hc.CapAdd)
+				}
+				if len(hc.PortBindings) == 0 {
+					t.Errorf("caddy: publishes no ports")
+				}
+			} else if len(hc.PortBindings) != 0 {
+				t.Errorf("%s: publishes ports %v", svc, hc.PortBindings)
+			}
+			// Data volume: read-write for the server, read-only for Grafana.
+			for _, m := range in.Mounts {
+				if m.Destination == "/data" && svc == "trackky-server" && !m.RW {
+					t.Errorf("trackky-server: /data is read-only")
+				}
+				if m.Destination == "/data" && svc == "grafana" && m.RW {
+					t.Errorf("grafana: /data is read-write")
+				}
+			}
+		}
+		// Non-root: every process in every long-running container has a non-zero uid.
+		for _, svc := range []string{"caddy", "trackky-server", "grafana"} {
+			out, err := runCmdTimeout(time.Minute, cmdSpec{Name: "docker", Args: []string{"top", s.cid(svc), "-eo", "pid,uid"}})
+			if err != nil {
+				t.Errorf("%s: docker top: %v\n%s", svc, err, out)
+				continue
+			}
+			lines := strings.Split(strings.TrimSpace(out), "\n")
+			if len(lines) < 2 {
+				t.Errorf("%s: no processes listed", svc)
+			}
+			for _, l := range lines[1:] {
+				f := strings.Fields(l)
+				if len(f) != 2 || f[1] == "0" {
+					t.Errorf("%s: process runs as root or is unparsable: %q", svc, l)
+				}
+			}
+		}
+	})
+
+	step("auth failures are rate limited (429)", func(t *testing.T) {
+		// 5 auth failures per IP per minute are allowed; earlier checks already used some.
+		body := readContract(t, "sync_request.json")
+		first429 := -1
+		for i := 0; i < 10; i++ {
+			r, err := s.sync(body, tokenWrong, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r.Code == 429 {
+				first429 = i
+				if r.Header.Get("Retry-After") == "" {
+					t.Error("429 without Retry-After")
+				}
+				assertError(t, r, "rate_limited", "")
+				break
+			}
+			if r.Code != 401 {
+				t.Fatalf("attempt %d: want 401 or 429, got %s", i, r)
+			}
+		}
+		if first429 < 0 {
+			t.Fatal("no 429 after 10 wrong-token attempts")
+		}
+		// Blocked for the rest of the minute, even with the right token.
+		r, err := s.sync(body, "", "")
+		if err != nil || r.Code != 429 {
+			t.Errorf("right token while blocked: %v %s, want 429", err, r)
+		}
+	})
+}
+
+func contains(list []string, want string) bool {
+	for _, v := range list {
+		if v == want {
+			return true
+		}
+	}
+	return false
+}
+
+// assertError checks the JSON error body {error, code, request_id}; wantRID "" only requires one.
+func assertError(t *testing.T, r httpResp, code, wantRID string) {
+	t.Helper()
+	var e struct{ Error, Code, RequestID string }
+	var raw map[string]string
+	if err := json.Unmarshal(r.Body, &raw); err != nil {
+		t.Errorf("error body is not JSON: %s", r)
+		return
+	}
+	e.Error, e.Code, e.RequestID = raw["error"], raw["code"], raw["request_id"]
+	if e.Error == "" || e.Code != code {
+		t.Errorf("error body %s: want code %q and a message", r, code)
+	}
+	if wantRID != "" && e.RequestID != wantRID {
+		t.Errorf("error body request_id = %q, want %q", e.RequestID, wantRID)
+	}
+	if wantRID == "" && e.RequestID == "" {
+		t.Errorf("error body has no request_id: %s", r)
+	}
+}

@@ -16,7 +16,7 @@ data. Everything runs on the home LAN via docker-compose (`deploy/`) behind Cadd
   every key. On the Pi it is `$PI_DIR/.env`. mise never loads it.
 - `contract/` shared JSON fixtures for the sync API, checked by Go AND Kotlin tests
 - `docs/api.md` the sync API spec; `docs/tasks/` task files; `docs/pi-setup.md` the Pi runbook;
-  `scripts/` the docker smoke and backup tests (replaced by Go tests in task 027b) and the pre-push hook
+  `e2e/` Go end-to-end tests (build tag `e2e`, `mise run docker:test`); `scripts/` the pre-push hook
 - `mise.toml` pinned tools (go, java 21, shellcheck, staticcheck, govulncheck), non-secret settings
   (`ANDROID_HOME`, `PI_DIR`, `PI_REPO`, `PI_SSH`) and all tasks; personal overrides in git-ignored `mise.local.toml`
 
@@ -58,7 +58,10 @@ Work only on files in scope. If a task needs something out of scope, stop and sa
 ### Testing
 - A task is done only when its tests exist, pass, and its Verify commands exercise the new
   behavior. A bug fix starts with a failing test.
-- `mise run test` runs the unit suites (server, Android, tools); `mise run ci` adds lint and the docker tests.
+- `mise run test` runs the unit suites (server, Android, tools); `mise run ci` adds lint and the
+  docker tests. `mise run docker:test` runs `e2e/` (real compose stack per test: own project name,
+  ports and temp env; builds the images, needs Docker; `-tags e2e`). No test logic in shell. Run Go
+  tests under `capped` with an explicit `-timeout`.
 - Inject time (`Clock` interface in Go and Kotlin). No sleeps, no dependence on the real
   date or the machine's time zone in tests.
 - Sync API changes update `docs/api.md` and the `contract/` fixtures in the same change.

@@ -189,7 +189,7 @@ data volume with a one-shot container, removes stale `-wal`/`-shm` files, starts
 waits for it to report healthy. Apps keep their local data and simply sync again.
 
 Tests: the Go tests of `tools/trk` (`mise run tools:test`) and the docker test
-`scripts/test-backup.sh` (seed, backup, delete DB, restore, compare row counts; `mise run docker:test`).
+`e2e/backup_e2e_test.go` (seed, backup, delete DB, restore, compare row counts; `mise run docker:test`).
 
 ## 9. Local stack on the PC
 

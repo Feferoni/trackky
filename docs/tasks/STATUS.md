@@ -17,6 +17,7 @@ Last updated 2026-12-19 (after task 010). Task specs are in this folder; project
 | 012 pi-setup | b27745b | `docs/pi-setup.md`, backup/restore scripts, systemd backup timer, `gen-env.sh`. |
 | 011 android-diagnostics | 59fb9fe | Timber rolling log, Diagnostics screen, share via FileProvider. |
 | 010 android-sync | a5bdf48 | okhttp 5.5.1, tink-android 1.24.0, kotlinx-serialization 1.13.0. Settings screen pins the LAST cert of the served chain. Open issue: Caddy usually does not send its root, so the app would pin the rotating intermediate (needs a follow-up task). R8 release not run on a device. |
+| 027b go-e2e-tests | (see git log) | `e2e/` (own module, build tag `e2e`, stdlib only) replaces `smoke.sh`/`test-backup.sh`; `mise run docker:test` builds the images once and runs `TestEnvGen`, `TestComposeConfigRequiredVariables`, `TestStack`, `TestBackupRestore` (~1-2 min, one compose project and port set each, `down -v` on cleanup/Ctrl-C/timeout). `e2e:lint` is part of `lint`. |
 
 ## Next, in order
 1. Fix root-CA pinning (Caddy does not send its root; see 010 notes). Proposed: 014 pi-install script, 015 android build/install script.
@@ -31,7 +32,7 @@ Last updated 2026-12-19 (after task 010). Task specs are in this folder; project
 - Docker 29 works without sudo (docker.io, compose v2, buildx; no QEMU, so arm64 images are cross-compiled).
 - Permission rules deny reading `**/.env` and `**/.env.*`, and that includes the root `.env.example`. The user edits that file; agents may only write it.
 - Build and deploy (task 027a): `tools/trk` (Go) is the one tool; `mise run pi:setup` once, then `mise run pi:deploy` builds arm64 images on the PC (no QEMU: both Dockerfiles cross-compile), ships them with `docker save | zstd | ssh`, and starts them on the Pi in `$PI_DIR` (default `~/trackky`, settings in `$PI_DIR/.env`, release tag in `release.env`). The Pi never builds. Local stack: `mise run docker:up` with the root `.env`. The local machine needs zstd and rsync for deploys (`dev:doctor` warns).
-- Run Go tests under memory caps (`capped go test ...` with `-timeout`).
+- Docker tests are Go (`e2e/`); no shell test harness remains. Run Go tests under memory caps (`capped go test ...` with `-timeout`).
 
 ## API details later tasks must respect (see docs/api.md)
 - Timestamps are RFC 3339 UTC with milliseconds (`…T12:34:56.789Z`). UUIDs are lowercase. Icon keys match `[a-z0-9_]{1,64}`.
