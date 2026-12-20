@@ -32,6 +32,7 @@ import se.trackky.sync.DefaultApiFactory
 import se.trackky.sync.ErrorKind
 import se.trackky.sync.Fingerprint
 import se.trackky.sync.SyncHarness
+import se.trackky.sync.SyncInterval
 import se.trackky.sync.SyncRunner
 import se.trackky.sync.SyncScheduler
 import se.trackky.sync.SyncServices
@@ -364,5 +365,165 @@ class SettingsViewModelTest {
     private companion object {
         const val HEALTH =
             """{"status":"ok","version":"1.0.0","commit":"abc","schema_version":2,"db_ok":true,"counts":{"trackers":0,"events":0,"sync_log":0}}"""
+    }
+
+    @Test
+    fun hostAndPort_composeTheAddress_andAnEmptyPortIsTheDefault() {
+        val vm = vm()
+        vm.onAddress("")
+        vm.onHost("192.168.1.50")
+        assertEquals("https://192.168.1.50", vm.state.value.address)
+        assertNull(vm.state.value.addressProblem)
+        vm.onPort("8443")
+        assertEquals("https://192.168.1.50:8443", vm.state.value.address)
+        vm.onPort("")
+        assertEquals("https://192.168.1.50", vm.state.value.address)
+    }
+
+    @Test
+    fun portProblems_areShown_andNonDigitsAreDropped() {
+        val vm = vm()
+        vm.onAddress("")
+        vm.onHost("pi.local")
+        vm.onPort("70000")
+        assertEquals(AddressProblem.BAD_PORT, vm.state.value.addressProblem)
+        vm.onPort("0")
+        assertEquals(AddressProblem.BAD_PORT, vm.state.value.addressProblem)
+        vm.onPort("84a43")
+        assertEquals("8443", vm.state.value.port)
+        assertNull(vm.state.value.addressProblem)
+        vm.onPort("70000")
+        vm.save()
+        assertEquals(Notice.AddressInvalid(AddressProblem.BAD_PORT), vm.state.value.notice)
+    }
+
+    @Test
+    fun aPastedUrlOrHostColonPort_isSplitOverTheFields() {
+        val vm = vm()
+        vm.onAddress("")
+        vm.onHost("https://pi.local:8443")
+        assertEquals(
+            Triple("https", "pi.local", "8443"),
+            Triple(vm.state.value.scheme, vm.state.value.host, vm.state.value.port),
+        )
+        vm.onHost("10.0.0.7:9000")
+        assertEquals(Pair("10.0.0.7", "9000"), Pair(vm.state.value.host, vm.state.value.port))
+        vm.onHost("10.0.0.7:") // still typing the port: the colon stays out of the field, host is kept as typed
+        assertEquals("10.0.0.7:", vm.state.value.host)
+    }
+
+    @Test
+    fun plainHttp_needsTheToggle_andSwitchingItOffGoesBackToHttps() {
+        val vm = vm()
+        vm.onAddress("")
+        vm.onAllowPlainHttp(false)
+        vm.onHost("192.168.1.50")
+        vm.onScheme("http")
+        assertEquals(AddressProblem.PLAIN_HTTP_OFF, vm.state.value.addressProblem)
+        vm.onAllowPlainHttp(true)
+        assertNull(vm.state.value.addressProblem)
+        vm.onHost("8.8.8.8")
+        assertEquals(AddressProblem.PLAIN_HTTP_NOT_PRIVATE, vm.state.value.addressProblem)
+        vm.onAllowPlainHttp(false)
+        assertEquals("https", vm.state.value.scheme)
+    }
+
+    @Test
+    fun anOldStoredUrl_isShownAsHostAndPort_withoutUserAction() {
+        h.prefs.updateSettings(SyncSettings("https://192.168.1.50:8443", false, true))
+        val s = vm().state.value
+        assertEquals(Triple("https", "192.168.1.50", "8443"), Triple(s.scheme, s.host, s.port))
+        h.prefs.updateSettings(SyncSettings("https://pi.local", false, true))
+        val t = vm().state.value
+        assertEquals(Pair("pi.local", ""), Pair(t.host, t.port))
+    }
+
+    @Test
+    fun changingHostOrPort_clearsPinAndCursor_butTheSameServerDoesNot() {
+        h.prefs.updateSettings(SyncSettings("https://192.168.1.50", false, true))
+        h.prefs.setCursor("c1")
+        h.pins.set(
+            HeldCertificate
+                .Builder()
+                .commonName("x")
+                .build()
+                .certificate,
+        )
+        val vm = vm()
+        vm.save()
+        assertEquals("c1", h.prefs.state.value.cursor)
+        vm.onPort("443") // explicit default port: same server
+        vm.save()
+        assertEquals("c1", h.prefs.state.value.cursor)
+        assertNotNull(h.pins.get())
+        vm.onPort("8443")
+        vm.save()
+        assertNull(h.prefs.state.value.cursor)
+        assertNull(h.pins.get())
+        assertEquals("https://192.168.1.50:8443", h.prefs.state.value.settings.address)
+        h.prefs.setCursor("c2")
+        h.pins.set(
+            HeldCertificate
+                .Builder()
+                .commonName("x")
+                .build()
+                .certificate,
+        )
+        vm.onHost("192.168.1.51")
+        vm.save()
+        assertNull(h.prefs.state.value.cursor)
+        assertNull(h.pins.get())
+    }
+
+    @Test
+    fun interval_isStoredAtOnce_andReschedulesThePeriodicWork() {
+        h.prefs.updateSettings(SyncSettings("https://192.168.1.50", false, true))
+        services.scheduler.settingsChanged(true)
+        val vm = vm()
+        assertEquals(SyncInterval.MIN_15, vm.state.value.interval)
+        vm.onInterval(SyncInterval.HOUR_6)
+        assertEquals(SyncInterval.HOUR_6, vm.state.value.interval)
+        assertEquals(SyncInterval.HOUR_6, h.prefs.state.value.settings.interval)
+        val wm = WorkManager.getInstance(context)
+        val periodic = wm.getWorkInfosForUniqueWork(SyncScheduler.PERIODIC).get().single { !it.state.isFinished }
+        assertEquals(
+            java.util.concurrent.TimeUnit.HOURS
+                .toMillis(6),
+            periodic.periodicityInfo!!.repeatIntervalMillis,
+        )
+        vm.onInterval(SyncInterval.MANUAL)
+        assertTrue(wm.getWorkInfosForUniqueWork(SyncScheduler.PERIODIC).get().all { it.state.isFinished })
+    }
+
+    @Test
+    fun theLog_hasTheHostAndIntervalChanges_butNeverTheToken() {
+        val lines = mutableListOf<String>()
+        val tree =
+            object : timber.log.Timber.Tree() {
+                override fun log(
+                    priority: Int,
+                    tag: String?,
+                    message: String,
+                    t: Throwable?,
+                ) {
+                    lines += message
+                }
+            }
+        timber.log.Timber.plant(tree)
+        try {
+            val vm = vm()
+            vm.onAllowPlainHttp(true)
+            vm.onScheme("http")
+            vm.onHost("192.168.1.77")
+            vm.onPort("8080")
+            vm.onToken(TEST_TOKEN)
+            vm.save()
+            vm.onInterval(SyncInterval.HOUR_1)
+            assertTrue(lines.toString(), lines.any { it.contains("host=192.168.1.77") })
+            assertTrue(lines.toString(), lines.any { it.contains("interval changed: 1h") })
+            assertTrue(lines.none { it.contains(TEST_TOKEN) })
+        } finally {
+            timber.log.Timber.uproot(tree)
+        }
     }
 }

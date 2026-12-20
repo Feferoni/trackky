@@ -30,9 +30,12 @@ class SyncScheduler(
     private val workManager: Lazy<WorkManager>,
 ) {
     /** Settings changed: schedule the periodic sync when on, cancel everything when off. */
-    fun settingsChanged(enabled: Boolean) {
+    fun settingsChanged(
+        enabled: Boolean,
+        interval: SyncInterval = SyncInterval.DEFAULT,
+    ) {
         if (enabled) {
-            ensurePeriodic()
+            applyInterval(interval)
             requestSync(ExistingWorkPolicy.REPLACE)
         } else {
             workManager.value.cancelUniqueWork(PERIODIC)
@@ -41,9 +44,12 @@ class SyncScheduler(
     }
 
     /** Process start: only touches WorkManager when sync is on. */
-    fun onAppStart(enabled: Boolean) {
+    fun onAppStart(
+        enabled: Boolean,
+        interval: SyncInterval = SyncInterval.DEFAULT,
+    ) {
         if (enabled) {
-            ensurePeriodic()
+            applyInterval(interval)
             requestSync(ExistingWorkPolicy.KEEP)
         }
     }
@@ -59,9 +65,23 @@ class SyncScheduler(
         workManager.value.enqueueUniqueWork(ONE_OFF, policy, request)
     }
 
-    private fun ensurePeriodic() {
+    /** The interval changed: only the periodic work is touched (no extra sync). Does nothing while sync is off. */
+    fun intervalChanged(
+        enabled: Boolean,
+        interval: SyncInterval,
+    ) {
+        if (enabled) applyInterval(interval)
+    }
+
+    /** Manual only cancels the periodic work; any other choice (re)schedules it, replacing the old period. */
+    private fun applyInterval(interval: SyncInterval) {
+        val minutes = interval.minutes
+        if (minutes == null) workManager.value.cancelUniqueWork(PERIODIC) else ensurePeriodic(minutes)
+    }
+
+    private fun ensurePeriodic(minutes: Long) {
         val request =
-            PeriodicWorkRequestBuilder<SyncWorker>(PERIOD_MINUTES, TimeUnit.MINUTES)
+            PeriodicWorkRequestBuilder<SyncWorker>(minutes, TimeUnit.MINUTES)
                 .setConstraints(constraints)
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, BACKOFF_SECONDS, TimeUnit.SECONDS)
                 .build()
@@ -73,7 +93,6 @@ class SyncScheduler(
     companion object {
         const val PERIODIC = "trackky-sync-periodic"
         const val ONE_OFF = "trackky-sync-now"
-        const val PERIOD_MINUTES = 15L
         const val BACKOFF_SECONDS = 30L
     }
 }

@@ -260,4 +260,77 @@ class SyncWorkTest {
         assertEquals("c1", second.since)
         assertEquals(2, h.server.requestCount)
     }
+
+    private fun periodMillis() =
+        infos(SyncScheduler.PERIODIC)
+            .single {
+                !it.state.isFinished
+            }.periodicityInfo!!
+            .repeatIntervalMillis
+
+    @Test
+    fun everyInterval_mapsToItsPeriodicRequest() {
+        val expected =
+            mapOf(
+                SyncInterval.MIN_15 to 15L,
+                SyncInterval.MIN_30 to 30L,
+                SyncInterval.HOUR_1 to 60L,
+                SyncInterval.HOUR_6 to 360L,
+            )
+        for ((interval, minutes) in expected) {
+            scheduler.settingsChanged(true, interval)
+            assertEquals(interval.key, TimeUnit.MINUTES.toMillis(minutes), periodMillis())
+        }
+    }
+
+    @Test
+    fun changingTheInterval_updatesTheSameUniqueWork_withoutAnExtraSync() {
+        scheduler.settingsChanged(true, SyncInterval.MIN_15)
+        val oneOffBefore = infos(SyncScheduler.ONE_OFF).map { it.id }
+        scheduler.intervalChanged(true, SyncInterval.HOUR_6)
+        assertEquals(TimeUnit.HOURS.toMillis(6), periodMillis())
+        assertEquals(1, infos(SyncScheduler.PERIODIC).filter { !it.state.isFinished }.size)
+        assertEquals(oneOffBefore, infos(SyncScheduler.ONE_OFF).map { it.id })
+    }
+
+    @Test
+    fun manual_cancelsThePeriodicWork_butKeepsTheOneOffSync() {
+        scheduler.settingsChanged(true, SyncInterval.MIN_30)
+        scheduler.intervalChanged(true, SyncInterval.MANUAL)
+        assertTrue(infos(SyncScheduler.PERIODIC).all { it.state == WorkInfo.State.CANCELLED })
+        scheduler.requestSync()
+        assertTrue(infos(SyncScheduler.ONE_OFF).any { !it.state.isFinished })
+    }
+
+    @Test
+    fun manual_atEnableAndAppStart_neverSchedulesPeriodicWork() {
+        scheduler.settingsChanged(true, SyncInterval.MANUAL)
+        scheduler.onAppStart(true, SyncInterval.MANUAL)
+        assertTrue(infos(SyncScheduler.PERIODIC).none { !it.state.isFinished })
+        assertTrue(infos(SyncScheduler.ONE_OFF).any { !it.state.isFinished })
+    }
+
+    @Test
+    fun appStart_usesTheStoredInterval() {
+        scheduler.onAppStart(true, SyncInterval.HOUR_1)
+        assertEquals(TimeUnit.HOURS.toMillis(1), periodMillis())
+    }
+
+    @Test
+    fun intervalChange_whileSyncIsOff_schedulesNothing() {
+        scheduler.intervalChanged(false, SyncInterval.MIN_30)
+        assertTrue(infos(SyncScheduler.PERIODIC).isEmpty())
+    }
+
+    @Test
+    fun theInterval_isStoredAndReloaded_andAnUnknownValueFallsBackToTheDefault() {
+        h.prefs.updateSettings(
+            h.prefs.state.value.settings
+                .copy(interval = SyncInterval.HOUR_6),
+        )
+        assertEquals(SyncInterval.HOUR_6, h.prefs.state.value.settings.interval)
+        assertEquals(SyncInterval.MANUAL, SyncInterval.fromKey("manual"))
+        assertEquals(SyncInterval.DEFAULT, SyncInterval.fromKey("bogus"))
+        assertEquals(SyncInterval.DEFAULT, SyncInterval.fromKey(null))
+    }
 }

@@ -11,15 +11,19 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SecureTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -27,12 +31,16 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -45,6 +53,7 @@ import se.trackky.R
 import se.trackky.sync.AddressProblem
 import se.trackky.sync.AndroidLocalNetworkAccess
 import se.trackky.sync.ErrorKind
+import se.trackky.sync.SyncInterval
 import se.trackky.sync.SyncServices
 
 @Composable
@@ -67,7 +76,10 @@ fun SettingsRoute(sync: SyncServices) {
         token = token,
         actions =
             SettingsActions(
-                onAddress = vm::onAddress,
+                onHost = vm::onHost,
+                onPort = vm::onPort,
+                onScheme = vm::onScheme,
+                onInterval = vm::onInterval,
                 onAllowPlainHttp = vm::onAllowPlainHttp,
                 onToken = vm::onToken,
                 onClearToken = vm::clearToken,
@@ -91,7 +103,10 @@ fun SettingsRoute(sync: SyncServices) {
 }
 
 class SettingsActions(
-    val onAddress: (String) -> Unit = {},
+    val onHost: (String) -> Unit = {},
+    val onPort: (String) -> Unit = {},
+    val onScheme: (String) -> Unit = {},
+    val onInterval: (SyncInterval) -> Unit = {},
     val onAllowPlainHttp: (Boolean) -> Unit = {},
     val onToken: (String) -> Unit = {},
     val onClearToken: () -> Unit = {},
@@ -119,26 +134,79 @@ fun SettingsScreen(
                 .testTag("settings_list"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            FilterChip(
+                selected = state.scheme == "https",
+                onClick = { actions.onScheme("https") },
+                label = { Text("https") },
+                modifier = Modifier.testTag("scheme_https"),
+            )
+            FilterChip(
+                selected = state.scheme == "http",
+                onClick = { actions.onScheme("http") },
+                enabled = state.allowPlainHttp,
+                label = { Text("http") },
+                modifier = Modifier.testTag("scheme_http"),
+            )
+        }
         OutlinedTextField(
-            value = state.address,
-            onValueChange = actions.onAddress,
-            label = { Text(stringResource(R.string.settings_address)) },
-            placeholder = { Text("https://192.168.1.50") },
+            value = state.host,
+            onValueChange = actions.onHost,
+            label = { Text(stringResource(R.string.settings_host)) },
+            placeholder = { Text("192.168.1.50") },
             singleLine = true,
-            isError = state.addressProblem != null,
-            supportingText = { state.addressProblem?.let { Text(stringResource(problemText(it))) } },
+            isError = state.addressProblem != null && state.addressProblem != AddressProblem.BAD_PORT,
+            supportingText = {
+                state.addressProblem?.takeIf { it != AddressProblem.BAD_PORT }?.let {
+                    Text(
+                        stringResource(problemText(it)),
+                    )
+                }
+            },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            modifier = Modifier.fillMaxWidth().testTag("address"),
+            modifier = Modifier.fillMaxWidth().testTag("host"),
+        )
+        OutlinedTextField(
+            value = state.port,
+            onValueChange = actions.onPort,
+            label = { Text(stringResource(R.string.settings_port)) },
+            placeholder = { Text(if (state.scheme == "http") "80" else "443") },
+            singleLine = true,
+            isError = state.addressProblem == AddressProblem.BAD_PORT,
+            supportingText = {
+                if (state.addressProblem == AddressProblem.BAD_PORT) {
+                    Text(stringResource(problemText(AddressProblem.BAD_PORT)))
+                } else {
+                    Text(stringResource(R.string.settings_port_default))
+                }
+            },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.fillMaxWidth().testTag("port"),
         )
         SwitchRow(R.string.settings_allow_plain, state.allowPlainHttp, actions.onAllowPlainHttp, "allow_plain")
-        // Masked by SecureTextField (no copy, no suggestions); the text lives only in this state and the VM draft.
-        val tokenState = rememberTextFieldState()
+        // Masked by SecureTextField (no copy, no suggestions). The text lives only in this plain `remember` state
+        // (never rememberSaveable, so it is not written to the saved instance state) and the VM draft.
+        val tokenState = remember { TextFieldState() }
+        // Reveal state is local too: it resets when the screen is left and when the app goes to the background.
+        var tokenVisible by remember { mutableStateOf(false) }
+        LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { tokenVisible = false }
         LaunchedEffect(tokenState) { snapshotFlow { tokenState.text.toString() }.collect(actions.onToken) }
         LaunchedEffect(token) { if (token.isEmpty() && tokenState.text.isNotEmpty()) tokenState.clearText() }
         SecureTextField(
             state = tokenState,
             label = { Text(stringResource(R.string.settings_token)) },
             supportingText = { if (state.tokenSet) Text(stringResource(R.string.settings_token_saved)) },
+            textObfuscationMode =
+                if (tokenVisible) TextObfuscationMode.Visible else TextObfuscationMode.RevealLastTyped,
+            trailingIcon = {
+                TextButton(onClick = { tokenVisible = !tokenVisible }, modifier = Modifier.testTag("token_toggle")) {
+                    Text(
+                        stringResource(
+                            if (tokenVisible) R.string.settings_token_hide else R.string.settings_token_show,
+                        ),
+                    )
+                }
+            },
             modifier = Modifier.fillMaxWidth().testTag("token"),
         )
         if (state.tokenSet) {
@@ -147,6 +215,23 @@ fun SettingsScreen(
             }
         }
         SwitchRow(R.string.settings_sync_on, state.enabled, actions.onEnabled, "sync_on")
+        Text(stringResource(R.string.settings_interval), style = MaterialTheme.typography.titleSmall)
+        SyncInterval.entries.forEach { option ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .selectable(
+                            selected = state.interval == option,
+                            role = Role.RadioButton,
+                        ) { actions.onInterval(option) }
+                        .testTag("interval_${option.key}"),
+            ) {
+                RadioButton(selected = state.interval == option, onClick = null)
+                Text(stringResource(intervalText(option)), modifier = Modifier.padding(start = 8.dp))
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = actions.onSave, enabled = !state.busy, modifier = Modifier.testTag("save")) {
                 Text(stringResource(R.string.settings_save))
@@ -326,8 +411,18 @@ private fun problemText(problem: AddressProblem): Int =
         AddressProblem.NOT_A_URL -> R.string.settings_problem_not_url
         AddressProblem.BAD_SCHEME -> R.string.settings_problem_scheme
         AddressProblem.EXTRA_PARTS -> R.string.settings_problem_extra
+        AddressProblem.BAD_PORT -> R.string.settings_problem_port
         AddressProblem.PLAIN_HTTP_OFF -> R.string.settings_problem_http_off
         AddressProblem.PLAIN_HTTP_NOT_PRIVATE -> R.string.settings_problem_http_public
     }
 
 private fun kindText(kind: ErrorKind): String = kind.wireName
+
+private fun intervalText(interval: SyncInterval): Int =
+    when (interval) {
+        SyncInterval.MIN_15 -> R.string.settings_interval_15m
+        SyncInterval.MIN_30 -> R.string.settings_interval_30m
+        SyncInterval.HOUR_1 -> R.string.settings_interval_1h
+        SyncInterval.HOUR_6 -> R.string.settings_interval_6h
+        SyncInterval.MANUAL -> R.string.settings_interval_manual
+    }

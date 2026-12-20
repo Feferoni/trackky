@@ -108,7 +108,17 @@
     <string name="diagnostics_share_title">Share diagnostics</string>
     <string name="diagnostics_share_failed">Could not prepare the logs</string>
     <string name="diagnostics_refresh">Refresh</string>
-    <string name="settings_address">Server address</string>
+    <string name="settings_host">Host (IP address or name)</string>
+    <string name="settings_port">Port</string>
+    <string name="settings_port_default">Empty = default (443 for https, 80 for http)</string>
+    <string name="settings_token_show">Show</string>
+    <string name="settings_token_hide">Hide</string>
+    <string name="settings_interval">Sync every</string>
+    <string name="settings_interval_15m">15 minutes</string>
+    <string name="settings_interval_30m">30 minutes</string>
+    <string name="settings_interval_1h">1 hour</string>
+    <string name="settings_interval_6h">6 hours</string>
+    <string name="settings_interval_manual">Manual only (after a tap, on app start and Sync now)</string>
     <string name="settings_allow_plain">Allow plain HTTP (private addresses only)</string>
     <string name="settings_token">API token</string>
     <string name="settings_token_saved">Saved (hidden). Type to replace.</string>
@@ -136,7 +146,8 @@
     <string name="settings_sync_failed">Sync failed (%1$s): %2$s</string>
     <string name="settings_sync_is_off">Sync is switched off</string>
     <string name="settings_problem_empty">Enter the server address</string>
-    <string name="settings_problem_not_url">Not a valid address. Use https://host or https://1.2.3.4:8443</string>
+    <string name="settings_problem_not_url">Not a valid address. Check the host (for example 192.168.1.50 or pi.local)</string>
+    <string name="settings_problem_port">Port must be a number from 1 to 65535</string>
     <string name="settings_problem_scheme">The address must start with https://</string>
     <string name="settings_problem_extra">Use only scheme, host and port, no path, login or query</string>
     <string name="settings_problem_http_off">http:// is only possible with \"Allow plain HTTP\" switched on</string>

@@ -5,6 +5,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import se.trackky.Clock
 import se.trackky.diagnostics.SyncLog
+import timber.log.Timber
 import java.io.IOException
 import java.util.UUID
 
@@ -73,6 +74,13 @@ class SyncServices(
         val old = prefs.state.value.settings
         val next = old.copy(address = address.trim(), allowPlainHttp = allowPlainHttp)
         if (origin(old) != origin(next)) {
+            (check as AddressCheck.Valid).url.let {
+                Timber.i(
+                    "sync address changed: host=%s port=%d",
+                    it.host,
+                    it.port,
+                )
+            }
             pins.clear()
             prefs.resetForNewServer(next)
         } else {
@@ -83,7 +91,7 @@ class SyncServices(
             tokens.set(newToken.trim())
             prefs.setBlocked(null)
         }
-        scheduler.settingsChanged(next.enabled)
+        scheduler.settingsChanged(next.enabled, next.interval)
         return SaveResult.Saved
     }
 
@@ -93,7 +101,15 @@ class SyncServices(
                 .copy(enabled = enabled),
         )
         prefs.setBlocked(null)
-        scheduler.settingsChanged(enabled)
+        scheduler.settingsChanged(enabled, prefs.state.value.settings.interval)
+    }
+
+    fun setInterval(interval: SyncInterval) {
+        val settings = prefs.state.value.settings
+        if (settings.interval == interval) return
+        prefs.updateSettings(settings.copy(interval = interval))
+        Timber.i("sync interval changed: %s", interval.key)
+        scheduler.intervalChanged(settings.enabled, interval)
     }
 
     /**

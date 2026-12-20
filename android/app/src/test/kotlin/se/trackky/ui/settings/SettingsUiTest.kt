@@ -1,5 +1,8 @@
 package se.trackky.ui.settings
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -20,9 +23,11 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import se.trackky.sync.AddressProblem
 import se.trackky.sync.ErrorKind
 import se.trackky.sync.Fingerprint
 import se.trackky.sync.PinCandidate
+import se.trackky.sync.SyncInterval
 import se.trackky.ui.theme.TrackkyTheme
 
 @RunWith(RobolectricTestRunner::class)
@@ -101,9 +106,13 @@ class SettingsUiTest {
             SettingsState(enabled = true),
             actions = SettingsActions(onSave = { saved++ }, onTest = { tested++ }, onSyncNow = { synced++ }),
         )
-        compose.onNodeWithTag("save").performClick()
-        compose.onNodeWithTag("test").performClick()
-        compose.onNodeWithTag("sync_now").assertIsEnabled().performClick()
+        compose.onNodeWithTag("save").performScrollTo().performClick()
+        compose.onNodeWithTag("test").performScrollTo().performClick()
+        compose
+            .onNodeWithTag("sync_now")
+            .performScrollTo()
+            .assertIsEnabled()
+            .performClick()
         assertEquals(listOf(1, 1, 1), listOf(saved, tested, synced))
     }
 
@@ -151,5 +160,103 @@ class SettingsUiTest {
         )
         compose.onNodeWithTag("repin").performScrollTo().performClick()
         assertEquals(1, repinned)
+    }
+
+    @Test
+    fun hostAndPortFields_reportTypedText_andShowTheDefaultPortHint() {
+        var host by mutableStateOf("")
+        var port by mutableStateOf("")
+        compose.setContent {
+            TrackkyTheme {
+                SettingsScreen(
+                    SettingsState(host = host, port = port),
+                    "",
+                    SettingsActions(onHost = { host = it }, onPort = { port = it }),
+                )
+            }
+        }
+        compose.onNodeWithTag("host").performScrollTo().performTextInput("192.168.1.50")
+        compose.onNodeWithTag("port").performScrollTo().performTextInput("8443")
+        compose.waitForIdle()
+        assertEquals("192.168.1.50", host)
+        assertEquals("8443", port)
+        compose.onNodeWithText("Empty = default (443 for https, 80 for http)").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun badPort_isShownOnThePortField() {
+        show(SettingsState(host = "pi.local", port = "70000", addressProblem = AddressProblem.BAD_PORT))
+        compose.onNodeWithText("Port must be a number from 1 to 65535").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun httpChip_isOnlyUsableWithAllowPlainHttp() {
+        show(SettingsState(allowPlainHttp = false))
+        compose.onNodeWithTag("scheme_http").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithTag("scheme_https").assertIsEnabled()
+    }
+
+    @Test
+    fun httpChip_withAllowPlainHttp_selectsHttp() {
+        var scheme = ""
+        show(SettingsState(allowPlainHttp = true), actions = SettingsActions(onScheme = { scheme = it }))
+        compose.onNodeWithTag("scheme_http").performScrollTo().performClick()
+        assertEquals("http", scheme)
+    }
+
+    @Test
+    fun tokenToggle_showsAndHidesTheText() {
+        show()
+
+        fun shownText() =
+            SemanticsMatcher("shows the plain text") { node ->
+                val text = node.config.firstOrNull { it.key == SemanticsProperties.EditableText }?.value
+                val obfuscated = node.config.firstOrNull { it.key.name == "IsPasswordObfuscated" }?.value
+                (text as? androidx.compose.ui.text.AnnotatedString)?.text == "my-secret" && obfuscated != true
+            }
+        compose.onNodeWithTag("token").performScrollTo().performTextInput("my-secret")
+        compose.onNodeWithTag("token").assert(!shownText())
+        compose.onNodeWithText("Show").performScrollTo().performClick()
+        compose.onNodeWithTag("token").assert(shownText())
+        compose.onNodeWithText("Hide").performScrollTo().performClick()
+        compose.onNodeWithTag("token").assert(!shownText())
+    }
+
+    @Test
+    fun theTokenText_isNotInSavedInstanceState_andTheRevealIsReset() {
+        val restoration =
+            androidx.compose.ui.test.junit4
+                .StateRestorationTester(compose)
+        restoration.setContent { TrackkyTheme { SettingsScreen(SettingsState(), "", SettingsActions()) } }
+        compose.onNodeWithTag("token").performScrollTo().performTextInput("my-secret")
+        compose.onNodeWithText("Show").performScrollTo().performClick()
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+        compose.onNodeWithTag("token").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
+        compose.onNodeWithTag("token").assert(
+            SemanticsMatcher("has no text") { node ->
+                val text = node.config.firstOrNull { it.key == SemanticsProperties.EditableText }?.value
+                (text as? androidx.compose.ui.text.AnnotatedString)?.text.orEmpty().isEmpty()
+            },
+        )
+        compose.onNodeWithText("Show").assertExists()
+    }
+
+    @Test
+    fun intervalChoices_areListed_andPickingOneReportsIt() {
+        var picked: SyncInterval? = null
+        show(SettingsState(interval = SyncInterval.HOUR_1), actions = SettingsActions(onInterval = { picked = it }))
+        for (key in listOf(
+            "15m",
+            "30m",
+            "1h",
+            "6h",
+            "manual",
+        )) {
+            compose.onNodeWithTag("interval_$key").performScrollTo().assertExists()
+        }
+        compose.onNodeWithTag("interval_1h").assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
+        compose.onNodeWithTag("interval_manual").performScrollTo().performClick()
+        assertEquals(SyncInterval.MANUAL, picked)
     }
 }

@@ -55,7 +55,10 @@ class TrackkyApp : Application() {
         container = AppContainer(this, logs = logs)
         container.sync.recheckPermission()
         container.removeOrphanIcons()
-        container.sync.scheduler.onAppStart(container.sync.prefs.state.value.settings.enabled)
+        container.sync.scheduler.onAppStart(
+            container.sync.prefs.state.value.settings.enabled,
+            container.sync.prefs.state.value.settings.interval,
+        )
     }
 }
 

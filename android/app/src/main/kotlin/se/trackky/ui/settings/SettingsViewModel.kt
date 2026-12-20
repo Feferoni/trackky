@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import se.trackky.diagnostics.SyncOutcome
 import se.trackky.sync.AddressCheck
+import se.trackky.sync.AddressParts
 import se.trackky.sync.AddressProblem
 import se.trackky.sync.ConnectionResult
 import se.trackky.sync.ErrorKind
@@ -21,6 +22,7 @@ import se.trackky.sync.PinCandidate
 import se.trackky.sync.RunOutcome
 import se.trackky.sync.SaveResult
 import se.trackky.sync.ServerAddress
+import se.trackky.sync.SyncInterval
 import se.trackky.sync.SyncResult
 import se.trackky.sync.SyncServices
 import java.time.Instant
@@ -74,7 +76,13 @@ data class LastError(
 
 /** Deliberately without the token: it lives only in [SettingsViewModel.tokenDraft] and the encrypted store. */
 data class SettingsState(
+    /** The address as one string (what gets saved), composed from [scheme], [host] and [port]. */
     val address: String = "",
+    val scheme: String = "https",
+    val host: String = "",
+    /** Empty means the scheme's default (443 for https, 80 for http). */
+    val port: String = "",
+    val interval: SyncInterval = SyncInterval.DEFAULT,
     val allowPlainHttp: Boolean = false,
     val enabled: Boolean = false,
     val addressProblem: AddressProblem? = null,
@@ -96,7 +104,7 @@ class SettingsViewModel(
     private val sync: SyncServices,
 ) : ViewModel() {
     private val saved = sync.prefs.state.value.settings
-    private val draft = MutableStateFlow(Draft(saved.address, saved.allowPlainHttp))
+    private val draft = MutableStateFlow(Draft(ServerAddress.split(saved.address), saved.allowPlainHttp))
     private val ui = MutableStateFlow(Ui(tokenSet = sync.tokens.isSet(), pinned = pinnedFingerprint()))
     private val token = MutableStateFlow("")
 
@@ -106,7 +114,11 @@ class SettingsViewModel(
     val state: StateFlow<SettingsState> =
         combine(draft, ui, sync.prefs.state, sync.syncLog.last) { d, u, prefs, last ->
             SettingsState(
-                address = d.address,
+                address = ServerAddress.build(d.parts),
+                scheme = d.parts.scheme,
+                host = d.parts.host,
+                port = d.parts.port,
+                interval = prefs.settings.interval,
                 allowPlainHttp = d.allowPlainHttp,
                 enabled = prefs.settings.enabled,
                 addressProblem = problemOf(d),
@@ -126,9 +138,35 @@ class SettingsViewModel(
             )
         }.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, SettingsState())
 
-    fun onAddress(text: String) = draft.update { it.copy(address = text) }
+    /** A whole address (pasted, or set by QR setup): split into scheme, host and port. */
+    fun onAddress(text: String) = draft.update { it.copy(parts = ServerAddress.split(text)) }
 
-    fun onAllowPlainHttp(on: Boolean) = draft.update { it.copy(allowPlainHttp = on) }
+    /** The host field. A pasted `https://host:port` or `host:port` is split over the three fields. */
+    fun onHost(text: String) =
+        draft.update {
+            if ("://" in text || HOST_PORT.matches(text.trim())) {
+                it.copy(parts = ServerAddress.split(text))
+            } else {
+                it.copy(parts = it.parts.copy(host = text))
+            }
+        }
+
+    fun onPort(text: String) =
+        draft.update {
+            it.copy(parts = it.parts.copy(port = text.filter { c -> c.isDigit() }.take(MAX_PORT_DIGITS)))
+        }
+
+    fun onScheme(scheme: String) = draft.update { it.copy(parts = it.parts.copy(scheme = scheme)) }
+
+    /** Switching plain HTTP off puts the scheme back to https. */
+    fun onAllowPlainHttp(on: Boolean) =
+        draft.update {
+            val parts = if (!on && it.parts.scheme == "http") it.parts.copy(scheme = "https") else it.parts
+            it.copy(allowPlainHttp = on, parts = parts)
+        }
+
+    /** Applied at once (not part of Save): reschedules the periodic work. */
+    fun onInterval(interval: SyncInterval) = sync.setInterval(interval)
 
     fun onToken(text: String) {
         token.value = text
@@ -150,7 +188,11 @@ class SettingsViewModel(
 
     private fun saveInternal(): Boolean {
         val d = draft.value
-        return when (val r = sync.save(d.address, d.allowPlainHttp, token.value)) {
+        (ServerAddress.check(d.parts, d.allowPlainHttp) as? AddressCheck.Invalid)?.let { invalid ->
+            ui.update { it.copy(notice = Notice.AddressInvalid(invalid.problem)) }
+            return false
+        }
+        return when (val r = sync.save(ServerAddress.build(d.parts), d.allowPlainHttp, token.value)) {
             SaveResult.Saved -> {
                 token.value = ""
                 ui.update {
@@ -290,17 +332,17 @@ class SettingsViewModel(
     private fun pinnedFingerprint(): String? = sync.pins.get()?.let(Fingerprint::of)
 
     private fun problemOf(d: Draft): AddressProblem? =
-        if (d.address.isBlank()) {
+        if (d.parts.host.isBlank() && d.parts.port.isBlank()) {
             null
         } else {
-            (ServerAddress.parse(d.address, d.allowPlainHttp) as? AddressCheck.Invalid)?.problem
+            (ServerAddress.check(d.parts, d.allowPlainHttp) as? AddressCheck.Invalid)?.problem
         }
 
     private fun format(at: Instant): String =
         ZonedDateTime.ofInstant(at, sync.clock.zone()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
 
     private data class Draft(
-        val address: String,
+        val parts: AddressParts,
         val allowPlainHttp: Boolean,
     )
 
@@ -319,6 +361,9 @@ class SettingsViewModel(
     private enum class Pending { TEST, REPIN, SYNC, ENABLE }
 
     companion object {
+        private val HOST_PORT = Regex("""^[^:/\s]+:\d+$""")
+        private const val MAX_PORT_DIGITS = 5
+
         fun factory(sync: SyncServices) = viewModelFactory { initializer { SettingsViewModel(sync) } }
     }
 }

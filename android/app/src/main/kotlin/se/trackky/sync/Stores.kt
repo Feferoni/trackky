@@ -131,10 +131,30 @@ class FilePinStore(
     }
 }
 
+/** How often the periodic sync runs. [minutes] is null for manual only (no periodic work). */
+enum class SyncInterval(
+    val key: String,
+    val minutes: Long?,
+) {
+    MIN_15("15m", 15),
+    MIN_30("30m", 30),
+    HOUR_1("1h", 60),
+    HOUR_6("6h", 360),
+    MANUAL("manual", null),
+    ;
+
+    companion object {
+        val DEFAULT = MIN_15
+
+        fun fromKey(key: String?): SyncInterval = entries.firstOrNull { it.key == key } ?: DEFAULT
+    }
+}
+
 data class SyncSettings(
     val address: String = "",
     val allowPlainHttp: Boolean = false,
     val enabled: Boolean = false,
+    val interval: SyncInterval = SyncInterval.DEFAULT,
 )
 
 /** Everything the sync code persists besides the token and the pin. */
@@ -180,6 +200,7 @@ class SyncPrefs(
             putString(ADDRESS, new.settings.address)
             putBoolean(PLAIN, new.settings.allowPlainHttp)
             putBoolean(ENABLED, new.settings.enabled)
+            putString(INTERVAL, new.settings.interval.key)
             putString(CURSOR, new.cursor)
             putLong(LAST_SUCCESS, new.lastSuccessEpochMs ?: NONE)
             putString(BLOCKED, new.blockedReason)
@@ -193,6 +214,7 @@ class SyncPrefs(
                     address = prefs.getString(ADDRESS, "").orEmpty(),
                     allowPlainHttp = prefs.getBoolean(PLAIN, false),
                     enabled = prefs.getBoolean(ENABLED, false),
+                    interval = SyncInterval.fromKey(prefs.getString(INTERVAL, null)),
                 ),
             cursor = prefs.getString(CURSOR, null),
             lastSuccessEpochMs = prefs.getLong(LAST_SUCCESS, NONE).takeIf { it != NONE },
@@ -204,6 +226,7 @@ class SyncPrefs(
         private const val ADDRESS = "address"
         private const val PLAIN = "allow_plain_http"
         private const val ENABLED = "enabled"
+        private const val INTERVAL = "interval"
         private const val CURSOR = "cursor"
         private const val LAST_SUCCESS = "last_success_ms"
         private const val BLOCKED = "blocked_reason"

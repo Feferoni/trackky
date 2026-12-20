@@ -6,7 +6,15 @@ import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
 
-enum class AddressProblem { EMPTY, NOT_A_URL, BAD_SCHEME, EXTRA_PARTS, PLAIN_HTTP_OFF, PLAIN_HTTP_NOT_PRIVATE }
+enum class AddressProblem {
+    EMPTY,
+    NOT_A_URL,
+    BAD_SCHEME,
+    EXTRA_PARTS,
+    BAD_PORT,
+    PLAIN_HTTP_OFF,
+    PLAIN_HTTP_NOT_PRIVATE,
+}
 
 sealed interface AddressCheck {
     data class Valid(
@@ -17,6 +25,13 @@ sealed interface AddressCheck {
         val problem: AddressProblem,
     ) : AddressCheck
 }
+
+/** The address as the Settings screen edits it. [port] is empty for the scheme's default (443 / 80). */
+data class AddressParts(
+    val scheme: String = "https",
+    val host: String = "",
+    val port: String = "",
+)
 
 /**
  * Rules for the server address, shared by the Settings screen (early feedback) and the HTTP client
@@ -46,6 +61,56 @@ object ServerAddress {
         if (extras) return AddressCheck.Invalid(AddressProblem.EXTRA_PARTS)
         violation(url, allowPlainHttp)?.let { return AddressCheck.Invalid(it) }
         return AddressCheck.Valid(url)
+    }
+
+    /** Checks [parts] the way [parse] checks a whole address, plus the port range. */
+    fun check(
+        parts: AddressParts,
+        allowPlainHttp: Boolean,
+    ): AddressCheck {
+        if (parts.host.isBlank()) return AddressCheck.Invalid(AddressProblem.EMPTY)
+        if (parts.port.isNotBlank() && !validPort(parts.port)) return AddressCheck.Invalid(AddressProblem.BAD_PORT)
+        return parse(build(parts), allowPlainHttp)
+    }
+
+    fun validPort(port: String): Boolean {
+        val p = port.trim()
+        return p.isNotEmpty() && p.all { it in '0'..'9' } && p.length <= PORT_DIGITS && p.toInt() in 1..PORT_MAX
+    }
+
+    /** `scheme://host[:port]`; an IPv6 literal gets its brackets. Empty when there is no host. */
+    fun build(parts: AddressParts): String {
+        val host = parts.host.trim()
+        if (host.isEmpty()) return ""
+        val shown = if (':' in host && !host.startsWith("[")) "[$host]" else host
+        val port = parts.port.trim()
+        return "${parts.scheme.trim()}://$shown" + if (port.isEmpty()) "" else ":$port"
+    }
+
+    /**
+     * Splits a stored or pasted address (`https://pi.local:8443`, `pi.local:8443`, `pi.local`) into parts.
+     * Lenient: whatever cannot be split cleanly ends up in [AddressParts.host] so [check] reports it.
+     * A port equal to the scheme's default becomes empty.
+     */
+    fun split(input: String): AddressParts {
+        val text = input.trim()
+        val scheme = if ("://" in text) text.substringBefore("://").lowercase() else "https"
+        val rest = if ("://" in text) text.substringAfter("://") else text
+        val url = (if (scheme in setOf("http", "https")) "$scheme://$rest" else "https://$rest").toHttpUrlOrNull()
+        if (url != null && url.encodedPath == "/" && url.query == null && url.fragment == null &&
+            url.username.isEmpty() && url.password.isEmpty()
+        ) {
+            val port = if (url.port == HttpUrl.defaultPort(url.scheme)) "" else url.port.toString()
+            return AddressParts(scheme, url.host, port)
+        }
+        val m = Regex("""^([^:/\s]+):(\d*)$""").matchEntire(rest)
+        return if (m !=
+            null
+        ) {
+            AddressParts(scheme, m.groupValues[1], m.groupValues[2])
+        } else {
+            AddressParts(scheme, rest, "")
+        }
     }
 
     /** Why a request to [url] must not be made, or null when it is allowed. */
@@ -121,4 +186,6 @@ object ServerAddress {
     private fun isUniqueLocal(b: ByteArray): Boolean = (b[0].toInt() and 0xFE) == 0xFC
 
     private const val OCTET_MAX = 255
+    private const val PORT_MAX = 65535
+    private const val PORT_DIGITS = 5
 }

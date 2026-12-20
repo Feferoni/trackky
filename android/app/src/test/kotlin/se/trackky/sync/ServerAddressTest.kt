@@ -109,4 +109,87 @@ class ServerAddressTest {
         assertFalse(ServerAddress.isPrivateHost("intranet"))
         assertTrue(ServerAddress.isPrivateHost("192.168.1.1"))
     }
+
+    private fun check(
+        scheme: String = "https",
+        host: String,
+        port: String = "",
+        plain: Boolean = false,
+    ) = ServerAddress.check(AddressParts(scheme, host, port), plain)
+
+    @Test
+    fun split_givesHostAndPort_andDropsTheDefaultPort() {
+        assertEquals(AddressParts("https", "192.168.1.50", ""), ServerAddress.split("https://192.168.1.50"))
+        assertEquals(AddressParts("https", "192.168.1.50", ""), ServerAddress.split("https://192.168.1.50:443"))
+        assertEquals(AddressParts("https", "pi.local", "8443"), ServerAddress.split(" https://pi.local:8443/ "))
+        assertEquals(AddressParts("http", "192.168.1.50", ""), ServerAddress.split("http://192.168.1.50:80"))
+        assertEquals(AddressParts("http", "10.0.0.2", "8080"), ServerAddress.split("http://10.0.0.2:8080"))
+        assertEquals(AddressParts("https", "fd00::1", "8443"), ServerAddress.split("https://[fd00::1]:8443"))
+        assertEquals(AddressParts("https", "pi.local", "9"), ServerAddress.split("pi.local:9"))
+        assertEquals(AddressParts("https", "pi.local", ""), ServerAddress.split("pi.local"))
+    }
+
+    @Test
+    fun migration_ofAStoredUrl_roundTripsToTheSameServer() {
+        for (stored in listOf(
+            "https://192.168.1.50",
+            "https://pi.local:8443",
+            "http://10.0.0.2:8080",
+            "https://[fd00::1]:8443",
+        )) {
+            val rebuilt = ServerAddress.build(ServerAddress.split(stored))
+            val a = (ServerAddress.parse(stored, true) as AddressCheck.Valid).url
+            val b = (ServerAddress.parse(rebuilt, true) as AddressCheck.Valid).url
+            assertEquals(stored, a, b)
+        }
+    }
+
+    @Test
+    fun build_bracketsIpv6_andOmitsAnEmptyPort() {
+        assertEquals("https://[fd00::1]:8443", ServerAddress.build(AddressParts("https", "fd00::1", "8443")))
+        assertEquals("https://pi.local", ServerAddress.build(AddressParts("https", " pi.local ", " ")))
+        assertEquals("", ServerAddress.build(AddressParts("https", " ", "8443")))
+    }
+
+    @Test
+    fun portValidation_acceptsOneTo65535_only() {
+        for (port in listOf(
+            "",
+            "1",
+            "443",
+            "8443",
+            "65535",
+        )) {
+            assertNull(port, (check(host = "pi.local", port = port) as? AddressCheck.Invalid)?.problem)
+        }
+        for (port in listOf("0", "65536", "99999", "123456", "-1", "80a", "1.5", " x")) {
+            assertEquals(
+                port,
+                AddressProblem.BAD_PORT,
+                (check(host = "pi.local", port = port) as AddressCheck.Invalid).problem,
+            )
+        }
+    }
+
+    @Test
+    fun emptyPort_meansTheSchemeDefault() {
+        assertEquals(443, (check(host = "pi.local") as AddressCheck.Valid).url.port)
+        assertEquals(80, (check("http", "192.168.1.5", plain = true) as AddressCheck.Valid).url.port)
+    }
+
+    @Test
+    fun hostAndPort_stillEnforceThePlainHttpRules() {
+        assertEquals(
+            AddressProblem.PLAIN_HTTP_OFF,
+            (check("http", "192.168.1.5", "8080") as AddressCheck.Invalid).problem,
+        )
+        assertEquals(
+            AddressProblem.PLAIN_HTTP_NOT_PRIVATE,
+            (check("http", "8.8.8.8", plain = true) as AddressCheck.Invalid).problem,
+        )
+        assertNull((check("http", "192.168.1.5", "8080", plain = true) as? AddressCheck.Invalid)?.problem)
+        assertEquals(AddressProblem.EMPTY, (check(host = "", port = "8443") as AddressCheck.Invalid).problem)
+        assertEquals(AddressProblem.NOT_A_URL, (check(host = "a b") as AddressCheck.Invalid).problem)
+        assertEquals(AddressProblem.EXTRA_PARTS, (check(host = "pi.local/path") as AddressCheck.Invalid).problem)
+    }
 }
