@@ -57,6 +57,26 @@
           ]
         },
         "options": []
+      },
+      {
+        "type": "query",
+        "name": "currency",
+        "label": "Currency",
+        "description": "Currencies that have costs in the data, the most recently used first (the default). Cost panels show one currency at a time.",
+        "datasource": {
+          "type": "frser-sqlite-datasource",
+          "uid": "trackky-sqlite"
+        },
+        "multi": false,
+        "includeAll": false,
+        "allValue": null,
+        "refresh": 2,
+        "sort": 0,
+        "hide": 0,
+        "skipUrlSync": false,
+        "query": "SELECT currency AS __text, currency AS __value FROM events_local WHERE currency IS NOT NULL GROUP BY currency ORDER BY MAX(timestamp_utc) DESC, currency",
+        "current": {},
+        "options": []
       }
     ]
   },
@@ -849,6 +869,276 @@
                     }
                   ]
                 }
+              }
+            ]
+          }
+        ]
+      },
+      "transformations": []
+    },
+    {
+      "id": 11,
+      "type": "row",
+      "title": "Cost",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 49,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 12,
+      "type": "barchart",
+      "title": "Cost per day",
+      "description": "Cost per local day and tracker (daily_cost: only taps that have a cost), in the currency chosen in the Currency variable, so currencies are never mixed. Bars are stacked; hover for the per-tracker amount.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "trackky-sqlite"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 50,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "trackky-sqlite"
+          },
+          "queryType": "table",
+          "queryText": "WITH RECURSIVE d(date) AS (SELECT date($__from/1000, 'unixepoch') UNION ALL SELECT date(date, '+1 day') FROM d WHERE date < date($__to/1000, 'unixepoch')),\ntr AS (SELECT DISTINCT tracker_id, tracker FROM daily_cost WHERE currency = '${currency}' AND tracker_id IN (${tracker:singlequote}))\nSELECT d.date AS day, tr.tracker AS tracker, COALESCE(c.cost_micros, 0) / 1000000.0 AS cost\nFROM d CROSS JOIN tr\nLEFT JOIN daily_cost c ON c.tracker_id = tr.tracker_id AND c.date = d.date AND c.currency = '${currency}'\nORDER BY d.date, tr.tracker",
+          "rawQueryText": "WITH RECURSIVE d(date) AS (SELECT date($__from/1000, 'unixepoch') UNION ALL SELECT date(date, '+1 day') FROM d WHERE date < date($__to/1000, 'unixepoch')),\ntr AS (SELECT DISTINCT tracker_id, tracker FROM daily_cost WHERE currency = '${currency}' AND tracker_id IN (${tracker:singlequote}))\nSELECT d.date AS day, tr.tracker AS tracker, COALESCE(c.cost_micros, 0) / 1000000.0 AS cost\nFROM d CROSS JOIN tr\nLEFT JOIN daily_cost c ON c.tracker_id = tr.tracker_id AND c.date = d.date AND c.currency = '${currency}'\nORDER BY d.date, tr.tracker",
+          "timeColumns": []
+        }
+      ],
+      "options": {
+        "orientation": "vertical",
+        "stacking": "normal",
+        "showValue": "never",
+        "xTickLabelRotation": -45,
+        "xTickLabelSpacing": 0,
+        "barWidth": 0.85,
+        "groupWidth": 0.8,
+        "fullHighlight": false,
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "unit": "none",
+          "decimals": 2,
+          "min": 0,
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0,
+            "axisLabel": "cost (selected currency)",
+            "axisPlacement": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "transformations": [
+        {
+          "id": "groupingToMatrix",
+          "options": {
+            "columnField": "tracker",
+            "rowField": "day",
+            "valueField": "cost",
+            "emptyValue": "zero"
+          }
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "type": "stat",
+      "title": "Total in range",
+      "description": "Sum of the cost of all taps in the selected time range (local dates) for the selected trackers, in the selected currency. Sums whole micro-units; shown with 2 decimals and the currency code.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "trackky-sqlite"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 59,
+        "w": 6,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "trackky-sqlite"
+          },
+          "queryType": "table",
+          "queryText": "SELECT printf('%.2f %s', COALESCE(SUM(cost_micros), 0) / 1000000.0, '${currency}') AS total\nFROM daily_cost\nWHERE currency = '${currency}' AND date BETWEEN date($__from/1000, 'unixepoch') AND date($__to/1000, 'unixepoch') AND tracker_id IN (${tracker:singlequote})",
+          "rawQueryText": "SELECT printf('%.2f %s', COALESCE(SUM(cost_micros), 0) / 1000000.0, '${currency}') AS total\nFROM daily_cost\nWHERE currency = '${currency}' AND date BETWEEN date($__from/1000, 'unixepoch') AND date($__to/1000, 'unixepoch') AND tracker_id IN (${tracker:singlequote})",
+          "timeColumns": []
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^total$/"
+        },
+        "textMode": "value",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "noValue": "0.00"
+        },
+        "overrides": []
+      },
+      "transformations": []
+    },
+    {
+      "id": 14,
+      "type": "stat",
+      "title": "This month vs last month",
+      "description": "Spend so far this month (the month of the end of the time range, up to that day) minus spend in the same days of the previous month, with the percentage in brackets. Selected trackers and currency only; the time range's start does not matter.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "trackky-sqlite"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 59,
+        "w": 6,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "trackky-sqlite"
+          },
+          "queryType": "table",
+          "queryText": "WITH p(to_d) AS (SELECT date($__to/1000, 'unixepoch')),\nm(this_start, last_start, last_end) AS (\n  SELECT date(to_d, 'start of month'), date(to_d, 'start of month', '-1 month'),\n         min(date(to_d, 'start of month', '-1 day'),\n             date(to_d, 'start of month', '-1 month', '+' || (CAST(strftime('%d', to_d) AS INTEGER) - 1) || ' days'))\n  FROM p),\ns AS (\n  SELECT COALESCE(SUM(CASE WHEN c.date BETWEEN m.this_start AND p.to_d THEN c.cost_micros END), 0) AS this_m,\n         COALESCE(SUM(CASE WHEN c.date BETWEEN m.last_start AND m.last_end THEN c.cost_micros END), 0) AS last_m\n  FROM p, m\n  LEFT JOIN daily_cost c ON c.currency = '${currency}' AND c.tracker_id IN (${tracker:singlequote}) AND c.date BETWEEN m.last_start AND p.to_d)\nSELECT printf('%+.2f %s', (this_m - last_m) / 1000000.0, '${currency}')\n       || CASE WHEN last_m = 0 THEN '' ELSE printf(' (%+.0f%%)', (this_m - last_m) * 100.0 / last_m) END AS change\nFROM s",
+          "rawQueryText": "WITH p(to_d) AS (SELECT date($__to/1000, 'unixepoch')),\nm(this_start, last_start, last_end) AS (\n  SELECT date(to_d, 'start of month'), date(to_d, 'start of month', '-1 month'),\n         min(date(to_d, 'start of month', '-1 day'),\n             date(to_d, 'start of month', '-1 month', '+' || (CAST(strftime('%d', to_d) AS INTEGER) - 1) || ' days'))\n  FROM p),\ns AS (\n  SELECT COALESCE(SUM(CASE WHEN c.date BETWEEN m.this_start AND p.to_d THEN c.cost_micros END), 0) AS this_m,\n         COALESCE(SUM(CASE WHEN c.date BETWEEN m.last_start AND m.last_end THEN c.cost_micros END), 0) AS last_m\n  FROM p, m\n  LEFT JOIN daily_cost c ON c.currency = '${currency}' AND c.tracker_id IN (${tracker:singlequote}) AND c.date BETWEEN m.last_start AND p.to_d)\nSELECT printf('%+.2f %s', (this_m - last_m) / 1000000.0, '${currency}')\n       || CASE WHEN last_m = 0 THEN '' ELSE printf(' (%+.0f%%)', (this_m - last_m) * 100.0 / last_m) END AS change\nFROM s",
+          "timeColumns": []
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^change$/"
+        },
+        "textMode": "value",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "noValue": "0.00"
+        },
+        "overrides": []
+      },
+      "transformations": []
+    },
+    {
+      "id": 15,
+      "type": "table",
+      "title": "Per tracker",
+      "description": "Per tracker in the selected time range and currency: taps that have a cost, their total cost, and the average cost per tap. Sorted by cost, highest first. Taps without a cost are left out here but still count in the count panels.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "trackky-sqlite"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 59,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "trackky-sqlite"
+          },
+          "queryType": "table",
+          "queryText": "SELECT tracker, SUM(count) AS taps,\n  SUM(cost_micros) / 1000000.0 AS \"cost (${currency})\",\n  SUM(cost_micros) / 1000000.0 / SUM(count) AS \"avg per tap (${currency})\"\nFROM daily_cost\nWHERE currency = '${currency}' AND date BETWEEN date($__from/1000, 'unixepoch') AND date($__to/1000, 'unixepoch') AND tracker_id IN (${tracker:singlequote})\nGROUP BY tracker_id\nORDER BY SUM(cost_micros) DESC, tracker",
+          "rawQueryText": "SELECT tracker, SUM(count) AS taps,\n  SUM(cost_micros) / 1000000.0 AS \"cost (${currency})\",\n  SUM(cost_micros) / 1000000.0 / SUM(count) AS \"avg per tap (${currency})\"\nFROM daily_cost\nWHERE currency = '${currency}' AND date BETWEEN date($__from/1000, 'unixepoch') AND date($__to/1000, 'unixepoch') AND tracker_id IN (${tracker:singlequote})\nGROUP BY tracker_id\nORDER BY SUM(cost_micros) DESC, tracker",
+          "timeColumns": []
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^(cost|avg per tap) \\(.*\\)$/"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "taps"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 0
               }
             ]
           }

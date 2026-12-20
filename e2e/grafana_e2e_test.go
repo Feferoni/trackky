@@ -105,6 +105,7 @@ func (s *stack) dashboardTargets() (names []string, targets []map[string]any, er
 				for _, key := range []string{"queryText", "rawQueryText"} {
 					if q, ok := tg[key].(string); ok {
 						q = strings.ReplaceAll(q, "${tracker:singlequote}", quoted)
+						q = strings.ReplaceAll(q, "${currency}", "SEK")
 						q = strings.ReplaceAll(q, "$__from", fmt.Sprint(rangeFromMs))
 						q = strings.ReplaceAll(q, "$__to", fmt.Sprint(rangeToMs))
 						tg[key] = q

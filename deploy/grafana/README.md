@@ -34,3 +34,12 @@ checksum (from grafana.com's plugin catalog) together.
 `events_local` holds each event's own local time (UTC timestamp plus its recorded offset),
 and the by-hour, heatmap and last-event panels use it. The dashboard time axis is UTC so a
 daily bar sits on its calendar date. "Today" is the local day of the newest event's offset.
+
+## Cost row
+
+The "Cost" row (below the sync panels) reads `daily_cost` and nothing else; taps without a cost are left out there and
+still count in the count panels. The `currency` variable (single select, most recently used first, so it is the
+default) filters every cost panel, so currencies are never summed together. Sums are taken in integer micros and
+divided by 1,000,000 only for display. Grafana does not interpolate variables in units, so the stats print the code
+in the value (`10.40 SEK`) and the table puts it in the column names. "This month vs last month" compares the month
+of the range's end, up to that day, with the same days of the previous month.

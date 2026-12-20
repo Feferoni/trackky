@@ -103,13 +103,15 @@ func openRO(t *testing.T, path string) *sql.DB {
 	return db
 }
 
-// substitute replaces what Grafana would: $__from/$__to (ms) and the tracker variable.
+// substitute replaces what Grafana would: $__from/$__to (ms), the tracker variable and the
+// currency variable (always SEK here).
 func substitute(q string, from, to time.Time, trackerIDs []string) string {
 	quoted := make([]string, len(trackerIDs))
 	for i, id := range trackerIDs {
 		quoted[i] = "'" + id + "'"
 	}
 	q = strings.ReplaceAll(q, "${tracker:singlequote}", strings.Join(quoted, ","))
+	q = strings.ReplaceAll(q, "${currency}", "SEK")
 	q = strings.ReplaceAll(q, "$__from", fmt.Sprint(from.UnixMilli()))
 	q = strings.ReplaceAll(q, "$__to", fmt.Sprint(to.UnixMilli()))
 	return q
@@ -165,6 +167,9 @@ func findPanel(t *testing.T, d dashboard, title string) panel {
 	return panel{}
 }
 
+// costPanels are the panels of the Cost row; they are empty on data without costs.
+var costPanels = map[string]bool{"Cost per day": true, "Per tracker": true}
+
 func TestDashboardStructure(t *testing.T) {
 	d := load(t)
 	if d.UID != "trackky" {
@@ -181,7 +186,8 @@ func TestDashboardStructure(t *testing.T) {
 	}
 	wantPanels := []string{"Today's count per tracker", "Per day", "By hour of day", "Weekday x hour",
 		"7-day rolling average", "Time between events", "Last event of the day (local time)",
-		"Last event per day", "Failed syncs in range", "Last sync per device"}
+		"Last event per day", "Failed syncs in range", "Last sync per device",
+		"Cost per day", "Total in range", "Per tracker", "This month vs last month"}
 	have := map[string]bool{}
 	ids := map[int]bool{}
 	for _, p := range d.Panels {
@@ -190,6 +196,9 @@ func TestDashboardStructure(t *testing.T) {
 			t.Errorf("duplicate panel id %d", p.ID)
 		}
 		ids[p.ID] = true
+		if p.Type == "row" {
+			continue // a row is only a heading: no data source, no queries
+		}
 		if strings.TrimSpace(p.Description) == "" {
 			t.Errorf("panel %q has no description", p.Title)
 		}
@@ -207,8 +216,10 @@ func TestDashboardStructure(t *testing.T) {
 			t.Errorf("missing panel %q", w)
 		}
 	}
-	if len(d.Templating.List) != 1 || d.Templating.List[0].Name != "tracker" || !d.Templating.List[0].Multi || !d.Templating.List[0].IncludeAll {
-		t.Errorf("want one multi-select 'tracker' variable with All, got %+v", d.Templating.List)
+	if len(d.Templating.List) != 2 || d.Templating.List[0].Name != "tracker" || !d.Templating.List[0].Multi || !d.Templating.List[0].IncludeAll {
+		t.Errorf("want a multi-select 'tracker' variable with All first, got %+v", d.Templating.List)
+	} else if c := d.Templating.List[1]; c.Name != "currency" || c.Multi || c.IncludeAll {
+		t.Errorf("want a single-select 'currency' variable without All second, got %+v", c)
 	}
 }
 
@@ -227,7 +238,8 @@ func TestEveryPanelQueryReturnsRows(t *testing.T) {
 				if strings.Contains(q, "$") {
 					t.Fatalf("unsubstituted Grafana macro/variable left in query:\n%s", q)
 				}
-				if r := run(t, db, q); len(r.rows) == 0 {
+				// The seeded data carries no costs (see TestCostPanels for those).
+				if r := run(t, db, q); len(r.rows) == 0 && !costPanels[p.Title] {
 					t.Errorf("no rows (columns %v)", r.cols)
 				}
 			})
@@ -389,5 +401,66 @@ func TestSyncHealthPanels(t *testing.T) {
 	}
 	if hours[gen.PhoneID] > 4 || hours[gen.TabletID] < 24*5 {
 		t.Errorf("hours since last sync = %v; phone should be fresh and tablet stale (6+ days)", hours)
+	}
+}
+
+func TestCostPanels(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "cost.db")
+	st, err := store.Open(ctx, path, clock.NewFake(now))
+	if err != nil {
+		t.Fatal(err)
+	}
+	created := model.FormatTime(now.AddDate(0, 0, -30))
+	tr := func(id, name string) model.Tracker {
+		return model.Tracker{ID: id, Name: name, Icon: "snus", Color: "#112233", CreatedAt: created, UpdatedAt: created}
+	}
+	ev := func(n int, tracker string, at time.Time, micros int64, cur string) model.Event {
+		ts := model.FormatTime(at)
+		e := model.Event{ID: fmt.Sprintf("e0000000-0000-4000-8000-%012d", n), TrackerID: tracker, TimestampUTC: ts,
+			UTCOffsetMinutes: 120, Source: "app", CreatedAt: ts, UpdatedAt: ts}
+		if cur != "" {
+			e.CostMicros, e.Currency = &micros, &cur
+		}
+		return e
+	}
+	day := func(m time.Month, d, h int) time.Time { return time.Date(2026, m, d, h, 0, 0, 0, time.UTC) }
+	in := store.SyncInput{DeviceID: gen.PhoneID,
+		Trackers: []model.Tracker{tr(gen.CoffeeID, "Coffee"), tr(gen.SnusID, "Snus")},
+		Events: []model.Event{
+			ev(1, gen.CoffeeID, day(11, 10, 8), 3500000, "SEK"),
+			ev(2, gen.CoffeeID, day(11, 25, 8), 10000000, "SEK"), // after day 19 of last month
+			ev(3, gen.SnusID, day(12, 17, 23), 2300000, "SEK"),   // 01:30 local on Dec 18
+			ev(4, gen.SnusID, day(12, 18, 10), 2300000, "SEK"),
+			ev(5, gen.CoffeeID, day(12, 19, 9), 3500000, "SEK"),
+			ev(6, gen.CoffeeID, day(12, 19, 10), 0, ""),
+			ev(7, gen.CoffeeID, day(12, 19, 11), 1250000, "USD"),
+		}}
+	if _, err := st.Sync(ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db := openRO(t, path)
+	d := load(t)
+	ids := []string{gen.CoffeeID, gen.SnusID}
+	from := time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC)
+
+	r := run(t, db, substitute(findPanel(t, d, "Total in range").Targets[0].QueryText, from, now, ids))
+	if len(r.rows) != 1 || r.rows[0][0] != "8.10 SEK" {
+		t.Errorf("total = %v, want 8.10 SEK (USD and the Nov taps left out)", r.rows)
+	}
+	r = run(t, db, substitute(findPanel(t, d, "This month vs last month").Targets[0].QueryText, from, now, ids))
+	if len(r.rows) != 1 || r.rows[0][0] != "+4.60 SEK (+131%)" {
+		t.Errorf("month change = %v, want +4.60 SEK (+131%%)", r.rows)
+	}
+	r = run(t, db, substitute(findPanel(t, d, "Per tracker").Targets[0].QueryText, from, now, ids))
+	if len(r.rows) != 2 || r.rows[0][0] != "Snus" || r.rows[0][1].(int64) != 2 || r.rows[1][0] != "Coffee" || r.rows[1][1].(int64) != 1 {
+		t.Errorf("per tracker = %v, want Snus (2 taps) before Coffee (1 tap)", r.rows)
+	}
+	r = run(t, db, substitute(findPanel(t, d, "Cost per day").Targets[0].QueryText, from, now, ids))
+	if len(r.rows) != 4 || r.rows[1][0] != "2026-12-18" || r.rows[1][1] != "Snus" || r.rows[1][2].(float64) != 4.6 {
+		t.Errorf("cost per day = %v, want 2 days x 2 trackers with Snus 4.6 on Dec 18 (local date)", r.rows)
 	}
 }
