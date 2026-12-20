@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"trackky/tools/trk/internal/envfile"
+	"trackky/tools/trk/internal/hint"
 	"trackky/tools/trk/internal/qrterm"
 	"trackky/tools/trk/internal/runner"
 	"trackky/tools/trk/internal/setuplink"
@@ -52,11 +53,10 @@ func (c *Config) SetupLinkToken(ctx context.Context, envPath string) (link, toke
 		}
 	}
 	if len(missing) > 0 {
-		hint := "run `mise run pi:setup`, which creates the Pi's .env"
 		if envPath != "" {
-			hint = "edit it, or leave out --env-file to use the Pi's .env"
+			return "", "", fmt.Errorf("%s has no %v. Add them to that file on the PC, or leave out --env-file to use the Pi's .env", src, missing)
 		}
-		return "", "", fmt.Errorf("%s has no %v (%s)", src, missing, hint)
+		return "", "", fmt.Errorf("%s has no %v. Set the Pi up (it creates the .env):\n%s", src, missing, hint.Format(c.pcLine("mise run pi:setup")))
 	}
 	if v := m["HTTPS_PORT"]; v != "" {
 		n, err := strconv.Atoi(v)
@@ -83,7 +83,7 @@ func (c *Config) piEnv(ctx context.Context, src string) (map[string]string, erro
 			// grep found none of the keys.
 			return map[string]string{}, nil
 		}
-		return nil, fmt.Errorf("cannot read %s over ssh (run `mise run pi:setup` if the Pi is not set up yet): %w", src, err)
+		return nil, fmt.Errorf("cannot read %s over ssh. If the Pi is not set up yet, run:\n%s\n%w", src, hint.Format(c.pcLine("mise run pi:setup")), err)
 	}
 	return envfile.Parse(strings.NewReader(res.Stdout)), nil
 }

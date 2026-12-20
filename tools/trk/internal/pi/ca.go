@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"trackky/tools/trk/internal/hint"
 )
 
 // caRootPath is where Caddy's `tls internal` keeps its root inside the caddy container.
@@ -37,7 +38,7 @@ func (c *Config) rootCert(ctx context.Context) (*x509.Certificate, error) {
 	}
 	res, err := c.ssh(ctx, c.compose("exec -T caddy cat "+caRootPath), nil)
 	if err != nil {
-		return nil, fmt.Errorf("cannot read Caddy's root CA from the Pi (is the stack running? has Caddy started once?): %w", err)
+		return nil, fmt.Errorf("cannot read Caddy's root CA from the Pi: the stack is not running, or Caddy has never started. Deploy it, then try again:\n%s\n%w", hint.Format(c.pcLine("mise run pi:deploy")), err)
 	}
 	return parseRootCA(res.Stdout)
 }

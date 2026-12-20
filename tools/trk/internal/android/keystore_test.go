@@ -211,12 +211,12 @@ func TestCheckReleaseSigning(t *testing.T) {
 		wantErr string
 	}{
 		{"file, mode 600", func(t *testing.T) string { return write(t, 0o600) }, nil, ""},
-		{"missing", func(t *testing.T) string { return t.TempDir() }, nil, "android:keystore"},
-		{"group readable", func(t *testing.T) string { return write(t, 0o640) }, nil, "chmod 600"},
+		{"missing", func(t *testing.T) string { return t.TempDir() }, nil, "Create the signing key once:\nOn the PC (in /repo):  mise run android:keystore"},
+		{"group readable", func(t *testing.T) string { return write(t, 0o640) }, nil, "Make it private:\nOn the PC (in /repo):  chmod 600 "},
 		{"env wins over a missing file", func(t *testing.T) string { return t.TempDir() }, map[string]string{"TRACKKY_KEYSTORE": "/k"}, ""},
 	}
 	for _, tt := range tests {
-		err := CheckReleaseSigning(tt.home(t), env(tt.env))
+		err := CheckReleaseSigning("/repo", tt.home(t), env(tt.env))
 		if tt.wantErr == "" && err != nil || tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)) {
 			t.Errorf("%s: %v, want %q", tt.name, err, tt.wantErr)
 		}

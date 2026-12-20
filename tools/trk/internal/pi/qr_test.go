@@ -105,7 +105,7 @@ func TestSetupLinkSSHFailure(t *testing.T) {
 	e := newEnv(t)
 	e.fake.Fail("exec -T caddy cat", 1, "no such service: caddy")
 	_, err := e.cfg.SetupLink(context.Background(), writeEnv(t, "TRACKKY_HOST=pi.lan\nAPI_TOKEN="+testToken+"\n"))
-	if err == nil || !strings.Contains(err.Error(), "cannot read Caddy's root CA") {
+	if err == nil || !strings.Contains(err.Error(), "cannot read Caddy's root CA from the Pi: the stack is not running, or Caddy has never started. Deploy it, then try again:\nOn the PC (in "+e.repo+"):  mise run pi:deploy\n") {
 		t.Fatalf("err = %v", err)
 	}
 }

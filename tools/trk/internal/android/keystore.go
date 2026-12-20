@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"trackky/tools/trk/internal/hint"
 
 	"trackky/tools/trk/internal/runner"
 )
@@ -28,7 +29,7 @@ func ConfigDir(home string) string { return filepath.Join(home, ".config", "trac
 // PropertiesPath is the file Gradle reads the signing settings from (mode 0600).
 func PropertiesPath(home string) string { return filepath.Join(ConfigDir(home), "release.properties") }
 
-// DefaultKeystorePath is where `trk android keystore` puts the keystore.
+// DefaultKeystorePath is where the keystore task puts the keystore.
 func DefaultKeystorePath(home string) string {
 	return filepath.Join(ConfigDir(home), "trackky-release.jks")
 }
@@ -65,7 +66,7 @@ func (k *Keystore) password() (string, error) {
 	if k.Prompt {
 		line, err := bufio.NewReader(k.Stdin).ReadString('\n')
 		if err != nil && (!errors.Is(err, io.EOF) || line == "") {
-			return "", errors.New("--prompt: no password on stdin (pipe one line in, e.g. `read -rs p; echo \"$p\" | trk android keystore --prompt`)")
+			return "", errors.New("--prompt: no password on stdin (pipe one line in, e.g. `read -rs p; echo \"$p\" | mise run android:keystore -- --prompt`)")
 		}
 		pw := strings.TrimRight(line, "\r\n")
 		if len(pw) < minPasswordLen {
@@ -149,7 +150,7 @@ func (k *Keystore) Create(ctx context.Context) error {
 	if err := os.Chmod(path, 0o600); err != nil {
 		return err
 	}
-	content := fmt.Sprintf("# Written by `trk android keystore`. Keep it private (mode 600) and out of the repo.\nkeystore=%s\nalias=%s\nstorePassword=%s\nkeyPassword=%s\n",
+	content := fmt.Sprintf("# Written by `mise run android:keystore`. Keep it private (mode 600) and out of the repo.\nkeystore=%s\nalias=%s\nstorePassword=%s\nkeyPassword=%s\n",
 		propEscape(path), propEscape(k.alias()), propEscape(pw), propEscape(pw))
 	f, err := os.OpenFile(props, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
@@ -171,17 +172,17 @@ func (k *Keystore) Create(ctx context.Context) error {
 // CheckReleaseSigning says early whether a release build can be signed: the TRACKKY_KEYSTORE environment
 // variables, or a release.properties in ~/.config/trackky that only its owner can read. It looks at
 // the file's existence and mode only, never at its content. Gradle does the full check.
-func CheckReleaseSigning(home string, getenv func(string) string) error {
+func CheckReleaseSigning(repo, home string, getenv func(string) string) error {
 	if getenv("TRACKKY_KEYSTORE") != "" {
 		return nil
 	}
 	path := PropertiesPath(home)
 	fi, err := os.Stat(path)
 	if err != nil {
-		return fmt.Errorf("no release signing config (%s is missing and TRACKKY_KEYSTORE is not set): run `mise run android:keystore` once", path)
+		return fmt.Errorf("no release signing config (%s is missing and TRACKKY_KEYSTORE is not set). Create the signing key once:\n%s", path, hint.Format(hint.PC(repo, "mise run android:keystore")))
 	}
 	if fi.Mode().Perm()&0o077 != 0 {
-		return fmt.Errorf("%s is readable by others; run: chmod 600 %s", path, path)
+		return fmt.Errorf("%s is readable by others. Make it private:\n%s", path, hint.Format(hint.PC(repo, "chmod 600 "+path)))
 	}
 	return nil
 }

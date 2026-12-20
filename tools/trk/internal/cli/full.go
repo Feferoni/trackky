@@ -7,6 +7,7 @@ import (
 
 	"trackky/tools/trk/internal/android"
 	"trackky/tools/trk/internal/build"
+	"trackky/tools/trk/internal/hint"
 	"trackky/tools/trk/internal/pi"
 )
 
@@ -43,8 +44,25 @@ func runFull(ctx context.Context, args []string, env *Env) error {
 		return err
 	}
 
+	// fail names the step that stopped the run and what to run to fix it. Every step is run from the PC.
 	fail := func(step string, err error) error {
-		fmt.Fprintf(env.Stderr, "trk: full deploy stopped: step %q failed\n", step)
+		again := "mise run full:deploy:" + *variant
+		fix := map[string]string{
+			"check the phone is reachable over adb": "mise run android:connect",
+			"check the release signing config":      "mise run android:keystore",
+			"pi:deploy":                             "mise run pi:status",
+			"android:install:" + *variant:           "mise run android:install:" + *variant,
+		}[step]
+		lines := []hint.Line{}
+		if fix != "" {
+			lines = append(lines, hint.PC(cfg.Repo, fix))
+		}
+		lines = append(lines, hint.PC(cfg.Repo, again))
+		what := "To fix it, then run it all again:"
+		if step == "pi:deploy" {
+			what = "To see what state the Pi is in, then run it all again:"
+		}
+		fmt.Fprintf(env.Stderr, "trk: full deploy stopped: step %q failed. %s\n%s\n", step, what, hint.Format(lines...))
 		return err
 	}
 	var info build.Info
@@ -57,7 +75,7 @@ func runFull(ctx context.Context, args []string, env *Env) error {
 			if !release {
 				return nil
 			}
-			return android.CheckReleaseSigning(env.home(), env.Getenv)
+			return android.CheckReleaseSigning(cfg.Repo, env.home(), env.Getenv)
 		}},
 		{"pi:deploy", func() error {
 			var err error

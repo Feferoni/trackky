@@ -550,7 +550,7 @@ func (e *Env) phone() (*android.Phone, error) {
 	}
 	return &android.Phone{
 		R: e.Runner, Out: e.Stdout, Err: e.Stderr, AndroidHome: e.androidHome(),
-		AndroidDir: filepath.Join(root, "android"), Sleep: e.Sleep,
+		AndroidDir: filepath.Join(root, "android"), Repo: root, Sleep: e.Sleep,
 	}, nil
 }
 

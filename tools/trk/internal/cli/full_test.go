@@ -100,7 +100,8 @@ func TestFullDeployMissingPhoneFailsBeforeSSH(t *testing.T) {
 	if c.fake.Has("ssh") || c.fake.Has("docker") || c.fake.Has("gradlew") {
 		t.Errorf("touched the Pi or built before the phone check: %v", c.fake.Lines())
 	}
-	if !strings.Contains(c.errb.String(), "phone not found") || !strings.Contains(c.errb.String(), "adb") {
+	if !strings.Contains(c.errb.String(), "phone not found") || !strings.Contains(c.errb.String(), `step "check the phone is reachable over adb" failed. To fix it, then run it all again:`+"\n"+
+		"On the PC (in "+c.root+"):  mise run android:connect\n"+"On the PC (in "+c.root+"):  mise run full:deploy:release\n") {
 		t.Errorf("stderr: %q", c.errb)
 	}
 }
@@ -150,8 +151,11 @@ func TestFullDeployStopsAtFirstFailure(t *testing.T) {
 		if c.fake.Has("gradlew") || c.fake.Has("monkey") {
 			t.Errorf("installed after a failed deploy: %v", c.fake.Lines())
 		}
-		if !strings.Contains(c.errb.String(), `step "pi:deploy" failed`) {
-			t.Errorf("failing step not named: %q", c.errb)
+		want := `trk: full deploy stopped: step "pi:deploy" failed. To see what state the Pi is in, then run it all again:` + "\n" +
+			"On the PC (in " + c.root + "):  mise run pi:status\n" +
+			"On the PC (in " + c.root + "):  mise run full:deploy:debug\n"
+		if !strings.Contains(c.errb.String(), want) {
+			t.Errorf("stderr %q\nwant %q", c.errb, want)
 		}
 	})
 	t.Run("install fails: named, non-zero", func(t *testing.T) {
@@ -161,7 +165,10 @@ func TestFullDeployStopsAtFirstFailure(t *testing.T) {
 		if got := c.run("full", "deploy", "--variant", "debug", "--skip-tests"); got != ExitFailure {
 			t.Fatalf("exit %d", got)
 		}
-		if !strings.Contains(c.errb.String(), `step "android:install:debug" failed`) || c.fake.Has("dumpsys") {
+		want := `step "android:install:debug" failed. To fix it, then run it all again:` + "\n" +
+			"On the PC (in " + c.root + "):  mise run android:install:debug\n" +
+			"On the PC (in " + c.root + "):  mise run full:deploy:debug\n"
+		if !strings.Contains(c.errb.String(), want) || c.fake.Has("dumpsys") {
 			t.Errorf("stderr %q, calls %v", c.errb, c.fake.Lines())
 		}
 	})

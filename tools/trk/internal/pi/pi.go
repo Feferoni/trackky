@@ -16,6 +16,7 @@ import (
 
 	"trackky/tools/trk/internal/build"
 	"trackky/tools/trk/internal/envfile"
+	"trackky/tools/trk/internal/hint"
 	"trackky/tools/trk/internal/runner"
 	"trackky/tools/trk/internal/ui"
 )
@@ -41,6 +42,8 @@ type Config struct {
 	Sleep func(time.Duration)
 	Now   func() time.Time
 	Rand  io.Reader
+
+	piHome string // the Pi's $HOME, read once (see absPiRepo)
 }
 
 var pathRe = regexp.MustCompile(`^[A-Za-z0-9@._:/~-]+$`)
@@ -48,10 +51,10 @@ var serviceRe = regexp.MustCompile(`^[a-z0-9-]+$`)
 
 func (c *Config) validate() error {
 	if c.SSH == "" {
-		return errors.New("PI_SSH is not set (set it in mise.local.toml, see mise.local.toml.example)")
+		return fmt.Errorf("PI_SSH is not set. Put it in the PC file %s/mise.local.toml (see mise.local.toml.example next to it):\n  [env]\n  PI_SSH = \"user@pi-address\"", c.Repo)
 	}
 	if c.PiRepo == "" {
-		return errors.New("PI_REPO is not set (see mise.toml)")
+		return fmt.Errorf("PI_REPO is not set. It is set in the PC file %s/mise.toml; put it back there, or override it in mise.local.toml", c.Repo)
 	}
 	if strings.HasPrefix(c.SSH, "-") {
 		return errors.New("PI_SSH must not start with '-'")
@@ -75,6 +78,38 @@ func sshArgs(target, script string) []string {
 // stackDir is where the stack runs on the Pi: the deploy folder of the checkout. .env, release.env,
 // docker-compose.yml and the Caddyfile live here and nowhere else.
 func (c *Config) stackDir() string { return c.PiRepo + "/deploy" }
+
+// pcLine and piLine are hint lines for this PC checkout and for the Pi.
+func (c *Config) pcLine(cmd string) hint.Line { return hint.PC(c.Repo, cmd) }
+func (c *Config) piLine(cmd string) hint.Line { return hint.Pi(c.SSH, cmd) }
+
+// absPiRepo is PI_REPO with a leading ~ expanded to the Pi's home, for hints the user copies. The home is
+// asked once over the existing ssh connection; if that fails the path is left as configured.
+func (c *Config) absPiRepo(ctx context.Context) string {
+	if c.PiRepo != "~" && !strings.HasPrefix(c.PiRepo, "~/") {
+		return c.PiRepo
+	}
+	if c.piHome == "" {
+		if res, err := c.ssh(ctx, "echo $HOME", nil); err == nil {
+			c.piHome = strings.TrimSpace(res.Stdout)
+		}
+	}
+	if c.piHome == "" {
+		return c.PiRepo
+	}
+	return c.piHome + strings.TrimPrefix(c.PiRepo, "~")
+}
+
+func (c *Config) absStackDir(ctx context.Context) string { return c.absPiRepo(ctx) + "/deploy" }
+
+// originURL is the PC checkout's origin, for the "clone it on the Pi" hint.
+func (c *Config) originURL(ctx context.Context) string {
+	res, err := c.R.Run(ctx, runner.Cmd{Name: "git", Args: []string{"-C", c.Repo, "remote", "get-url", "origin"}})
+	if url := strings.TrimSpace(res.Stdout); err == nil && url != "" {
+		return url
+	}
+	return "<the repo's git url>"
+}
 
 func (c *Config) compose(args string) string {
 	return fmt.Sprintf("cd %s && docker compose --env-file .env --env-file release.env -f docker-compose.yml %s", c.stackDir(), args)
@@ -157,7 +192,7 @@ func (c *Config) Deploy(ctx context.Context, o DeployOpts) error {
 			return err
 		}
 		if info.Dirty && !o.Dirty {
-			return errors.New("the working tree has uncommitted changes: commit them, or pass --dirty (the image tag gets -dirty)")
+			return fmt.Errorf("the working tree has uncommitted changes. Commit them, or deploy them anyway (the image tag gets -dirty):\n%s", hint.Format(c.pcLine("mise run pi:deploy -- --dirty")))
 		}
 		c.UI.Infof("tag %s, version %s", info.Tag, info.Version)
 		return nil
@@ -175,7 +210,7 @@ func (c *Config) Deploy(ctx context.Context, o DeployOpts) error {
 		if _, err := c.ssh(ctx, fmt.Sprintf("test -f %s/.env", c.stackDir()), nil); err != nil {
 			var ee *runner.ExitError
 			if errors.As(err, &ee) && ee.Code == 1 {
-				return fmt.Errorf("%s/.env does not exist on the Pi: run `mise run pi:setup` first", c.stackDir())
+				return fmt.Errorf("%s/.env does not exist on the Pi. Set the Pi up first:\n%s", c.absStackDir(ctx), hint.Format(c.pcLine("mise run pi:setup")))
 			}
 			return fmt.Errorf("cannot reach the Pi over ssh (%s): %w", c.SSH, err)
 		}
@@ -220,7 +255,7 @@ func (c *Config) noteCheckoutDiffers(ctx context.Context) {
 	if err != nil || strings.TrimSpace(res.Stdout) == "" {
 		return
 	}
-	c.UI.Infof("the Pi's checkout differs from the deployed files; `git pull` on the Pi to match")
+	c.UI.Infof("the Pi's checkout differs from the deployed files. To make it match, run:\n%s", hint.Format(c.piLine("git -C "+c.absPiRepo(ctx)+" pull")))
 }
 
 func (c *Config) runTask(ctx context.Context, task string) error {
@@ -228,7 +263,7 @@ func (c *Config) runTask(ctx context.Context, task string) error {
 	_, err := c.R.Run(ctx, runner.Cmd{Name: "mise", Args: []string{"run", task}, Dir: c.Repo, Stdout: &buf, Stderr: &buf})
 	if err != nil {
 		fmt.Fprint(c.Out, tail(buf.String(), 40))
-		return fmt.Errorf("mise run %s failed (fix the tests, or pass --skip-tests)", task)
+		return fmt.Errorf("mise run %s failed. Fix the tests, or deploy without them:\n%s", task, hint.Format(c.pcLine("mise run pi:deploy -- --skip-tests")))
 	}
 	return nil
 }
@@ -567,7 +602,8 @@ func (c *Config) Setup(ctx context.Context) error {
 	}
 	if err := c.UI.Step("check "+c.stackDir()+" exists", func() error {
 		if _, err := c.ssh(ctx, fmt.Sprintf("test -d %s", c.stackDir()), nil); err != nil {
-			return fmt.Errorf("%s does not exist on the Pi: clone the repo to %s on the Pi first", c.stackDir(), c.PiRepo)
+			return fmt.Errorf("%s does not exist on the Pi. Clone the repo there first, then run setup again:\n%s",
+				c.absStackDir(ctx), hint.Format(c.piLine("git clone "+c.originURL(ctx)+" "+c.absPiRepo(ctx)), c.pcLine("mise run pi:setup")))
 		}
 		return nil
 	}); err != nil {
@@ -601,7 +637,7 @@ var requiredTools = []tool{
 
 func (c *Config) checkTools(ctx context.Context) error {
 	if _, err := c.ssh(ctx, "true", nil); err != nil {
-		return fmt.Errorf("cannot ssh to %s with a key (BatchMode): %w", c.SSH, err)
+		return fmt.Errorf("cannot ssh to %s with a key (BatchMode). Check that this works on the PC without a password prompt: ssh %s: %w", c.SSH, c.SSH, err)
 	}
 	var missing, pkgs []string
 	for _, t := range requiredTools {
@@ -615,14 +651,15 @@ func (c *Config) checkTools(ctx context.Context) error {
 	if len(missing) == 0 {
 		return nil
 	}
-	msg := "missing on the Pi: " + strings.Join(missing, ", ")
+	msg := "missing on the Pi: " + strings.Join(missing, ", ") + ". Install them on the Pi (trk never runs sudo itself):"
+	var lines []hint.Line
 	if len(pkgs) > 0 {
-		msg += "\n  install with: sudo apt install -y " + strings.Join(pkgs, " ")
+		lines = append(lines, c.piLine("sudo apt install -y "+strings.Join(pkgs, " ")))
 	}
 	if contains(missing, "docker") {
-		msg += "\n  Docker Engine: curl -fsSL https://get.docker.com | sudo sh && sudo usermod -aG docker $USER (see docs/pi-setup.md)"
+		lines = append(lines, c.piLine("curl -fsSL https://get.docker.com | sudo sh && sudo usermod -aG docker $USER"))
 	}
-	return errors.New(msg + "\n  (trk never runs sudo itself)")
+	return errors.New(msg + "\n" + hint.Format(lines...) + "\nThen run setup again:\n" + hint.Format(c.pcLine("mise run pi:setup")))
 }
 
 func contains(s []string, v string) bool {
@@ -660,11 +697,13 @@ func (c *Config) ensureEnv(ctx context.Context) error {
 	case err == nil:
 		c.UI.Infof("%s exists, keeping it", envPath)
 	case !c.GenerateEnv:
-		return fmt.Errorf("%[1]s does not exist, and setup does not create settings silently.\n"+
-			"  Either run: trk pi setup --generate-env   (fresh secrets; a phone that is already set up will need the new API token)\n"+
-			"  or create %[1]s by hand (see .env.example in the repo)", envPath)
+		abs := c.absStackDir(ctx) + "/.env"
+		return fmt.Errorf("%s does not exist on the Pi, and setup does not create settings silently. Pick one:\n"+
+			"1. Generate it with fresh secrets. A phone that is already set up then needs the new token: afterwards run mise run pi:qr and scan it.\n%s\n"+
+			"2. Write it yourself on the Pi (.env.example in the repo lists every key).\n%s",
+			abs, hint.Format(c.pcLine("mise run pi:setup -- --generate-env")), hint.Format(c.piLine("$EDITOR "+abs)))
 	default:
-		c.UI.Warnf("generating fresh secrets: a phone that is already set up will need the new API token")
+		c.UI.Warnf("generating fresh secrets: a phone that is already set up will need the new API token (mise run pi:qr shows it)")
 		host := c.Host
 		if host == "" {
 			host = hostOf(c.SSH)
@@ -677,7 +716,7 @@ func (c *Config) ensureEnv(ctx context.Context) error {
 			return fmt.Errorf("writing %s: %w", envPath, err)
 		}
 		c.UI.Infof("generated %s (mode 600) for host %s; API_TOKEN and GRAFANA_ADMIN_PASSWORD are inside, not printed", envPath, host)
-		c.UI.Infof("read the token for the app with: ssh %s grep '^API_TOKEN=' %s", c.SSH, envPath)
+		c.UI.Infof("to put the token into the app, show the setup QR code:\n%s", hint.Format(c.pcLine("mise run pi:qr")))
 	}
 	rep, err := c.envKeys(ctx, envPath)
 	if err != nil {
@@ -740,18 +779,19 @@ func (c *Config) installTimer(ctx context.Context) error {
 	}
 	if _, err := c.ssh(ctx, userSystemctl, nil); err != nil {
 		c.UI.Warnf("could not enable the backup timer (no user systemd session over ssh?): %v", err)
-		c.UI.Warnf("on the Pi run: %s", userSystemctl)
+		lines := []hint.Line{c.piLine(userSystemctl)}
 		if strings.Contains(err.Error(), "No medium found") || strings.Contains(err.Error(), "Failed to connect to bus") {
-			c.UI.Warnf("on the Pi run: sudo loginctl enable-linger $USER (or create /var/lib/systemd/linger/$USER)")
+			lines = append(lines, c.piLine("sudo loginctl enable-linger $USER"))
 		}
+		c.UI.Warnf("to enable it by hand, run:\n%s", hint.Format(lines...))
 	} else {
 		c.UI.Infof("backup timer installed (user unit, nightly 03:15; runs %s/trk backup)", absDir)
 	}
 	if _, err := c.ssh(ctx, `loginctl enable-linger "$USER"`, nil); err != nil {
-		c.UI.Warnf("could not enable lingering, so the timer only runs while you are logged in: sudo loginctl enable-linger $USER")
+		c.UI.Warnf("could not enable lingering, so the timer only runs while you are logged in. To fix that, run:\n%s", hint.Format(c.piLine("sudo loginctl enable-linger $USER")))
 	}
 	if _, err := c.ssh(ctx, "systemctl is-enabled trackky-backup.timer", nil); err == nil {
-		c.UI.Warnf("an older system-wide trackky-backup.timer is enabled too: sudo systemctl disable --now trackky-backup.timer (otherwise backups run twice)")
+		c.UI.Warnf("an older system-wide trackky-backup.timer is enabled too, so backups would run twice. To turn it off, run:\n%s", hint.Format(c.piLine("sudo systemctl disable --now trackky-backup.timer")))
 	}
 	return nil
 }

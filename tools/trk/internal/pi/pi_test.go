@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"trackky/tools/trk/internal/hint"
 	"trackky/tools/trk/internal/runner"
 	"trackky/tools/trk/internal/ui"
 )
@@ -43,6 +44,8 @@ func newEnv(t *testing.T) *env {
 	}
 	fake := &runner.Fake{}
 	// Defaults for a healthy Pi.
+	fake.On("echo $HOME", runner.Result{Stdout: "/home/feferoni\n"})
+	fake.On("remote get-url origin", runner.Result{Stdout: "git@example.com:me/trackky.git\n"})
 	fake.On("git -C "+repo+" rev-parse --short HEAD", runner.Result{Stdout: "abc1234\n"})
 	fake.On("git -C "+repo+" describe", runner.Result{Stdout: "v1-abc1234\n"})
 	fake.On("docker image inspect --format {{.Id}}", runner.Result{Stdout: "sha256:localid\n"})
@@ -629,8 +632,10 @@ func TestSetupStopsWhenCheckoutIsMissing(t *testing.T) {
 	setupFake(e)
 	e.fake.Fail("test -d "+stack, 1, "")
 	err := e.cfg.Setup(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "clone the repo to ~/git/trackky on the Pi first") {
-		t.Fatalf("err = %v", err)
+	want := "/home/feferoni/git/trackky/deploy does not exist on the Pi. Clone the repo there first, then run setup again:\n" +
+		hint.Format(hint.Pi("feferoni@192.168.1.250", "git clone git@example.com:me/trackky.git /home/feferoni/git/trackky"), hint.PC(e.repo, "mise run pi:setup"))
+	if err == nil || err.Error() != want {
+		t.Fatalf("err = %v\nwant %s", err, want)
 	}
 	if e.fake.Has("set -C") {
 		t.Error("generated an .env")
@@ -645,10 +650,13 @@ func TestSetupMissingEnvIsAnErrorWithTheTwoChoices(t *testing.T) {
 	if err == nil {
 		t.Fatal("no error")
 	}
-	for _, want := range []string{stack + "/.env", "trk pi setup --generate-env", "by hand", "new API token"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("error lacks %q: %v", want, err)
-		}
+	want := "/home/feferoni/git/trackky/deploy/.env does not exist on the Pi, and setup does not create settings silently. Pick one:\n" +
+		"1. Generate it with fresh secrets. A phone that is already set up then needs the new token: afterwards run mise run pi:qr and scan it.\n" +
+		hint.Format(hint.PC(e.repo, "mise run pi:setup -- --generate-env")) + "\n" +
+		"2. Write it yourself on the Pi (.env.example in the repo lists every key).\n" +
+		hint.Format(hint.Pi("feferoni@192.168.1.250", "$EDITOR /home/feferoni/git/trackky/deploy/.env"))
+	if err.Error() != want {
+		t.Errorf("error:\n%s\nwant:\n%s", err, want)
 	}
 	if e.fake.Has("set -C") || e.fake.Has("cat > "+stack+"/.env") {
 		t.Errorf("wrote an .env anyway: %v", e.sshCalls())
@@ -689,7 +697,7 @@ func TestDeployNotesCheckoutDiffers(t *testing.T) {
 		t.Fatalf("%v\n%s", err, e.out)
 	}
 	out := e.out.String()
-	if !strings.Contains(out, "the Pi's checkout differs from the deployed files; `git pull` on the Pi to match") {
+	if !strings.Contains(out, "the Pi's checkout differs from the deployed files. To make it match, run:\nOn the Pi (ssh feferoni@192.168.1.250):  git -C /home/feferoni/git/trackky pull") {
 		t.Errorf("no checkout-differs line:\n%s", out)
 	}
 	if !e.fake.Has("git -C ~/git/trackky status --porcelain") {
@@ -766,7 +774,8 @@ func TestSetupTimerFailureIsAWarning(t *testing.T) {
 	if err := e.cfg.Setup(context.Background()); err != nil {
 		t.Fatalf("setup failed on a timer problem: %v", err)
 	}
-	for _, want := range []string{"could not enable the backup timer", "enable-linger", "on the Pi run: export XDG_RUNTIME_DIR=", "on the Pi run: sudo loginctl enable-linger $USER (or create /var/lib/systemd/linger/$USER)"} {
+	for _, want := range []string{"could not enable the backup timer", "to enable it by hand, run:\nOn the Pi (ssh feferoni@192.168.1.250):  export XDG_RUNTIME_DIR=",
+		"On the Pi (ssh feferoni@192.168.1.250):  sudo loginctl enable-linger $USER", "To fix that, run:\nOn the Pi (ssh feferoni@192.168.1.250):  sudo loginctl enable-linger $USER"} {
 		if !strings.Contains(e.out.String(), want) {
 			t.Errorf("no warning %q:\n%s", want, e.out)
 		}
@@ -820,5 +829,61 @@ func TestPollStopsOnCancel(t *testing.T) {
 	cancel()
 	if err := e.cfg.poll(ctx, time.Hour, func() bool { return false }); !errors.Is(err, context.Canceled) {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestPiSSHNotSetNamesThePCFile(t *testing.T) {
+	e := newEnv(t)
+	e.cfg.SSH = ""
+	want := "PI_SSH is not set. Put it in the PC file " + e.repo + "/mise.local.toml (see mise.local.toml.example next to it):\n" +
+		"  [env]\n  PI_SSH = \"user@pi-address\""
+	if err := e.cfg.Setup(context.Background()); err == nil || err.Error() != want {
+		t.Fatalf("err = %v\nwant %s", err, want)
+	}
+}
+
+func TestDeployMissingEnvSaysRunSetupOnThePC(t *testing.T) {
+	e := newEnv(t)
+	e.fake.Fail("test -f ~/git/trackky/deploy/.env", 1, "")
+	err := e.cfg.Deploy(context.Background(), DeployOpts{SkipTests: true})
+	want := "/home/feferoni/git/trackky/deploy/.env does not exist on the Pi. Set the Pi up first:\nOn the PC (in " + e.repo + "):  mise run pi:setup"
+	if err == nil || err.Error() != want {
+		t.Fatalf("err = %v\nwant %s", err, want)
+	}
+}
+
+func TestMissingPiToolsSaysWhereToInstall(t *testing.T) {
+	e := newEnv(t)
+	setupFake(e)
+	e.fake.Fail("zstd --version", 1, "")
+	err := e.cfg.Setup(context.Background())
+	want := "missing on the Pi: zstd. Install them on the Pi (trk never runs sudo itself):\n" +
+		"On the Pi (ssh feferoni@192.168.1.250):  sudo apt install -y zstd\n" +
+		"Then run setup again:\nOn the PC (in " + e.repo + "):  mise run pi:setup"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("err = %v\nwant %s", err, want)
+	}
+}
+
+func TestNoOldStyleHintsLeft(t *testing.T) {
+	var checked int
+	err := filepath.WalkDir("..", func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		checked++
+		for _, old := range []string{"on the Pi run:", "Either run: trk", "run: trk ", "`trk pi", "`trk android"} {
+			if strings.Contains(string(b), old) {
+				t.Errorf("%s still has the hand-written hint %q: build it with the hint package", path, old)
+			}
+		}
+		return nil
+	})
+	if err != nil || checked < 10 {
+		t.Fatalf("checked %d files: %v", checked, err)
 	}
 }

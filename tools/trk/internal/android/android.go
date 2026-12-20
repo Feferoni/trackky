@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"trackky/tools/trk/internal/hint"
 
 	"trackky/tools/trk/internal/runner"
 )
@@ -34,6 +35,7 @@ type Phone struct {
 	Err         io.Writer
 	AndroidHome string // $ANDROID_HOME
 	AndroidDir  string // the Gradle project (android/)
+	Repo        string // the checkout on this PC, named in hints
 	Release     bool   // act on the release app instead of the debug app
 	Timeout     time.Duration
 	RetryPause  time.Duration
@@ -211,12 +213,12 @@ func (p *Phone) Connect(ctx context.Context) error {
 		}
 	}
 	if addr == "" {
-		return errors.New("phone not found: turn on Wireless debugging (Developer options) on the phone, on the same Wi-Fi, and try again")
+		return fmt.Errorf("phone not found: turn on Wireless debugging (Developer options) on the phone, on the same Wi-Fi, then run:\n%s", hint.Format(hint.PC(p.Repo, "mise run android:connect")))
 	}
 	p.logf("connecting to %s", addr)
 	_, _ = p.R.Run(ctx, p.adbCmd("connect", addr))
 	if !p.hasDevice(ctx) {
-		return fmt.Errorf("found the phone at %s but could not connect; re-pair it (Wireless debugging > Pair device with pairing code: adb pair)", addr)
+		return fmt.Errorf("found the phone at %s but could not connect; re-pair it on the phone (Wireless debugging > Pair device with pairing code), then run:\n%s", addr, hint.Format(hint.PC(p.Repo, "mise run android:connect")))
 	}
 	p.logf("connected")
 	return nil
@@ -288,10 +290,10 @@ func (p *Phone) SendSetupLink(ctx context.Context, link, token string) error {
 	cmd.Secrets = []string{token, link}
 	res, err := p.R.Run(ctx, cmd)
 	if err != nil {
-		return fmt.Errorf("could not open the setup link on the phone (is %s installed? run `mise run android:install:%s`): %w", p.appID(), p.variant(), err)
+		return fmt.Errorf("could not open the setup link on the phone (is %s installed?). Install it first:\n%s\n%w", p.appID(), hint.Format(hint.PC(p.Repo, "mise run android:install:"+p.variant())), err)
 	}
 	if strings.Contains(res.Stdout, "Error") {
-		return fmt.Errorf("the phone did not accept the setup link (is %s installed and up to date? run `mise run android:install:%s`)", p.appID(), p.variant())
+		return fmt.Errorf("the phone did not accept the setup link (is %s installed and up to date?). Install it again:\n%s", p.appID(), hint.Format(hint.PC(p.Repo, "mise run android:install:"+p.variant())))
 	}
 	p.logf("sent the setup link; confirm it on the phone")
 	return nil

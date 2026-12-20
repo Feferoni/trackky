@@ -33,7 +33,7 @@ func newPhone() *testbed {
 	f := &runner.Fake{}
 	tb := &testbed{fake: f, out: &bytes.Buffer{}}
 	tb.p = &Phone{
-		R: f, Out: tb.out, Err: tb.out, AndroidHome: "/sdk", AndroidDir: "/repo/android",
+		R: f, Out: tb.out, Err: tb.out, AndroidHome: "/sdk", AndroidDir: "/repo/android", Repo: "/repo",
 		Timeout: 5 * time.Second, RetryPause: time.Second,
 		Sleep:      func(time.Duration) { tb.sleeps++ },
 		Executable: func(p string) bool { return p == adbPath },
@@ -137,8 +137,10 @@ func TestPhoneNotFound(t *testing.T) {
 	tb.fake.On("adb devices", runner.Result{Stdout: devicesNo})
 	tb.fake.On("adb mdns services", runner.Result{Stdout: "List of discovered mdns services\n"})
 	err := tb.p.Install(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "Wireless debugging") {
-		t.Fatalf("err = %v", err)
+	want := "phone not found: turn on Wireless debugging (Developer options) on the phone, on the same Wi-Fi, then run:\n" +
+		"On the PC (in /repo):  mise run android:connect"
+	if err == nil || err.Error() != want {
+		t.Fatalf("err = %v\nwant %s", err, want)
 	}
 	if tb.fake.Count("mdns services") != 3 {
 		t.Errorf("mdns lookups = %d, want 3 retries", tb.fake.Count("mdns services"))
@@ -154,8 +156,10 @@ func TestConnectRefused(t *testing.T) {
 	tb.fake.On("adb mdns services", runner.Result{Stdout: mdnsOut})
 	tb.fake.On("adb connect", runner.Result{ExitCode: 1})
 	err := tb.p.Install(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "adb pair") {
-		t.Fatalf("err = %v", err)
+	want := "found the phone at 192.168.1.46:34069 but could not connect; re-pair it on the phone (Wireless debugging > Pair device with pairing code), then run:\n" +
+		"On the PC (in /repo):  mise run android:connect"
+	if err == nil || err.Error() != want {
+		t.Fatalf("err = %v\nwant %s", err, want)
 	}
 }
 
