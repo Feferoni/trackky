@@ -716,6 +716,25 @@ func TestEveryRemoteCommandUsesTheDeployFolder(t *testing.T) {
 	if !strings.Contains(rs.Text, "feferoni@192.168.1.250:"+stack+"/") {
 		t.Errorf("rsync target: %s", rs.Text)
 	}
+	assertComposeInDeployFolder(t, e)
+	e = newEnv(t)
+	setupFake(e)
+	if err := e.cfg.Setup(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	assertComposeInDeployFolder(t, e)
+}
+
+func assertComposeInDeployFolder(t *testing.T, e *env) {
+	t.Helper()
+	for _, l := range e.sshCalls() {
+		if strings.HasSuffix(l, "docker compose version") {
+			continue // the tool check, not a stack command
+		}
+		if strings.Contains(l, "docker compose") && !strings.Contains(l, "cd "+stack+" && docker compose") {
+			t.Errorf("compose command not run from the deploy folder: %s", l)
+		}
+	}
 }
 
 func TestSetupInstallsBackupTimerPointingAtTheDeployFolder(t *testing.T) {
