@@ -11,21 +11,31 @@ setting in Settings → Display, next to the time format from 042.
   - `id`: a UUID, so a rename keeps any references to it;
   - `name`: 1–40 characters, unique per tracker by the 040 `nameKey` rule;
   - `kind`: `money`, `number` or `text`. **A tracker has at most one `money` field.** It is in the app's currency
-    (below), and it's the field the cost is built from;
+    (below), and it's what the cost is built around. Number fields used with `+` or `−` next to money are read as
+    amounts in that currency (e.g. a deposit);
   - `value`: a decimal for `money` and `number`, and up to 200 characters for `text`.
-- **Cost formula (optional), built in the app step by step.** It starts from the tracker's money field, then applies
-  0–5 steps in order. Each step is `×` or `÷` by either a `number` field or a fixed decimal constant.
-  - Snus: `Price per box` ÷ `Pouches per box` gives 46 ÷ 20 = 2.30 per pouch.
-  - Coffee: `Cost per coffee`, with no steps.
-  - Several steps: `Price per carton` ÷ `Boxes per carton` ÷ `Pouches per box`.
-  - Multiplying: `Price per litre` × `Litres per tap`.
-  - Only × and ÷ are allowed, so the step order never changes the result and no brackets are needed. There is no
-    `+` and `−`; they could come later as a new step kind without changing what's stored on events.
-  - There is no free-text formula and no parser: the formula is stored as structured steps.
+- **Cost formula (optional), built in the app from chips, with brackets.** It is an expression over the tracker's
+  fields and fixed numbers with `+ − × ÷` and brackets. The result is the cost per tap in the app's currency.
+  - Snus: `Price per box ÷ Pouches per box` gives 46 ÷ 20 = 2.30.
+  - Deposit: `(Price per can + Deposit) ÷ Cans per pack`.
+  - Waste: `Price per box ÷ (Pouches per box − Spoiled per box)`.
+  - Coffee: `Cost per coffee`.
+  - Usual precedence applies: brackets, then × ÷, then + −, and left to right within the same level.
+  - The result must be ≥ 0 and ≤ the cap. Division by 0 is an error, even through a bracket.
+  - There is no free text and no string parser. The formula is stored as structured JSON (below), so it can't be
+    malformed by typing. The money field is the only `money` field and sets the currency; number fields are plain
+    numbers.
+- **Formula shape** (used by the wire format and storage; validated on both sides):
+  ```
+  group   = {"items": [operand, op, operand, op, operand, ...]}   // odd length, at least 1 operand
+  operand = {"field": "<uuid>"} | {"const": "<decimal>"} | {"group": group}
+  op      = {"op": "add" | "sub" | "mul" | "div"}
+  ```
+  At most 20 operands in total and a bracket depth of at most 4.
 - **Cost is stamped on each event.** When an event is created, from the app, a widget, a tile or the 041 lock-screen
   buttons, all through the one logging path, it gets:
   - `cost_micros`: an integer, 1/1,000,000 of the currency unit, so 2.30 SEK = 2 300 000. No floats anywhere in
-    money maths. Use `BigDecimal` with `HALF_EVEN` when dividing.
+    money maths (see the evaluator under the tracker editor).
   - `currency`: an ISO 4217 code.
   - Both are null when the tracker has no cost formula, or the formula cannot be computed at tap time (e.g. a value was cleared on another device). Then the tap is still logged, and Timber logs why. A tap is never lost because of cost.
   - **A price change affects new taps only**, so past days keep what they really cost. The cost is never
@@ -49,10 +59,8 @@ setting in Settings → Display, next to the time format from 042.
 
 ## Acceptance criteria
 - **Sync API** (`docs/api.md`, with contract fixtures checked by both Go and Kotlin tests):
-  - a tracker gains `fields: [{id, name, kind, value}]` and
-    `cost_formula: {steps: [{op: "mul"|"div", field_id?: uuid, constant?: "decimal"}]}` or null (each step has
-    exactly one of `field_id` and `constant`; the base is always the tracker's money field); an event gains
-    `cost_micros` (integer or null) and `currency` (or null);
+  - a tracker gains `fields: [{id, name, kind, value}]` and `cost_formula` (null or a group, see "Formula
+    shape" below); an event gains `cost_micros` (integer or null) and `currency` (or null);
   - **compatibility with old clients:** a tracker push *without* the `fields` and `cost_formula` keys leaves the
     stored ones unchanged (only explicit keys replace them), and an event without cost keys stores nulls;
   - server validation:
@@ -60,10 +68,11 @@ setting in Settings → Display, next to the time format from 042.
     - name lengths and uniqueness are checked;
     - a money or number value is a decimal string of at most 18 significant digits;
     - text is at most 200 characters;
-    - a formula requires a money field and has at most 5 steps;
-    - `op` is on an allow-list;
-    - a `field_id` must point at a `number` field of the same tracker;
-    - a constant is a decimal, and a `div` constant is not 0;
+    - the formula has the shape below, with at most 20 operands and bracket depth 4;
+    - `op` is on an allow-list (`add`, `sub`, `mul`, `div`);
+    - a `field` must point at a `money` or `number` field of the same tracker;
+    - a constant is a non-negative decimal string;
+    - groups are never empty, and items alternate operand, op, operand;
     - `cost_micros` is 0 to 10^12;
     - the currency is 3 upper-case letters;
   - errors use the existing `{error, code, request_id}` shape with stable codes. Body caps are unchanged.
@@ -80,32 +89,53 @@ setting in Settings → Display, next to the time format from 042.
   - the 040 every-version migration test is extended: all data is kept, and the new columns are null.
 - **The tracker editor:**
   - a "Fields" section to add, rename, re-order and delete fields, pick a kind and enter a value;
-  - "Add field" offers `money` only while the tracker has none;
-  - a "Cost per tap" builder:
-    - it starts with the money field as a chip;
-    - "+ Add step" picks × or ÷, then a number field or "a fixed number";
-    - steps can be removed and dragged to reorder;
-    - under it is a live line with the values filled in, e.g. "46 ÷ 20 = 2.30 SEK per tap";
-  - the formula can't be saved while it can't be computed: a divisor that is 0 or empty, an empty money field, or a
-    result over the cap. The message names the step;
-  - deleting a field used by a step asks first, then removes those steps; deleting the money field removes the
-    formula after the same question;
-  - the formula is evaluated with `BigDecimal` (`MathContext.DECIMAL128`) step by step, rounded `HALF_EVEN` only
-    once, at the end, to micros. Go uses the same rule (`math/big`) in its validation tests, so the contract
-    fixtures pin identical results;
+  - a "Cost per tap" builder: a row of chips you tap to build the expression (wrapping across lines):
+    - operand chips: the money field, number fields, or "a fixed number";
+    - operator chips: `+ − × ÷`;
+    - "( )" inserts a bracket group, shown as a tinted, outlined box you can tap into and fill like the outer row,
+      nested up to 4 deep;
+    - any chip can be tapped to change it or long-pressed to remove it. The builder only ever lets you add what fits
+      next (an operand after an operator, and so on), so an incomplete formula is visible and can't be saved;
+    - under it is a live line with the values filled in and the brackets shown, e.g.
+      "(46 + 2) ÷ 20 = 2.40 SEK per tap";
+  - the formula can't be saved while it can't be computed with the current values. The message names the chip at
+    fault: a division by something that is 0 (even through a bracket), a negative result, an empty field, or a
+    result over the cap;
+  - deleting a field used by the formula asks first, then leaves a red "missing field" chip that must be replaced;
+  - the formula is evaluated with the usual precedence (brackets, then × ÷, then + −, left to right within the same
+    level). It uses exact fractions (Kotlin: a small numerator/denominator class over `BigInteger`; Go: `big.Rat`)
+    and rounds `HALF_EVEN` only once, at the end, to micros, so the two sides can never differ by a rounding step.
+    Go implements the same evaluator for validation and its tests, and the
+    contract fixtures pin identical results for both;
   - all validated the same way as on the server (shared limits in one Kotlin place, mirrored in Go, and the contract
     fixtures prove they agree).
 - **Home and History:** a tracker with a cost formula shows today's cost under its count ("3 · 6.90 kr"). History rows
   show each event's stamped cost. Events without a cost show nothing.
 - **The merge from 040:** when duplicates merge, the kept tracker's fields win. Moved events keep their own stamped
   cost.
-- **Logging:** Timber logs field and formula edits (tracker id, field count, step count; no values). A sync log
+- **Logging:** Timber logs field and formula edits (tracker id, field count, operand count; no values). A sync log
   line counts events with a cost.
 
 ## Tests
 - **Kotlin:**
-  - formula table: 46÷20, 5 with no steps, 10÷3 (rounding once at the end), ÷carton÷box chains, ×litres, a constant step, a huge value at the cap, ÷0 refused, a missing field, and a cleared value at tap time (event logged with null cost);
-  - the editor: only one money field; reordering steps gives the same result; deleting a referenced field removes its steps;
+  - formula table, each with values filled in:
+    - `Price ÷ Pouches` (46 ÷ 20 = 2.30);
+    - the money field alone;
+    - `10 ÷ 3`, rounded once at the end;
+    - precedence: `2 + 3 × 4` = 14;
+    - brackets: `(2 + 3) × 4` = 20, `(Price + Deposit) ÷ Cans`, `Price ÷ (Pouches − Spoiled)`;
+    - nested brackets three deep;
+    - a constant;
+    - left-to-right for equal precedence: `8 − 3 − 2` = 3, `8 ÷ 4 ÷ 2` = 1;
+    - a result at the cap;
+  - refused: ÷0, including a bracket that evaluates to 0; a negative result; a missing field; an empty bracket;
+    two operators in a row; depth 5; 21 operands;
+  - a value cleared at tap time logs the event with a null cost;
+  - the editor:
+    - only one money field;
+    - adding and removing a bracket keeps the rest;
+    - deleting a referenced field turns its chips into "missing", and the formula can't be saved until they're fixed;
+    - the live line renders the brackets exactly as evaluated;
   - currency digits for SEK, JPY and KWD;
   - parsing `2,30` and `2.30`;
   - a tap from each source stamps cost; changing the price later leaves old events alone; changing the currency
