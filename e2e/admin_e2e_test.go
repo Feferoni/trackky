@@ -154,6 +154,15 @@ func TestAdminPage(t *testing.T) {
 		}
 	})
 
+	step("icon and manifest load without login", func(t *testing.T) {
+		for p, ct := range map[string]string{"/manifest.webmanifest": "application/manifest+json", "/apple-touch-icon.png": "image/png"} {
+			r, err := s.adminGet(adminBase+p, "")
+			if err != nil || r.Code != 200 || r.Header.Get("Content-Type") != ct || len(r.Body) == 0 {
+				t.Errorf("GET %s: %v %s %q", p, err, r, r.Header.Get("Content-Type"))
+			}
+		}
+	})
+
 	step("login page, security headers", func(t *testing.T) {
 		r, err := s.adminGet(adminBase+"/login", "")
 		if err != nil || r.Code != 200 || !strings.Contains(string(r.Body), `name="password"`) {

@@ -806,3 +806,89 @@ func TestOriginNullRefused(t *testing.T) {
 		t.Errorf("Origin null = %d, want 403", w.Code)
 	}
 }
+
+func TestPublicAssets(t *testing.T) {
+	e := newEnv(t, hashFor(t, testPassword))
+	for _, tt := range []struct{ path, ctype string }{
+		{"/icon.svg", "image/svg+xml"}, {"/icon-32.png", "image/png"}, {"/apple-touch-icon.png", "image/png"},
+		{"/icon-192.png", "image/png"}, {"/icon-512.png", "image/png"},
+		{"/manifest.webmanifest", "application/manifest+json"},
+	} {
+		for _, method := range []string{"GET", "HEAD"} {
+			w := e.do(method, Base+tt.path, nil, "", nil)
+			if w.Code != 200 || w.Header().Get("Content-Type") != tt.ctype {
+				t.Errorf("%s %s = %d %q", method, tt.path, w.Code, w.Header().Get("Content-Type"))
+			}
+			if !strings.Contains(w.Header().Get("Cache-Control"), "max-age") ||
+				w.Header().Get("X-Content-Type-Options") != "nosniff" || w.Header().Get("Content-Security-Policy") == "" {
+				t.Errorf("%s %s headers: %v", method, tt.path, w.Header())
+			}
+			if method == "GET" && w.Body.Len() == 0 {
+				t.Errorf("GET %s empty", tt.path)
+			}
+			if method == "HEAD" && w.Body.Len() != 0 {
+				t.Errorf("HEAD %s has a body", tt.path)
+			}
+		}
+		if w := e.do("POST", Base+tt.path, url.Values{}, "", nil); w.Code != http.StatusMethodNotAllowed {
+			t.Errorf("POST %s = %d", tt.path, w.Code)
+		}
+	}
+	if w := e.do("GET", Base+"/icon.svg", nil, "", nil); !strings.Contains(w.Body.String(), "<svg") {
+		t.Error("icon.svg is not an svg")
+	}
+	if w := e.do("GET", Base+"/icon-512.png", nil, "", nil); !strings.HasPrefix(w.Body.String(), "\x89PNG") {
+		t.Error("icon-512.png is not a PNG")
+	}
+}
+
+func TestManifest(t *testing.T) {
+	e := newEnv(t, hashFor(t, testPassword))
+	w := e.do("GET", Base+"/manifest.webmanifest", nil, "", nil)
+	var m struct {
+		Name      string `json:"name"`
+		ShortName string `json:"short_name"`
+		StartURL  string `json:"start_url"`
+		Scope     string `json:"scope"`
+		Display   string `json:"display"`
+		Icons     []struct{ Src, Sizes, Type, Purpose string }
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &m); err != nil {
+		t.Fatal(err)
+	}
+	if m.ShortName != "trackky admin" || m.StartURL != Base+"/" || m.Scope != Base+"/" || m.Display != "standalone" || len(m.Icons) != 2 {
+		t.Errorf("manifest = %+v", m)
+	}
+	for _, ic := range m.Icons {
+		if ic.Purpose != "any" {
+			t.Errorf("icon %+v purpose", ic)
+		}
+		if r := e.do("GET", ic.Src, nil, "", nil); r.Code != 200 || r.Header().Get("Content-Type") != ic.Type {
+			t.Errorf("icon %s = %d %q", ic.Src, r.Code, r.Header().Get("Content-Type"))
+		}
+	}
+}
+
+func TestPagesLinkIconsAndCSPAllowsManifest(t *testing.T) {
+	e := newEnv(t, hashFor(t, testPassword))
+	w := e.do("GET", Base+"/login", nil, "", nil)
+	body := w.Body.String()
+	for _, want := range []string{
+		`<link rel="icon" type="image/svg+xml" href="` + Base + `/icon.svg">`,
+		`<link rel="icon" type="image/png" sizes="32x32" href="` + Base + `/icon-32.png">`,
+		`<link rel="apple-touch-icon" href="` + Base + `/apple-touch-icon.png">`,
+		`<link rel="manifest" href="` + Base + `/manifest.webmanifest">`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("login page lacks %s", want)
+		}
+	}
+	csp := w.Header().Get("Content-Security-Policy")
+	if !strings.Contains(csp, "manifest-src 'self'") || !strings.Contains(csp, "default-src 'none'") {
+		t.Errorf("CSP = %s", csp)
+	}
+	cookie, _ := e.login()
+	if d := e.do("GET", Base+"/", nil, cookie, nil).Body.String(); !strings.Contains(d, `rel="manifest"`) || !strings.Contains(d, `rel="apple-touch-icon"`) {
+		t.Error("dashboard lacks the icon links")
+	}
+}

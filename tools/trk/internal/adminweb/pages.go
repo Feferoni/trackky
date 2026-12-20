@@ -7,6 +7,10 @@ const pageHTML = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
+<link rel="icon" type="image/svg+xml" href="{{.Base}}/icon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="{{.Base}}/icon-32.png">
+<link rel="apple-touch-icon" href="{{.Base}}/apple-touch-icon.png">
+<link rel="manifest" href="{{.Base}}/manifest.webmanifest">
 {{if .Waiting}}<meta http-equiv="refresh" content="2">{{end}}
 <title>{{.Title}} · trackky admin</title>
 <style nonce="{{.Nonce}}">

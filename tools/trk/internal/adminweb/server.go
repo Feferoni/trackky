@@ -125,6 +125,7 @@ func (s *Server) routes() {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = io.WriteString(w, "ok\n")
 	})
+	s.registerAssets(m)
 	m.HandleFunc("GET "+Base+"/login", s.loginPage)
 	m.HandleFunc("POST "+Base+"/login", s.loginPost)
 	m.HandleFunc("GET "+Base+"/{$}", s.auth(s.dashboard))
@@ -152,7 +153,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("X-Request-ID", rid)
 	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'nonce-"+nonce+"'; script-src 'nonce-"+nonce+
-		"'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+		"'; img-src 'self'; manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 	h.Set("X-Frame-Options", "DENY")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "same-origin")
