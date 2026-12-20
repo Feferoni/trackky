@@ -50,11 +50,13 @@ Where it acts, what it does:
   pi rollback                         go back to the previous release on the Pi
   pi status | pi logs [service]       what runs on the Pi / its last 100 log lines
   pi ca                               SHA-256 fingerprint and expiry of Caddy's root CA (compare with the phone)
+  pi qr [--show-link]                 QR code that sets the phone up (address, token, CA); the link only with --show-link
   pi setup [--host H]                 first-time Pi setup (idempotent): checks, directory, .env, backup timer
   env gen [--force] [--out F]         write .env with fresh secrets (never printed)
   backup | restore [--yes] <file>     database backup / restore in the compose stack (runs on the Pi too)
   docker build | build-pi | up | down | logs [service]
   android connect | install | logs    the phone over wireless adb
+  android setup                       send the setup link to the phone over adb (same data as pi qr)
   dev doctor [--offline] | dev deps   check this machine / report outdated dependencies
 
 Settings come from the environment (mise sets them): PI_SSH, PI_DIR, PI_REPO, ANDROID_HOME.
@@ -238,15 +240,25 @@ func (e *Env) piConfig(host string) (*pi.Config, error) {
 	}, nil
 }
 
+// envPath is the root .env (or the --env-file given); trk reads it itself and never prints it.
+func (e *Env) envPath(flagPath string) string {
+	if flagPath != "" {
+		return flagPath
+	}
+	return filepath.Join(e.workDir(""), ".env")
+}
+
 func runPi(ctx context.Context, args []string, env *Env) error {
 	if len(args) == 0 {
-		return usagef("pi: missing command (deploy, rollback, status, logs, ca, setup)")
+		return usagef("pi: missing command (deploy, rollback, status, logs, ca, qr, setup)")
 	}
 	sub, rest := args[0], args[1:]
 	fs := flag.NewFlagSet("pi "+sub, flag.ContinueOnError)
 	var (
 		dirty, skipTests bool
 		host             string
+		showLink         bool
+		envFile          string
 	)
 	switch sub {
 	case "deploy":
@@ -254,6 +266,9 @@ func runPi(ctx context.Context, args []string, env *Env) error {
 		fs.BoolVar(&skipTests, "skip-tests", false, "do not run the unit tests first")
 	case "setup":
 		fs.StringVar(&host, "host", "", "TRACKKY_HOST for a newly generated .env (default: host part of PI_SSH)")
+	case "qr":
+		fs.BoolVar(&showLink, "show-link", false, "also print the setup link (it contains the API token)")
+		fs.StringVar(&envFile, "env-file", "", "env file with TRACKKY_HOST, HTTPS_PORT and API_TOKEN (default: .env in the repo root)")
 	case "rollback", "status", "logs", "ca":
 	default:
 		return usagef("pi: unknown command %q", sub)
@@ -282,6 +297,8 @@ func runPi(ctx context.Context, args []string, env *Env) error {
 		return cfg.Status(ctx)
 	case "ca":
 		return cfg.CA(ctx)
+	case "qr":
+		return cfg.QR(ctx, env.envPath(envFile), showLink)
 	case "logs":
 		svc := ""
 		if len(pos) == 1 {
@@ -533,11 +550,12 @@ func (e *Env) phone() (*android.Phone, error) {
 
 func runAndroid(ctx context.Context, args []string, env *Env) error {
 	if len(args) == 0 {
-		return usagef("android: missing command (connect, install, logs)")
+		return usagef("android: missing command (connect, install, logs, setup)")
 	}
 	sub, rest := args[0], args[1:]
 	fs := flag.NewFlagSet("android "+sub, flag.ContinueOnError)
 	release := fs.Bool("release", false, "release build (not supported yet)")
+	envFile := fs.String("env-file", "", "env file with TRACKKY_HOST, HTTPS_PORT and API_TOKEN (setup; default: .env in the repo root)")
 	pos, err := parse(fs, rest)
 	if err != nil {
 		return err
@@ -545,7 +563,7 @@ func runAndroid(ctx context.Context, args []string, env *Env) error {
 	if err := noArgs(pos, "android "+sub); err != nil {
 		return err
 	}
-	if sub != "connect" && sub != "install" && sub != "logs" {
+	if sub != "connect" && sub != "install" && sub != "logs" && sub != "setup" {
 		return usagef("android: unknown command %q", sub)
 	}
 	if *release {
@@ -561,11 +579,32 @@ func runAndroid(ctx context.Context, args []string, env *Env) error {
 	switch sub {
 	case "connect":
 		return p.Connect(ctx)
+	case "setup":
+		return androidSetup(ctx, env, p, *envFile)
 	case "install":
 		return p.Install(ctx)
 	default:
 		return p.Logs(ctx)
 	}
+}
+
+// androidSetup sends the setup link to the phone: the device is checked first, so a missing
+// phone fails before anything is read from the Pi.
+func androidSetup(ctx context.Context, env *Env, p *android.Phone, envFile string) error {
+	if err := p.Connect(ctx); err != nil {
+		return err
+	}
+	cfg, err := env.piConfig("")
+	if err != nil {
+		return err
+	}
+	path := env.envPath(envFile)
+	link, err := cfg.SetupLink(ctx, path)
+	if err != nil {
+		return err
+	}
+	m, _ := envfile.ParseFile(path)
+	return p.SendSetupLink(ctx, link, m["API_TOKEN"])
 }
 
 // ---- dev

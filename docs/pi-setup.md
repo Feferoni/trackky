@@ -114,20 +114,40 @@ server start and are logged: take a backup first (below) when an update includes
 Base images are pinned by digest; updating a digest is a reviewed change in
 `deploy/docker-compose.yml` and the Dockerfiles. Caddy's image is pulled once, by digest.
 
-## 6. Trust the certificate on the phone (pinning)
+## 6. Set up the phone (QR code or adb link)
 
 Caddy uses its own internal CA (`tls internal`), so no browser or phone trusts it by default;
-the app pins the certificate instead. When you first connect, the app shows the server
-certificate's SHA-256 fingerprint and asks you to confirm. Compare it with the Pi's own view
-**before** confirming (on the Pi):
+the app pins the CA's root certificate instead. The easiest way to give the phone the server
+address, the API token and that pin in one step is a **setup link**, from the PC (it reads the root
+`.env` and takes the root fingerprint from the Pi over ssh):
+
+- **QR code:** `mise run pi:qr` prints a QR code in the terminal. On the phone open
+  Settings > Sync > **Scan QR code** and scan it. (`mise run pi:qr -- --show-link` also prints the link.)
+- **adb:** with the phone connected (`mise run android:connect`), `mise run android:setup` sends the
+  same link to the app.
+
+Either way the app shows the server, port and CA fingerprint and **nothing is saved until you tap
+Confirm**. After Confirm it downloads `/trackky-ca.crt`, refuses (and saves nothing) if its SHA-256 is
+not the one in the link, then saves the address, the token (encrypted) and the pin, asks for local
+network access if needed, switches sync on and runs a test sync. Do not share the QR code or the
+link: they contain the API token.
+
+Link format (version 1), all fields required, none repeated, no others:
+
+```
+trackky://setup?v=1&url=<urlencoded https://host[:port]>&token=<64 hex>&ca=<64 hex SHA-256 of the root CA>
+```
+
+`http://` urls are accepted only for a private address and only without `ca` (nothing to pin);
+they also need "Allow plain HTTP" switched on in the Sync tab.
+
+### Manual alternative (typing, and checking the fingerprint by eye)
+
+Type the host, port and token in the Sync tab. On first connect the app shows the root CA's SHA-256
+fingerprint; compare it with the Pi's, **before** confirming:
 
 ```sh
-cd ~/trackky
-docker compose --env-file .env --env-file release.env -f docker-compose.yml exec -T caddy \
-  cat /data/caddy/pki/authorities/local/root.crt | openssl x509 -noout -fingerprint -sha256
-# Fingerprint of the certificate actually served (what the app sees):
-openssl s_client -connect 192.168.1.50:443 -servername 192.168.1.50 </dev/null 2>/dev/null \
-  | openssl x509 -noout -fingerprint -sha256
+mise run pi:ca    # fingerprint and expiry of Caddy's root CA, read over ssh
 ```
 
 Caddy renews its short-lived leaf certificate on its own; the root CA lives in the `caddy-data`

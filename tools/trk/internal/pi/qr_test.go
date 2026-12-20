@@ -1,0 +1,164 @@
+package pi
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"trackky/tools/trk/internal/runner"
+)
+
+const testToken = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+
+func writeEnv(t *testing.T, body string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "test.env")
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func healthyCA(t *testing.T, e *env) (fingerprintHex string) {
+	t.Helper()
+	pemText, der := testRootPEM(t, e.cfg.Now().Add(1000*24*time.Hour), true)
+	e.fake.On("exec -T caddy cat /data/caddy/pki/authorities/local/root.crt", runner.Result{Stdout: pemText})
+	sum := sha256.Sum256(der)
+	return hex.EncodeToString(sum[:])
+}
+
+func TestSetupLinkContents(t *testing.T) {
+	e := newEnv(t)
+	fp := healthyCA(t, e)
+	envPath := writeEnv(t, "TRACKKY_HOST=192.168.1.50\nAPI_TOKEN="+testToken+"\nHTTPS_PORT=8443\nGRAFANA_ADMIN_PASSWORD=hunter2\n")
+	link, err := e.cfg.SetupLink(context.Background(), envPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := url.Parse(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := u.Query()
+	if u.Scheme != "trackky" || u.Host != "setup" || q.Get("v") != "1" || q.Get("url") != "https://192.168.1.50:8443" ||
+		q.Get("token") != testToken || q.Get("ca") != fp || len(q) != 4 {
+		t.Errorf("link = %s", strings.ReplaceAll(link, testToken, "<token>"))
+	}
+	if strings.Contains(link, "hunter2") {
+		t.Error("unrelated secret in the link")
+	}
+	// The fingerprint comes over ssh from the container, like `pi ca`.
+	if !e.fake.Has("ssh ") || !e.fake.Has("exec -T caddy cat") {
+		t.Errorf("calls: %v", e.fake.Lines())
+	}
+}
+
+func TestSetupLinkDefaultPort(t *testing.T) {
+	e := newEnv(t)
+	healthyCA(t, e)
+	link, err := e.cfg.SetupLink(context.Background(), writeEnv(t, "TRACKKY_HOST=pi.lan\nAPI_TOKEN="+testToken+"\n"))
+	if err != nil || !strings.Contains(link, "url=https%3A%2F%2Fpi.lan&") {
+		t.Errorf("%v %v", err, link)
+	}
+}
+
+func TestSetupLinkErrorsNeverShowTheToken(t *testing.T) {
+	for name, tc := range map[string]struct {
+		env  string
+		want string
+	}{
+		"no token":       {"TRACKKY_HOST=pi.lan\n", "API_TOKEN"},
+		"no host":        {"API_TOKEN=" + testToken + "\n", "TRACKKY_HOST"},
+		"bad port":       {"TRACKKY_HOST=pi.lan\nAPI_TOKEN=" + testToken + "\nHTTPS_PORT=abc\n", "HTTPS_PORT"},
+		"token not hex":  {"TRACKKY_HOST=pi.lan\nAPI_TOKEN=not-hex-secret\n", "64 hex"},
+		"missing file":   {"", "API_TOKEN"},
+		"bad host chars": {"TRACKKY_HOST=a/b\nAPI_TOKEN=" + testToken + "\n", "TRACKKY_HOST"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			healthyCA(t, e)
+			path := writeEnv(t, tc.env)
+			if name == "missing file" {
+				path = filepath.Join(t.TempDir(), "nope.env")
+			}
+			_, err := e.cfg.SetupLink(context.Background(), path)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want %q", err, tc.want)
+			}
+			for _, s := range []string{testToken, "not-hex-secret"} {
+				if strings.Contains(err.Error(), s) || strings.Contains(e.out.String(), s) {
+					t.Errorf("leaked %q", s)
+				}
+			}
+		})
+	}
+}
+
+func TestSetupLinkSSHFailure(t *testing.T) {
+	e := newEnv(t)
+	e.fake.Fail("exec -T caddy cat", 1, "no such service: caddy")
+	_, err := e.cfg.SetupLink(context.Background(), writeEnv(t, "TRACKKY_HOST=pi.lan\nAPI_TOKEN="+testToken+"\n"))
+	if err == nil || !strings.Contains(err.Error(), "cannot read Caddy's root CA") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestSetupLinkNeedsPiSSH(t *testing.T) {
+	e := newEnv(t)
+	e.cfg.SSH = ""
+	if _, err := e.cfg.SetupLink(context.Background(), writeEnv(t, "TRACKKY_HOST=pi.lan\nAPI_TOKEN="+testToken+"\n")); err == nil {
+		t.Fatal("no error without PI_SSH")
+	}
+	if len(e.fake.Calls) != 0 {
+		t.Errorf("contacted something: %v", e.fake.Lines())
+	}
+}
+
+var ansiRe = regexp.MustCompile("\x1b\\[[0-9;]*m")
+
+func TestQRHidesTheLinkByDefault(t *testing.T) {
+	for _, show := range []bool{false, true} {
+		e := newEnv(t)
+		healthyCA(t, e)
+		path := writeEnv(t, "TRACKKY_HOST=pi.lan\nAPI_TOKEN="+testToken+"\n")
+		if err := e.cfg.QR(context.Background(), path, show); err != nil {
+			t.Fatal(err)
+		}
+		out := ansiRe.ReplaceAllString(e.out.String(), "")
+		if !strings.ContainsAny(out, "█▀▄") {
+			t.Errorf("no QR drawn:\n%s", out)
+		}
+		if has := strings.Contains(out, testToken); has != show {
+			t.Errorf("show=%v but token printed=%v", show, has)
+		}
+		if has := strings.Contains(out, "trackky://setup"); has != show {
+			t.Errorf("show=%v but link printed=%v", show, has)
+		}
+	}
+}
+
+func TestQRDoesNotWriteFiles(t *testing.T) {
+	e := newEnv(t)
+	healthyCA(t, e)
+	dir := t.TempDir()
+	t.Chdir(dir)
+	path := writeEnv(t, "TRACKKY_HOST=pi.lan\nAPI_TOKEN="+testToken+"\n")
+	if err := e.cfg.QR(context.Background(), path, false); err != nil {
+		t.Fatal(err)
+	}
+	if ents, _ := os.ReadDir(dir); len(ents) != 0 {
+		t.Errorf("files written to the working directory: %v", ents)
+	}
+	for _, l := range e.fake.Lines() {
+		if strings.Contains(l, testToken) {
+			t.Errorf("token in a command: %s", l)
+		}
+	}
+}

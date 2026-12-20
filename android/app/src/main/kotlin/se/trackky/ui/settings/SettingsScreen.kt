@@ -91,6 +91,7 @@ fun SettingsRoute(sync: SyncServices) {
                 onAcceptPin = vm::acceptPin,
                 onDismissPin = vm::dismissPin,
                 onRepin = vm::repin,
+                onScanQr = { context.startActivity(Intent(context, se.trackky.ui.setup.ScanActivity::class.java)) },
                 onOpenAppSettings = {
                     context.startActivity(
                         Intent(
@@ -118,6 +119,7 @@ class SettingsActions(
     val onAcceptPin: () -> Unit = {},
     val onDismissPin: () -> Unit = {},
     val onRepin: () -> Unit = {},
+    val onScanQr: () -> Unit = {},
     val onOpenAppSettings: () -> Unit = {},
 )
 
@@ -135,6 +137,9 @@ fun SettingsScreen(
                 .testTag("settings_list"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        Button(onClick = actions.onScanQr, modifier = Modifier.fillMaxWidth().testTag("scan_qr")) {
+            Text(stringResource(R.string.settings_scan_qr))
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             FilterChip(
                 selected = state.scheme == "https",

@@ -27,12 +27,24 @@ type Cmd struct {
 	Stdout  io.Writer
 	Stderr  io.Writer
 	Timeout time.Duration
+	// Secrets are substrings of the arguments that must never be shown: String, errors and
+	// --verbose output replace them with ***.
+	Secrets []string
 }
 
-// String is the command as shown in verbose output. Callers never put secrets in arguments.
+// String is the command as shown in verbose output, with Secrets masked.
 func (c Cmd) String() string {
 	parts := append([]string{c.Name}, c.Args...)
-	return strings.Join(parts, " ")
+	return c.mask(strings.Join(parts, " "))
+}
+
+func (c Cmd) mask(s string) string {
+	for _, sec := range c.Secrets {
+		if sec != "" {
+			s = strings.ReplaceAll(s, sec, "***")
+		}
+	}
+	return s
 }
 
 // Result is the captured output of a finished command.
@@ -123,10 +135,10 @@ func (Exec) Run(ctx context.Context, c Cmd) (Result, error) {
 	switch {
 	case timedOut:
 		res.ExitCode = -1
-		return res, &ExitError{Cmd: c.String(), Code: -1, Stderr: res.Stderr, TimedOut: true}
+		return res, &ExitError{Cmd: c.String(), Code: -1, Stderr: c.mask(res.Stderr), TimedOut: true}
 	case errors.As(err, &ee):
 		res.ExitCode = ee.ExitCode()
-		return res, &ExitError{Cmd: c.String(), Code: res.ExitCode, Stderr: res.Stderr}
+		return res, &ExitError{Cmd: c.String(), Code: res.ExitCode, Stderr: c.mask(res.Stderr)}
 	default:
 		res.ExitCode = -1
 		return res, fmt.Errorf("%s: %w", c.Name, err)

@@ -65,7 +65,7 @@ func (f *Fake) answer(c Cmd) (Result, error) {
 			res = r.Fn(c)
 		}
 		if res.ExitCode != 0 {
-			return res, &ExitError{Cmd: line, Code: res.ExitCode, Stderr: res.Stderr}
+			return res, &ExitError{Cmd: line, Code: res.ExitCode, Stderr: c.mask(res.Stderr)}
 		}
 		return res, nil
 	}

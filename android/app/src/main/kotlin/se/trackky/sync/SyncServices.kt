@@ -45,6 +45,32 @@ sealed interface ConnectionResult {
     data object PermissionDenied : ConnectionResult
 }
 
+/** Outcome of [SyncServices.applySetup]. Nothing is saved unless it is [Applied]. */
+sealed interface SetupResult {
+    /** Address, token and (for https) the root pin are saved and sync is switched on. */
+    data class Applied(
+        val fingerprint: String?,
+    ) : SetupResult
+
+    data class Invalid(
+        val problem: AddressProblem,
+    ) : SetupResult
+
+    /** The root CA the server serves is not the one the link names. Both are public values. */
+    data class CaMismatch(
+        val expected: String,
+        val actual: String,
+    ) : SetupResult
+
+    data class Failed(
+        val kind: ErrorKind,
+        val message: String,
+    ) : SetupResult
+
+    /** Nothing was sent: the local network permission is missing. */
+    data object PermissionDenied : SetupResult
+}
+
 /** The pieces behind the Settings screen and the scheduled work, wired once in the container. */
 class SyncServices(
     val prefs: SyncPrefs,
@@ -132,6 +158,71 @@ class SyncServices(
             candidate.fingerprint,
         )
         prefs.setBlocked(null)
+    }
+
+    /**
+     * Applies a confirmed setup link (QR code or deep link). For https the root CA is fetched from
+     * [ROOT_PATH], must be a valid root for the chain the server presents, and its SHA-256 must equal the
+     * link's `ca`; only then are the address, the token and the pin saved (address first: it forgets the old
+     * pin when the server changes) and sync switched on. A mismatch or any failure saves nothing.
+     * The caller has asked for the local network permission; without it nothing is sent.
+     */
+    suspend fun applySetup(link: SetupLink): SetupResult {
+        if (!localNetwork.isGranted()) return SetupResult.PermissionDenied
+        val allowPlainHttp = prefs.state.value.settings.allowPlainHttp
+        (ServerAddress.parse(link.address, allowPlainHttp) as? AddressCheck.Invalid)?.let {
+            return SetupResult.Invalid(it.problem)
+        }
+        var root: java.security.cert.X509Certificate? = null
+        if (link.isHttps) {
+            val expected = link.ca ?: return SetupResult.Invalid(AddressProblem.NOT_A_URL)
+            when (val checked = fetchRootFor(link, expected)) {
+                is Fetched.Root -> root = checked.cert
+                is Fetched.Rejected -> return checked.result
+            }
+        }
+        save(link.address, allowPlainHttp, link.token)
+        root?.let { pins.set(it, fallback = false) }
+        prefs.setBlocked(null)
+        setEnabled(true)
+        Timber.i("setup applied: host=%s port=%d pinned=%s", link.host, link.port, root != null)
+        return SetupResult.Applied(root?.let(Fingerprint::of))
+    }
+
+    private sealed interface Fetched {
+        class Root(
+            val cert: java.security.cert.X509Certificate,
+        ) : Fetched
+
+        class Rejected(
+            val result: SetupResult,
+        ) : Fetched
+    }
+
+    private suspend fun fetchRootFor(
+        link: SetupLink,
+        expected: String,
+    ): Fetched {
+        fun reject(
+            kind: ErrorKind,
+            message: String,
+        ) = Fetched.Rejected(SetupResult.Failed(kind, message))
+        return try {
+            val found = withContext(Dispatchers.IO) { chains.discover(link.host, link.port) }
+            val root = found.root ?: return reject(ErrorKind.TLS, "the server does not offer its root CA at $ROOT_PATH")
+            rootProblem(root, found.chain)?.let { return reject(ErrorKind.TLS, it) }
+            val actual = Fingerprint.of(root)
+            if (actual.replace(":", "").lowercase() != expected.replace(":", "").lowercase()) {
+                Timber.w("setup refused: root CA of %s:%d does not match the link", link.host, link.port)
+                return Fetched.Rejected(SetupResult.CaMismatch(link.caDisplay.orEmpty(), actual))
+            }
+            Fetched.Root(root)
+        } catch (e: RootTooLargeException) {
+            reject(ErrorKind.TLS, e.message.orEmpty())
+        } catch (e: IOException) {
+            val kind = if (e is javax.net.ssl.SSLException) ErrorKind.TLS else ErrorKind.NETWORK
+            reject(kind, e.message ?: e.javaClass.simpleName)
+        }
     }
 
     /** `GET /api/health` against the saved settings; fetches the certificate first when https is not pinned yet. */

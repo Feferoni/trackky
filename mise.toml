@@ -82,6 +82,11 @@ description = "Connect adb to the phone (starts the adb server, finds it via mDN
 depends = ["tools:build"]
 run = "tools/trk/bin/trk android connect"
 
+[tasks."android:setup"]
+description = "Send the setup link (address, token, CA) to the phone over adb; confirm it on the phone"
+depends = ["tools:build"]
+run = "tools/trk/bin/trk android setup"
+
 [tasks."docker:build"]
 description = "Build the server and Grafana images for this machine (docker compose build)"
 depends = ["tools:build"]
@@ -141,6 +146,11 @@ run = "tools/trk/bin/trk pi status"
 description = "SHA-256 fingerprint and expiry of Caddy's root CA on the Pi (the value to compare with the phone)"
 depends = ["tools:build"]
 run = "tools/trk/bin/trk pi ca"
+
+[tasks."pi:qr"]
+description = "Print a QR code that sets up the phone (address, token, CA); --show-link also prints the link"
+depends = ["tools:build"]
+run = "tools/trk/bin/trk pi qr"
 
 [tasks."pi:logs"]
 description = "Last 100 log lines from the Pi (optional service name)"

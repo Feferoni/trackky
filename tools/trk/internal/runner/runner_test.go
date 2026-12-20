@@ -141,3 +141,20 @@ func TestExitErrorMessage(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+func TestSecretsAreMasked(t *testing.T) {
+	c := Cmd{Name: "adb", Args: []string{"shell", "am", "-d", "'trackky://setup?token=s3cret'"}, Secrets: []string{"s3cret"}}
+	if strings.Contains(c.String(), "s3cret") || !strings.Contains(c.String(), "token=***") {
+		t.Errorf("String() = %q", c.String())
+	}
+	var log bytes.Buffer
+	_, _ = Logging{Inner: &Fake{}, W: &log}.Run(context.Background(), c)
+	if strings.Contains(log.String(), "s3cret") {
+		t.Errorf("verbose log leaks the secret: %q", log.String())
+	}
+	res, err := Exec{}.Run(context.Background(), Cmd{Name: "sh", Args: []string{"-c", "echo s3cret >&2; exit 3"}, Secrets: []string{"s3cret"}})
+	_ = res
+	if err == nil || strings.Contains(err.Error(), "s3cret") {
+		t.Errorf("error leaks the secret: %v", err)
+	}
+}

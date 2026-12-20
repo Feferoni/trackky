@@ -235,3 +235,26 @@ func (p *Phone) Logs(ctx context.Context) error {
 	_, err = p.R.Run(ctx, runner.Cmd{Name: p.adb, Args: []string{"logcat", "--pid=" + pid}, Stdout: p.Out, Stderr: p.Err})
 	return err
 }
+
+// SendSetupLink (after Connect) opens a trackky://setup link in the app on the connected phone. The app shows a
+// confirm screen; nothing is saved until the user taps Confirm. The link holds the API token, so
+// it is masked in command lines and errors and the adb output is not shown.
+func (p *Phone) SendSetupLink(ctx context.Context, link, token string) error {
+	if !strings.HasPrefix(link, "trackky://setup?") || strings.ContainsAny(link, "'\n") {
+		return errors.New("not a trackky setup link")
+	}
+	if err := p.findAdb(); err != nil {
+		return err
+	}
+	cmd := p.adbCmd("shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", "'"+link+"'", AppID)
+	cmd.Secrets = []string{token, link}
+	res, err := p.R.Run(ctx, cmd)
+	if err != nil {
+		return fmt.Errorf("could not open the setup link on the phone (is %s installed? run `mise run android:install`): %w", AppID, err)
+	}
+	if strings.Contains(res.Stdout, "Error") {
+		return fmt.Errorf("the phone did not accept the setup link (is %s installed and up to date? run `mise run android:install`)", AppID)
+	}
+	p.logf("sent the setup link; confirm it on the phone")
+	return nil
+}

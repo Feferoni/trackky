@@ -2,6 +2,13 @@ package cli
 
 import (
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"math/big"
 	"os"
 	"path/filepath"
 	"strings"
@@ -493,5 +500,114 @@ func TestPiCAReadsTheRootOverSSH(t *testing.T) {
 	c.run("pi", "ca")
 	if !c.fake.Has("u@pi cd ~/trackky && docker compose") || !c.fake.Has("exec -T caddy cat /data/caddy/pki/authorities/local/root.crt") {
 		t.Errorf("calls: %v", c.fake.Lines())
+	}
+}
+
+const cliToken = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+
+// setupFixture gives the Pi a root CA and the repo a root .env with a token.
+func setupFixture(t *testing.T, c *cliEnv) {
+	t.Helper()
+	c.vars["PI_SSH"] = "u@pi"
+	c.vars["ANDROID_HOME"] = "/sdk"
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Test Root"}, NotBefore: c.now.AddDate(-1, 0, 0),
+		NotAfter: c.now.AddDate(9, 0, 0), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+	der, err := x509.CreateCertificate(rand.Reader, tpl, tpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.fake.On("exec -T caddy cat", runner.Result{Stdout: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))})
+	env := "TRACKKY_HOST=192.168.1.50\nAPI_TOKEN=" + cliToken + "\nHTTPS_PORT=8443\n"
+	if err := os.WriteFile(filepath.Join(c.root, ".env"), []byte(env), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPiQRReadsRootEnvAndHidesLink(t *testing.T) {
+	for _, show := range []bool{false, true} {
+		c := newCLI(t)
+		setupFixture(t, c)
+		args := []string{"--verbose", "pi", "qr"}
+		if show {
+			args = append(args, "--show-link")
+		}
+		if got := c.run(args...); got != ExitOK {
+			t.Fatalf("exit %d: %s", got, c.errb)
+		}
+		if strings.Contains(c.out.String(), cliToken) != show {
+			t.Errorf("show-link=%v: token in output = %v", show, !show)
+		}
+		if strings.Contains(c.errb.String(), cliToken) {
+			t.Errorf("token in stderr: %s", c.errb)
+		}
+		if !strings.ContainsAny(c.out.String(), "█▀▄") {
+			t.Error("no QR code printed")
+		}
+	}
+}
+
+func TestPiQRUsageAndMissingEnv(t *testing.T) {
+	c := newCLI(t)
+	if got := c.run("pi", "qr", "extra"); got != ExitUsage {
+		t.Errorf("extra arg: exit %d", got)
+	}
+	c = newCLI(t)
+	c.vars["PI_SSH"] = "u@pi"
+	if got := c.run("pi", "qr"); got != ExitFailure || !strings.Contains(c.errb.String(), "API_TOKEN") {
+		t.Errorf("no .env: exit %d, stderr %q", got, c.errb)
+	}
+}
+
+func TestAndroidSetupNeverShowsTheToken(t *testing.T) {
+	c := newCLI(t)
+	setupFixture(t, c)
+	c.env.Runner = c.fake
+	c.fake.On("adb devices", runner.Result{Stdout: "List of devices attached\n192.168.1.46:34069\tdevice\n"})
+	c.env.Getenv = func(k string) string {
+		if k == "ANDROID_HOME" {
+			return c.root // platform-tools/adb is created below
+		}
+		return c.vars[k]
+	}
+	adb := filepath.Join(c.root, "platform-tools", "adb")
+	_ = os.MkdirAll(filepath.Dir(adb), 0o755)
+	if err := os.WriteFile(adb, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.run("--verbose", "android", "setup"); got != ExitOK {
+		t.Fatalf("exit %d: %s", got, c.errb)
+	}
+	call, ok := c.fake.Find("am start")
+	if !ok || !strings.Contains(strings.Join(call.Cmd.Args, " "), "token="+cliToken) {
+		t.Fatalf("link not sent: %v", c.fake.Lines())
+	}
+	for name, text := range map[string]string{"stdout": c.out.String(), "stderr": c.errb.String()} {
+		if strings.Contains(text, cliToken) {
+			t.Errorf("token in %s:\n%s", name, text)
+		}
+	}
+	if c.fake.Index("adb devices") > c.fake.Index("exec -T caddy cat") {
+		t.Error("the phone must be checked before the Pi is contacted")
+	}
+}
+
+func TestAndroidSetupFailsWithoutDevice(t *testing.T) {
+	c := newCLI(t)
+	setupFixture(t, c)
+	c.fake.On("adb devices", runner.Result{Stdout: "List of devices attached\n\n"})
+	c.fake.On("mdns services", runner.Result{})
+	adb := filepath.Join(c.root, "platform-tools", "adb")
+	_ = os.MkdirAll(filepath.Dir(adb), 0o755)
+	_ = os.WriteFile(adb, []byte("#!/bin/sh\n"), 0o755)
+	c.vars["ANDROID_HOME"] = c.root
+	if got := c.run("android", "setup"); got != ExitFailure || !strings.Contains(c.errb.String(), "phone not found") {
+		t.Errorf("exit %d, stderr %q", got, c.errb)
+	}
+	if c.fake.Has("am start") || c.fake.Has("ssh ") {
+		t.Errorf("went on without a device: %v", c.fake.Lines())
 	}
 }

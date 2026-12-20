@@ -121,6 +121,8 @@ class SettingsViewModel(
             Ui(tokenSet = sync.tokens.isSet(), pinned = pinnedFingerprint(), pinStatus = sync.pins.status()),
         )
     private val token = MutableStateFlow("")
+    private var knownAddress = saved.address
+    private var knownPlain = saved.allowPlainHttp
 
     /** The token being typed. Kept apart from [state] so it never ends up in a logged or saved state object. */
     val tokenDraft: StateFlow<String> = token.asStateFlow()
@@ -209,6 +211,8 @@ class SettingsViewModel(
         }
         return when (val r = sync.save(ServerAddress.build(d.parts), d.allowPlainHttp, token.value)) {
             SaveResult.Saved -> {
+                knownAddress = sync.prefs.state.value.settings.address
+                knownPlain = sync.prefs.state.value.settings.allowPlainHttp
                 token.value = ""
                 ui.update {
                     it.copy(
@@ -264,9 +268,27 @@ class SettingsViewModel(
 
     /** Settings came back to the foreground: the user may have granted access in the system settings. */
     fun onResume() {
+        refreshFromStore()
         if (!sync.localNetwork.isGranted()) return
         sync.recheckPermission()
         ui.update { it.copy(permissionDenied = false) }
+    }
+
+    /** A setup (QR or link) may have changed the saved settings while this screen was away: show them. */
+    private fun refreshFromStore() {
+        val now = sync.prefs.state.value.settings
+        if (now.address != knownAddress || now.allowPlainHttp != knownPlain) {
+            knownAddress = now.address
+            knownPlain = now.allowPlainHttp
+            draft.value = Draft(ServerAddress.split(now.address), now.allowPlainHttp)
+        }
+        ui.update {
+            it.copy(
+                tokenSet = sync.tokens.isSet(),
+                pinned = pinnedFingerprint(),
+                pinStatus = sync.pins.status(),
+            )
+        }
     }
 
     private fun test(repin: Boolean) {

@@ -271,3 +271,60 @@ func TestAdbLocation(t *testing.T) {
 		}
 	})
 }
+
+const setupToken = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+const setupLink = "trackky://setup?v=1&url=https%3A%2F%2Fpi.lan&token=" + setupToken + "&ca=" + setupToken
+
+func TestSendSetupLink(t *testing.T) {
+	tb := newPhone()
+	tb.fake.On("adb devices", runner.Result{Stdout: devicesOne})
+	tb.fake.On("am start", runner.Result{Stdout: "Starting: Intent { act=android.intent.action.VIEW dat=" + setupLink + " }\n"})
+	if err := tb.p.SendSetupLink(context.Background(), setupLink, setupToken); err != nil {
+		// findAdb needs no connect: devices is not required
+		t.Fatal(err)
+	}
+	var found bool
+	for _, c := range tb.fake.Calls {
+		if len(c.Cmd.Args) > 0 && c.Cmd.Args[0] == "shell" {
+			found = true
+			want := []string{"shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", "'" + setupLink + "'", "se.trackky"}
+			if strings.Join(c.Cmd.Args, "\x00") != strings.Join(want, "\x00") {
+				t.Errorf("args = %q", c.Cmd.Args)
+			}
+		}
+		if strings.Contains(c.Text, setupToken) {
+			t.Errorf("token in the recorded command line: %s", c.Text)
+		}
+	}
+	if !found {
+		t.Fatal("no adb shell call")
+	}
+	if strings.Contains(tb.out.String(), setupToken) {
+		t.Errorf("token in progress output: %s", tb.out)
+	}
+}
+
+func TestSendSetupLinkFailures(t *testing.T) {
+	for name, tc := range map[string]struct {
+		res  runner.Result
+		link string
+		want string
+	}{
+		"am error":    {runner.Result{ExitCode: 1, Stderr: "boom " + setupLink}, setupLink, "could not open the setup link"},
+		"no activity": {runner.Result{Stdout: "Error: Activity not started, unable to resolve Intent { dat=" + setupLink + " }"}, setupLink, "did not accept"},
+		"wrong link":  {runner.Result{}, "https://example.com", "not a trackky setup link"},
+		"quote":       {runner.Result{}, "trackky://setup?v=1'; rm -rf /", "not a trackky setup link"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tb := newPhone()
+			tb.fake.On("am start", tc.res)
+			err := tb.p.SendSetupLink(context.Background(), tc.link, setupToken)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want %q", err, tc.want)
+			}
+			if strings.Contains(err.Error(), setupToken) || strings.Contains(tb.out.String(), setupToken) {
+				t.Errorf("token leaked: %v / %s", err, tb.out)
+			}
+		})
+	}
+}

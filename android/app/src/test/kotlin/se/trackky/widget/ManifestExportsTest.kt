@@ -27,6 +27,7 @@ class ManifestExportsTest {
         assertEquals(
             setOf(
                 ".MainActivity",
+                ".ui.setup.SetupLinkActivity",
                 ".widget.WidgetConfigActivity",
                 ".widget.TrackerWidgetReceiver",
                 ".tile.TrackkyTile0",
@@ -94,5 +95,32 @@ class ManifestExportsTest {
         assertEquals(1, children.size)
         assertEquals("cache-path", children[0].tagName)
         assertEquals("diag/", children[0].getAttribute("path"))
+    }
+
+    @Test
+    fun setupLinkActivity_hasOnlyTheTrackkySetupViewFilter() {
+        val doc =
+            DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }.newDocumentBuilder().parse(
+                File("src/main/AndroidManifest.xml"),
+            )
+        val ns = "http://schemas.android.com/apk/res/android"
+        val activities = doc.getElementsByTagName("activity")
+        val setup =
+            (0 until activities.length)
+                .map { activities.item(it) as Element }
+                .single { it.getAttributeNS(ns, "name") == ".ui.setup.SetupLinkActivity" }
+        val filters = setup.getElementsByTagName("intent-filter")
+        assertEquals(1, filters.length)
+        val filter = filters.item(0) as Element
+
+        fun names(tag: String) =
+            (0 until filter.getElementsByTagName(tag).length)
+                .map { (filter.getElementsByTagName(tag).item(it) as Element).getAttributeNS(ns, "name") }
+        assertEquals(listOf("android.intent.action.VIEW"), names("action"))
+        assertEquals(listOf("android.intent.category.DEFAULT"), names("category"))
+        val data = filter.getElementsByTagName("data")
+        assertEquals(1, data.length)
+        assertEquals("trackky", (data.item(0) as Element).getAttributeNS(ns, "scheme"))
+        assertEquals("setup", (data.item(0) as Element).getAttributeNS(ns, "host"))
     }
 }

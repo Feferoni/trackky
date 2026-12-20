@@ -18,14 +18,7 @@ const caRootPath = "/data/caddy/pki/authorities/local/root.crt"
 // ssh from the Pi's caddy container, not over the network, so it is what the phone should be shown.
 // The fingerprint is formatted like the app shows it (`openssl x509 -fingerprint -sha256`).
 func (c *Config) CA(ctx context.Context) error {
-	if err := c.validate(); err != nil {
-		return err
-	}
-	res, err := c.ssh(ctx, c.compose("exec -T caddy cat "+caRootPath), nil)
-	if err != nil {
-		return fmt.Errorf("cannot read Caddy's root CA from the Pi (is the stack running? has Caddy started once?): %w", err)
-	}
-	cert, err := parseRootCA(res.Stdout)
+	cert, err := c.rootCert(ctx)
 	if err != nil {
 		return err
 	}
@@ -35,6 +28,18 @@ func (c *Config) CA(ctx context.Context) error {
 	fmt.Fprintf(c.Out, "  expires:     %s (%s)\n", cert.NotAfter.UTC().Format("2006-01-02"), expiresIn(cert.NotAfter, c.now()))
 	fmt.Fprintln(c.Out, "Compare the SHA-256 with the one the app shows before you confirm it.")
 	return nil
+}
+
+// rootCert reads Caddy's root certificate from the Pi over ssh.
+func (c *Config) rootCert(ctx context.Context) (*x509.Certificate, error) {
+	if err := c.validate(); err != nil {
+		return nil, err
+	}
+	res, err := c.ssh(ctx, c.compose("exec -T caddy cat "+caRootPath), nil)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read Caddy's root CA from the Pi (is the stack running? has Caddy started once?): %w", err)
+	}
+	return parseRootCA(res.Stdout)
 }
 
 func parseRootCA(pemText string) (*x509.Certificate, error) {

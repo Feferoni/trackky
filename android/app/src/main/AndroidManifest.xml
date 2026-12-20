@@ -3,6 +3,11 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Only the QR setup scanner uses it, and it is requested when the user taps "Scan QR code". -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
     <!-- Runtime permission, enforced from API 37 for apps targeting 37: without it connections to the home LAN are dropped. -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <!-- Expedited sync work runs as a short foreground service below Android 12 (WorkManager). -->
@@ -29,6 +34,26 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Exported only for the trackky://setup link (adb or another app). It never changes anything before the user taps Confirm. -->
+        <activity
+            android:name=".ui.setup.SetupLinkActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.Trackky">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data
+                    android:scheme="trackky"
+                    android:host="setup" />
+            </intent-filter>
+        </activity>
+
+        <!-- Not exported: opened from the Sync tab's "Scan QR code" button. -->
+        <activity
+            android:name=".ui.setup.ScanActivity"
+            android:exported="false" />
 
         <!-- Exported only because the launcher host must start the widget configure screen. -->
         <activity
