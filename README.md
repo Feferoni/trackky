@@ -8,7 +8,7 @@ visualizes the data. Everything runs via docker-compose behind Caddy (TLS).
 
 - `server/` Go sync server
 - `android/` Android app
-- `deploy/` docker-compose, Caddy, Grafana image, systemd units
+- `deploy/` docker-compose, Caddy, Grafana image, admin page image (`deploy/admin`), systemd units
 - `tools/trk/` the Go build, deploy and developer tool (tested; replaces the old shell scripts)
 - `contract/` shared JSON fixtures checked by Go and Kotlin tests
 - `backlog/` the task board ([Backlog.md](https://github.com/MrLesk/Backlog.md)): one Markdown file per task

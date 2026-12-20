@@ -479,13 +479,14 @@ func buildPi(ctx context.Context, env *Env, root string) error {
 	}{
 		{"build trackky-server for " + build.Platform, func() error { return build.ServerArm64(ctx, env.Runner, root, info) }},
 		{"build trackky-grafana for " + build.Platform, func() error { return build.GrafanaArm64(ctx, env.Runner, root, info) }},
+		{"build trackky-admin for " + build.Platform, func() error { return build.AdminArm64(ctx, env.Runner, root, info) }},
 	}
 	for _, s := range steps {
 		if err := u.Step(s.name, s.fn); err != nil {
 			return err
 		}
 	}
-	for _, ref := range []string{build.ServerImage(info.Tag), build.GrafanaImage(info.Tag)} {
+	for _, ref := range []string{build.ServerImage(info.Tag), build.GrafanaImage(info.Tag), build.AdminImage(info.Tag)} {
 		res, err := env.Runner.Run(ctx, runner.Cmd{Name: "docker", Args: []string{"image", "inspect", "--format", "{{.Architecture}}", ref}})
 		if err != nil {
 			return fmt.Errorf("inspect %s: %w", ref, err)

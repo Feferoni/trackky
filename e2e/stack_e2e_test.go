@@ -282,7 +282,7 @@ func TestStack(t *testing.T) {
 	})
 
 	step("hardening of the running containers", func(t *testing.T) {
-		for _, svc := range []string{"caddy", "trackky-server", "grafana"} {
+		for _, svc := range []string{"caddy", "trackky-server", "grafana", "trackky-admin"} {
 			in, err := s.inspect(svc)
 			if err != nil {
 				t.Errorf("%s: %v", svc, err)
@@ -319,7 +319,7 @@ func TestStack(t *testing.T) {
 			}
 		}
 		// Non-root: every process in every long-running container has a non-zero uid.
-		for _, svc := range []string{"caddy", "trackky-server", "grafana"} {
+		for _, svc := range []string{"caddy", "trackky-server", "grafana", "trackky-admin"} {
 			out, err := runCmdTimeout(time.Minute, cmdSpec{Name: "docker", Args: []string{"top", s.cid(svc), "-eo", "pid,uid"}})
 			if err != nil {
 				t.Errorf("%s: docker top: %v\n%s", svc, err, out)

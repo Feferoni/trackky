@@ -22,7 +22,7 @@ import (
 )
 
 // Services whose logs are shown when a deploy fails.
-var diagnoseServices = []string{"caddy-init", "trackky-server", "caddy", "grafana"}
+var diagnoseServices = []string{"caddy-init", "trackky-server", "caddy", "grafana", "trackky-admin"}
 
 // RollbackCommand is what a failed deploy tells the user to run.
 const RollbackCommand = "mise run pi:rollback"
@@ -224,7 +224,10 @@ func (c *Config) Deploy(ctx context.Context, o DeployOpts) error {
 	if err := c.UI.Step("build trackky-grafana for "+build.Platform, func() error { return build.GrafanaArm64(ctx, c.R, c.Repo, info) }); err != nil {
 		return err
 	}
-	for _, ref := range []string{build.ServerImage(info.Tag), build.GrafanaImage(info.Tag)} {
+	if err := c.UI.Step("build trackky-admin for "+build.Platform, func() error { return build.AdminArm64(ctx, c.R, c.Repo, info) }); err != nil {
+		return err
+	}
+	for _, ref := range []string{build.ServerImage(info.Tag), build.GrafanaImage(info.Tag), build.AdminImage(info.Tag)} {
 		if err := c.UI.Step("ship "+ref, func() error { return c.shipImage(ctx, ref) }); err != nil {
 			return err
 		}
@@ -522,7 +525,7 @@ func (c *Config) Rollback(ctx context.Context) error {
 		return err
 	}
 	if err := c.UI.Step("check the images of "+target+" are on the Pi", func() error {
-		for _, ref := range []string{build.ServerImage(target), build.GrafanaImage(target)} {
+		for _, ref := range []string{build.ServerImage(target), build.GrafanaImage(target), build.AdminImage(target)} {
 			if _, err := c.remoteImageID(ctx, ref); err != nil {
 				return fmt.Errorf("%s is not on the Pi (it was removed?): %w", ref, err)
 			}

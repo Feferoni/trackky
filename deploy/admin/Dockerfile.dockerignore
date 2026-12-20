@@ -1,0 +1,5 @@
+# Build context is the repo root (docker build -f deploy/admin/Dockerfile .); keep only tools/trk.
+*
+!tools/trk
+tools/trk/bin
+**/*_test.go

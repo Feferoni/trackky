@@ -87,8 +87,10 @@ func TestDeployHappyPath(t *testing.T) {
 		"test -f ~/git/trackky/deploy/.env",
 		"-t trackky-server:abc1234",
 		"-t trackky-grafana:abc1234",
+		"-f deploy/admin/Dockerfile -t trackky-admin:abc1234",
 		"docker save trackky-server:abc1234 | zstd -T0 -q | ssh",
 		"docker save trackky-grafana:abc1234 | zstd -T0 -q | ssh",
+		"docker save trackky-admin:abc1234 | zstd -T0 -q | ssh",
 		"go build",
 		"rsync -a --exclude=.env --exclude=release.env",
 		"cat > ~/git/trackky/deploy/release.env.tmp",
@@ -364,6 +366,27 @@ func TestRollbackWithoutPrevious(t *testing.T) {
 	}
 	if e.fake.Has("up -d") {
 		t.Error("restarted without a target")
+	}
+}
+
+func TestRollbackImageGoneAdmin(t *testing.T) {
+	e := newEnv(t)
+	e.fake.On("cat ~/git/trackky/deploy/release.env", runner.Result{Stdout: "TRACKKY_TAG=b\nPREVIOUS_TAG=a\n"})
+	e.fake.Fail("docker image inspect --format '{{.Id}}' trackky-admin:a", 1, "no such image")
+	err := e.cfg.Rollback(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "trackky-admin:a is not on the Pi") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestDeployAdminBuildFailure(t *testing.T) {
+	e := newEnv(t)
+	e.fake.Fail("-t trackky-admin", 1, "admin build broke")
+	if err := e.cfg.Deploy(context.Background(), DeployOpts{}); err == nil {
+		t.Fatal("deploy succeeded although the admin image did not build")
+	}
+	if e.fake.Has("up -d") || e.fake.Has("docker save") {
+		t.Error("shipped or started after a failed build")
 	}
 }
 

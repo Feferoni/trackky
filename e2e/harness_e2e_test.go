@@ -191,6 +191,7 @@ type stack struct {
 	httpsPort int
 	httpPort  int
 	base      string // https://127.0.0.1:<port>
+	spool     string // the admin page's spool (requests, results, link); no helper runs in the tests
 	started   bool
 }
 
@@ -210,7 +211,18 @@ func newStackEnv(t *testing.T, name string, extra map[string]string) *stack {
 		t.Fatal(err)
 	}
 	s.envFile = filepath.Join(s.dir, "stack.env")
+	// The admin page's spool is per stack, and the container runs as the test's own uid so it can
+	// use the 0700 folders (as it does on the Pi, as the helper's uid).
+	s.spool = filepath.Join(s.dir, "admin-spool")
+	for _, d := range []string{"requests", "results", "link"} {
+		if err := os.MkdirAll(filepath.Join(s.spool, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
 	over := map[string]string{
+		"ADMIN_SPOOL_DIR":      s.spool,
+		"TRACKKY_ADMIN_UID":    strconv.Itoa(os.Getuid()),
+		"TRACKKY_ADMIN_GID":    strconv.Itoa(os.Getgid()),
 		"LOG_LEVEL":            "debug",
 		"VERSION":              "e2e",
 		"COMMIT":               "e2e",
@@ -462,6 +474,7 @@ type inspected struct {
 		PortBindings   map[string]any
 	}
 	Mounts []struct {
+		Source      string
 		Destination string
 		RW          bool
 	}
@@ -523,4 +536,16 @@ func rawGet(httpsPort int, path string) (httpResp, error) {
 	defer resp.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	return httpResp{Code: resp.StatusCode, Header: resp.Header, Body: b}, err
+}
+
+// runCmdRaw runs docker with the given arguments and returns the output without redaction, for
+// tests that check that a secret is NOT in it.
+func runCmdRaw(d time.Duration, args []string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), d)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "docker", args...)
+	var buf bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &buf, &buf
+	err := cmd.Run()
+	return buf.String(), err
 }

@@ -110,7 +110,7 @@ func realMain(m *testing.M) (code int) {
 	return m.Run()
 }
 
-// setupBuild builds trk and the two images once, under a tag that is unique to this run.
+// setupBuild builds trk and the three images once, under a tag that is unique to this run.
 func setupBuild() error {
 	trkBin = filepath.Join(tmpRoot, "trk")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
@@ -149,5 +149,5 @@ func removeImages() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	_, _ = runCmd(ctx, cmdSpec{Name: "docker", Args: []string{"image", "rm", "trackky-server:" + imageTag, "trackky-grafana:" + imageTag}})
+	_, _ = runCmd(ctx, cmdSpec{Name: "docker", Args: []string{"image", "rm", "trackky-server:" + imageTag, "trackky-grafana:" + imageTag, "trackky-admin:" + imageTag}})
 }

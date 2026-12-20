@@ -33,6 +33,12 @@ https://{$TRACKKY_HOST}:8443, https://{$TRACKKY_REMOTE_HOST:localhost}:8443 {
 	handle @caprefix {
 		respond 404
 	}
+	# The admin page. Grafana owns /admin/... (its server admin pages), so the page lives under
+	# /trackky-admin; /admin itself only redirects there. Everything else keeps its route.
+	@admin path /admin /trackky-admin /trackky-admin/*
+	handle @admin {
+		reverse_proxy trackky-admin:8080
+	}
 	handle @trackky {
 		reverse_proxy trackky-server:8080
 	}

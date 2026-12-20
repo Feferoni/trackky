@@ -300,7 +300,7 @@ exit code. The Pi section needs ssh to the Pi, the phone section a phone attache
 
 ## 12. Admin helper (applies the admin page's requests)
 
-The admin web page (next card, TASK-058) runs in a hardened container with no Docker socket and no `.env`. It can only
+The admin web page (section 13) runs in a hardened container with no Docker socket and no `.env`. It can only
 drop a small request file into a spool directory. The **admin helper** is the one part that has Docker and `.env`
 power. It runs on the Pi as a **systemd user unit** (`trackky-admin-agent.service`, outside Docker, same user as the
 backup timer) and does only a fixed list of actions. `mise run pi:setup` installs and enables the unit and creates the
@@ -355,3 +355,53 @@ first writes a dated backup; if the backup cannot be written, nothing changes. W
 confirmation, other changes are refused (a revert would undo them). The pending change is on disk, so a helper restart
 (or reboot) does not lose the timer; a revert whose restart fails is retried every 30 seconds. To undo by hand, copy the
 newest `env-backups/.env.*.bak` over `.env` (keep mode 600) and run `docker compose up -d` in the deploy directory.
+
+## 13. Admin page (QR code, keys, ports, restarts)
+
+A small web page for the things you would otherwise do over ssh: the phone setup QR code, a new API token, the Grafana
+and admin passwords, ports and host names, restarts and a status overview. Open `https://<host>:<port>/admin` (it
+redirects to `/trackky-admin/`; the page lives there because Grafana owns `/admin/...` for its own server admin pages).
+
+The page runs in its own container `trackky-admin` (read-only rootfs, non-root, `cap_drop: [ALL]`,
+`no-new-privileges`, image pinned by digest, no published port) behind Caddy. It has **no Docker socket and no `.env`**.
+It never acts itself: every button writes a small request file into `deploy/admin-spool/requests/` and shows the answer
+the admin helper (section 12) writes into `results/`. It also reads `link/setup-link.json` to draw the QR code. Only
+those three folders are mounted (`requests` read-write, `results` and `link` read-only). `admin-state/`,
+`env-backups/` and `.env` are not.
+
+**First admin password.** Until one is set the page refuses every login and says so. On the Pi (the password is read from
+stdin; it is not shown or logged):
+
+```
+cd ~/git/trackky/deploy && read -rs P && printf '%s\n' "$P" | ./trk pi agent admin-password --dir . ; unset P
+```
+
+The helper stores only a hash (`ADMIN_PASSWORD_HASH` in the Pi's `.env`) and recreates the stack so the page picks it up.
+**Lost the password?** Run the same command again over ssh; that is the recovery. The page can also change it itself
+(it asks for the current password first).
+
+**uid.** The spool is private to the helper's user (0700), so the container must run as that user: compose uses
+`TRACKKY_ADMIN_UID` / `TRACKKY_ADMIN_GID` from the Pi's `.env` (default 1000:1000). If `id -u` on the Pi is not 1000, set
+both. A page that cannot read the spool shows "No answer from the helper" or "has not published the setup link yet".
+
+**What it does**
+
+| Page | Does |
+| --- | --- |
+| Phone setup (`/trackky-admin/qr`) | QR code and link from `setup-link.json`, host, port and the CA fingerprint. After a token change the phone must scan it again. "Refresh setup link" asks the helper to rewrite the file |
+| Regenerate API token | asks to confirm, then shows the new token **once** (the QR page still has the link) |
+| Grafana / admin password | 16 to 128 visible characters (no spaces, none of `$ " ' \ # ` backtick); typed twice; the admin password also asks for the current one. Passwords are never shown back or logged |
+| Ports and hosts | the helper applies the change, then reverts it after 2 minutes. The result page shows a countdown, the new address and a **Keep** button; if the new address is not reachable, do nothing and the old values come back. The dashboard also has a Keep button, for use at the new address |
+| Restart | the whole stack or one service |
+| Status | container states, health, release tag, a pending change |
+
+**Login and sessions.** The admin password is checked against the hash (PBKDF2-SHA256, constant-time compare). Five failed
+logins per client IP per minute block that IP for the rest of the minute (the IP is Caddy's `X-Forwarded-For`; Caddy is the
+only client). The session cookie is `Secure`, `HttpOnly`, `SameSite=Strict`, valid 15 minutes idle and 2 hours at most; it
+is kept in memory, so restarting the page signs everyone out. Every form carries a CSRF token. Pages send a strict CSP
+(no external sources, no framing). Logs are JSON with a request id and never hold passwords, tokens, cookies or form
+bodies.
+
+**New `.env` keys** (all optional): `ADMIN_PASSWORD_HASH` (set by the helper), `TRACKKY_ADMIN_UID`, `TRACKKY_ADMIN_GID`,
+and `ADMIN_SPOOL_DIR` (tests only). `mise run pi:deploy` builds and ships the `trackky-admin` image like the others;
+`pi:rollback` checks it too.

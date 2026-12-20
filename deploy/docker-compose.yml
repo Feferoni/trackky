@@ -110,6 +110,33 @@ services:
     tmpfs:
       - /tmp
 
+  # The admin page (/trackky-admin, see the Caddyfile). It never acts itself: it drops request files
+  # into the spool and shows the admin helper's results (`trk pi agent`, outside Docker). No Docker
+  # socket, no .env: only the three spool folders below are mounted, and the helper's state, the
+  # .env backups and .env itself are not. It runs as the helper's uid (the spool is 0700 and owned
+  # by that user): set TRACKKY_ADMIN_UID/GID to `id -u`/`id -g` of the Pi user if it is not 1000.
+  trackky-admin:
+    <<: *hardened
+    image: trackky-admin:${TRACKKY_TAG:-local}
+    pull_policy: never
+    user: "${TRACKKY_ADMIN_UID:-1000}:${TRACKKY_ADMIN_GID:-1000}"
+    expose: ["8080"]
+    environment:
+      ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:-}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      LISTEN_ADDR: ":8080"
+      ADMIN_SPOOL: /spool
+    volumes:
+      - ${ADMIN_SPOOL_DIR:-./admin-spool}/requests:/spool/requests
+      - ${ADMIN_SPOOL_DIR:-./admin-spool}/results:/spool/results:ro
+      - ${ADMIN_SPOOL_DIR:-./admin-spool}/link:/spool/link:ro
+    healthcheck:
+      test: ["CMD", "/trackky-admin", "-healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
   # Maintenance one-shot, never started by `up` (profile "tools"): used by `trk backup` (prune and
   # verify copies) and `trk restore` (copy a backup into the data volume). Runs as the server's
   # uid so file ownership stays right; same pinned image as caddy-init; no network, no caps.
