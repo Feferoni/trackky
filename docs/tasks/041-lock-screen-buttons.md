@@ -15,6 +15,11 @@ An ongoing notification with a custom layout (`RemoteViews`, `DecoratedCustomVie
 - **In:**
   - `android/**`;
   - `server/internal/api/validate.go` and its tests (allow the new source);
+  - `server/internal/store/**`: a new migration `005_*.sql` that rebuilds `events` with
+    `source IN ('app','widget','tile','notification')`. SQLite can't alter a CHECK in place, so follow
+    `003_tracker_delete.sql`: drop and recreate the dependent views (`events_local`, `daily_counts`,
+    `last_event_per_day`) and keep every index. Add a store test showing that 005 applies to a database with data
+    in it, all old rows and views survive unchanged, and a `notification` event inserts;
   - `docs/api.md` and the `contract/` fixtures for the new source;
   - `deploy/grafana/**`, only if a dashboard or query lists sources by name.
 - **Out:** everything else. No new dependencies. No ssh, adb or deploys.
@@ -83,7 +88,10 @@ An ongoing notification with a custom layout (`RemoteViews`, `DecoratedCustomVie
 - **Settings ViewModel:**
   - 1–6 picks, and the order is kept;
   - the permission-denied state.
-- **Server:** a table case that accepts `notification` and still rejects an unknown source.
+- **Server:**
+  - a table case that accepts `notification` and still rejects an unknown source;
+  - the migration test above;
+  - `TestContractEndToEnd` passes with a `notification` event in the contract fixture.
 - `android:lint` stays clean. The manifest lint or test checks that the button receiver is not exported.
 
 ## Verify
@@ -91,6 +99,7 @@ An ongoing notification with a custom layout (`RemoteViews`, `DecoratedCustomVie
 - `CAP_MEM=8G capped mise run android:lint`
 - `CAP_MEM=6G capped mise run server:test`
 - `mise run server:lint`
+- `CAP_MEM=8G capped mise run docker:test` (the e2e stack starts on the new schema)
 
 ## Depends on
 040
