@@ -20,7 +20,7 @@ dependencies:
   - TASK-026
 references:
   - docs/tasks/027a-build-and-deploy.md
-ordinal: 27000
+ordinal: 60000
 workflow_history:
   - at: '2026-12-20T13:54:59Z'
     status: Done

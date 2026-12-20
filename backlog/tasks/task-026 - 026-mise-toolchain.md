@@ -15,7 +15,7 @@ dependencies:
   - TASK-014
 references:
   - docs/tasks/026-mise-toolchain.md
-ordinal: 26000
+ordinal: 59000
 workflow_history:
   - at: '2026-12-20T13:54:59Z'
     status: Done

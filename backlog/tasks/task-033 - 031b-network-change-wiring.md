@@ -14,7 +14,7 @@ dependencies:
   - TASK-032
 references:
   - docs/tasks/031b-network-change-wiring.md
-ordinal: 33000
+ordinal: 55000
 workflow_history:
   - at: '2026-12-20T13:55:00Z'
     status: Done

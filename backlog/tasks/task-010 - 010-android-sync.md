@@ -15,7 +15,7 @@ dependencies:
   - TASK-006
 references:
   - docs/tasks/010-android-sync.md
-ordinal: 10000
+ordinal: 77000
 workflow_history:
   - at: '2026-12-20T13:54:56Z'
     status: Done

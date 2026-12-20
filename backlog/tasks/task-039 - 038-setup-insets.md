@@ -14,7 +14,7 @@ dependencies:
   - TASK-030
 references:
   - docs/tasks/038-setup-insets.md
-ordinal: 39000
+ordinal: 50000
 workflow_history:
   - at: '2026-12-20T13:55:01Z'
     status: Done

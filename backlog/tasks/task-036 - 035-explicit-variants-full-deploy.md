@@ -17,7 +17,7 @@ dependencies:
   - TASK-035
 references:
   - docs/tasks/035-explicit-variants-full-deploy.md
-ordinal: 36000
+ordinal: 58000
 workflow_history:
   - at: '2026-12-20T13:55:00Z'
     status: Done

@@ -22,7 +22,7 @@ dependencies:
   - TASK-015
 references:
   - docs/tasks/031-remote-address.md
-ordinal: 32000
+ordinal: 54000
 workflow_history:
   - at: '2026-12-20T13:55:00Z'
     status: Done

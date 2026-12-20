@@ -15,7 +15,7 @@ dependencies:
   - TASK-010
 references:
   - docs/tasks/011-android-diagnostics.md
-ordinal: 11000
+ordinal: 78000
 workflow_history:
   - at: '2026-12-20T13:54:56Z'
     status: Done

@@ -16,7 +16,7 @@ dependencies:
   - TASK-002
 references:
   - docs/tasks/003-server-docker.md
-ordinal: 3000
+ordinal: 88000
 workflow_history:
   - at: '2026-12-20T13:54:55Z'
     status: Done

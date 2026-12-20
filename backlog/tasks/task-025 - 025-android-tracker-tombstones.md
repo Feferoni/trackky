@@ -15,7 +15,7 @@ dependencies:
   - TASK-023
 references:
   - docs/tasks/025-android-tracker-tombstones.md
-ordinal: 25000
+ordinal: 69000
 workflow_history:
   - at: '2026-12-20T13:54:58Z'
     status: Done

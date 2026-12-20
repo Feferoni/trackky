@@ -19,7 +19,7 @@ dependencies:
   - TASK-024
 references:
   - docs/tasks/015-android-release.md
-ordinal: 15000
+ordinal: 70000
 workflow_history:
   - at: '2026-12-20T13:54:57Z'
     status: Done

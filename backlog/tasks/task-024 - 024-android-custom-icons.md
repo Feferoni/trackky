@@ -15,7 +15,7 @@ dependencies:
   - TASK-023
 references:
   - docs/tasks/024-android-custom-icons.md
-ordinal: 24000
+ordinal: 68000
 workflow_history:
   - at: '2026-12-20T13:54:58Z'
     status: Done

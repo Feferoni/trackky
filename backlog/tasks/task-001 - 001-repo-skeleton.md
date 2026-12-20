@@ -16,7 +16,7 @@ labels:
 dependencies: []
 references:
   - docs/tasks/001-repo-skeleton.md
-ordinal: 1000
+ordinal: 86000
 workflow_history:
   - at: '2026-12-20T13:54:54Z'
     status: Done

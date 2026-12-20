@@ -17,7 +17,7 @@ dependencies:
   - TASK-004
 references:
   - docs/tasks/018-server-tracker-delete.md
-ordinal: 18000
+ordinal: 73000
 workflow_history:
   - at: '2026-12-20T13:54:57Z'
     status: Done

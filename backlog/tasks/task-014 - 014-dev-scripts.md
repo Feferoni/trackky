@@ -17,7 +17,7 @@ dependencies:
   - TASK-012
 references:
   - docs/tasks/014-dev-scripts.md
-ordinal: 14000
+ordinal: 80000
 workflow_history:
   - at: '2026-12-20T13:54:56Z'
     status: Done

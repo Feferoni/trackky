@@ -15,7 +15,7 @@ dependencies:
   - TASK-001
 references:
   - docs/tasks/002-server-api.md
-ordinal: 2000
+ordinal: 87000
 workflow_history:
   - at: '2026-12-20T13:54:54Z'
     status: Done

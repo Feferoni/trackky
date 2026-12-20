@@ -18,7 +18,7 @@ dependencies:
   - TASK-027
 references:
   - docs/tasks/029-setup-by-qr.md
-ordinal: 30000
+ordinal: 63000
 workflow_history:
   - at: '2026-12-20T13:54:59Z'
     status: Done

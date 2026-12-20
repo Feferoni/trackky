@@ -16,7 +16,7 @@ dependencies:
   - TASK-003
 references:
   - docs/tasks/012-pi-setup.md
-ordinal: 12000
+ordinal: 79000
 workflow_history:
   - at: '2026-12-20T13:54:56Z'
     status: Done

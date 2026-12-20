@@ -16,7 +16,7 @@ dependencies:
   - TASK-037
 references:
   - docs/tasks/037-say-where-to-run.md
-ordinal: 38000
+ordinal: 49000
 workflow_history:
   - at: '2026-12-20T13:55:01Z'
     status: Done

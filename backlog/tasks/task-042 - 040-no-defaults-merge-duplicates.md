@@ -17,7 +17,7 @@ dependencies:
   - TASK-020
 references:
   - docs/tasks/040-no-defaults-merge-duplicates.md
-ordinal: 42000
+ordinal: 53000
 workflow_history:
   - at: '2026-12-20T13:55:02Z'
     status: Done

@@ -14,7 +14,7 @@ dependencies:
   - TASK-027
 references:
   - docs/tasks/030-deploy-health-host.md
-ordinal: 31000
+ordinal: 64000
 workflow_history:
   - at: '2026-12-20T13:54:59Z'
     status: Done

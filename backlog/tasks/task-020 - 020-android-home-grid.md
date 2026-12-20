@@ -16,7 +16,7 @@ dependencies:
   - TASK-025
 references:
   - docs/tasks/020-android-home-grid.md
-ordinal: 20000
+ordinal: 75000
 workflow_history:
   - at: '2026-12-20T13:54:58Z'
     status: Done

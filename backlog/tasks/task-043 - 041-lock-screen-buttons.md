@@ -17,7 +17,7 @@ dependencies:
   - TASK-042
 references:
   - docs/tasks/041-lock-screen-buttons.md
-ordinal: 43000
+ordinal: 22000
 workflow_history:
   - at: '2026-12-20T13:55:02Z'
     status: Done

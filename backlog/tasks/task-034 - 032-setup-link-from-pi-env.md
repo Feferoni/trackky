@@ -17,7 +17,7 @@ dependencies:
   - TASK-015
 references:
   - docs/tasks/032-setup-link-from-pi-env.md
-ordinal: 34000
+ordinal: 56000
 workflow_history:
   - at: '2026-12-20T13:55:00Z'
     status: Done

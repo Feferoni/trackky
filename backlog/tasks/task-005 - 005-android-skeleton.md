@@ -14,7 +14,7 @@ dependencies:
   - TASK-001
 references:
   - docs/tasks/005-android-skeleton.md
-ordinal: 5000
+ordinal: 82000
 workflow_history:
   - at: '2026-12-20T13:54:55Z'
     status: Done

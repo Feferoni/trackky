@@ -19,7 +19,7 @@ dependencies:
   - TASK-038
 references:
   - docs/tasks/039-security-check.md
-ordinal: 40000
+ordinal: 51000
 workflow_history:
   - at: '2026-12-20T13:55:01Z'
     status: Done

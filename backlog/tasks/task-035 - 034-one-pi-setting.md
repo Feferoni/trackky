@@ -18,7 +18,7 @@ dependencies:
   - TASK-034
 references:
   - docs/tasks/034-one-pi-setting.md
-ordinal: 35000
+ordinal: 57000
 workflow_history:
   - at: '2026-12-20T13:55:00Z'
     status: Done

@@ -19,7 +19,7 @@ dependencies:
   - TASK-017
 references:
   - docs/tasks/019-android-nav-shell.md
-ordinal: 19000
+ordinal: 74000
 workflow_history:
   - at: '2026-12-20T13:54:57Z'
     status: Done

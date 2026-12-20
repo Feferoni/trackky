@@ -17,7 +17,7 @@ dependencies:
   - TASK-028
 references:
   - docs/tasks/028-icon-sync.md
-ordinal: 29000
+ordinal: 62000
 workflow_history:
   - at: '2026-12-20T13:54:59Z'
     status: Done

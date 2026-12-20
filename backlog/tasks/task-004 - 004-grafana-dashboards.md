@@ -16,7 +16,7 @@ dependencies:
   - TASK-003
 references:
   - docs/tasks/004-grafana-dashboards.md
-ordinal: 4000
+ordinal: 81000
 workflow_history:
   - at: '2026-12-20T13:54:55Z'
     status: Done

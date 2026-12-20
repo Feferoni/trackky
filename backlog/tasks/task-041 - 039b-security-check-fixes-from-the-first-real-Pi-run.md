@@ -15,7 +15,7 @@ dependencies:
   - TASK-040
 references:
   - docs/tasks/039b-security-check-real-pi.md
-ordinal: 41000
+ordinal: 52000
 workflow_history:
   - at: '2026-12-20T13:55:01Z'
     status: Done

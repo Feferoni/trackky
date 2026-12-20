@@ -14,7 +14,7 @@ dependencies:
   - TASK-010
 references:
   - docs/tasks/017-android-local-network-permission.md
-ordinal: 17000
+ordinal: 72000
 workflow_history:
   - at: '2026-12-20T13:54:57Z'
     status: Done

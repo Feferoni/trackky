@@ -15,7 +15,7 @@ dependencies:
   - TASK-035
 references:
   - docs/tasks/036-drop-old-layout-warning.md
-ordinal: 37000
+ordinal: 48000
 workflow_history:
   - at: '2026-12-20T13:55:01Z'
     status: Done

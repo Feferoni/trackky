@@ -14,7 +14,7 @@ dependencies:
   - TASK-005
 references:
   - docs/tasks/006-android-main-ui.md
-ordinal: 6000
+ordinal: 83000
 workflow_history:
   - at: '2026-12-20T13:54:55Z'
     status: Done

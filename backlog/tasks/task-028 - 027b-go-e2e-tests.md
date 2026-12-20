@@ -16,7 +16,7 @@ dependencies:
   - TASK-027
 references:
   - docs/tasks/027b-go-e2e-tests.md
-ordinal: 28000
+ordinal: 61000
 workflow_history:
   - at: '2026-12-20T13:54:59Z'
     status: Done

@@ -19,7 +19,7 @@ dependencies:
   - TASK-022
 references:
   - docs/tasks/016-root-ca-pinning.md
-ordinal: 16000
+ordinal: 71000
 workflow_history:
   - at: '2026-12-20T13:54:57Z'
     status: Done

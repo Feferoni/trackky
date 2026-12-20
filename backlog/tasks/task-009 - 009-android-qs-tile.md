@@ -14,7 +14,7 @@ dependencies:
   - TASK-006
 references:
   - docs/tasks/009-android-qs-tile.md
-ordinal: 9000
+ordinal: 76000
 workflow_history:
   - at: '2026-12-20T13:54:56Z'
     status: Done

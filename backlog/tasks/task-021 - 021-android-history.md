@@ -14,7 +14,7 @@ dependencies:
   - TASK-019
 references:
   - docs/tasks/021-android-history.md
-ordinal: 21000
+ordinal: 65000
 workflow_history:
   - at: '2026-12-20T13:54:58Z'
     status: Done
