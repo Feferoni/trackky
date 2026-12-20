@@ -388,3 +388,27 @@ func TestLogsAndSetupTargetTheChosenVariant(t *testing.T) {
 		t.Errorf("calls: %v", tb.fake.Lines())
 	}
 }
+
+func TestVersionName(t *testing.T) {
+	for _, tt := range []struct {
+		name, out, want, pkg string
+		release, wantErr     bool
+	}{
+		{"debug", "  versionCode=7\n  versionName=1.2.3\n", "1.2.3", "se.trackky.debug", false, false},
+		{"release", "  versionName=2.0\n", "2.0", "se.trackky", true, false},
+		{"not installed", "Unable to find package\n", "", "", false, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			tb := newPhone()
+			tb.p.Release = tt.release
+			tb.fake.On("dumpsys package", runner.Result{Stdout: tt.out})
+			got, err := tb.p.VersionName(context.Background())
+			if (err != nil) != tt.wantErr || got != tt.want {
+				t.Fatalf("got %q, %v", got, err)
+			}
+			if tt.pkg != "" && !tb.fake.Has("dumpsys package "+tt.pkg) {
+				t.Errorf("calls %v", tb.fake.Lines())
+			}
+		})
+	}
+}

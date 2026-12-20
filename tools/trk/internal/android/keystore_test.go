@@ -193,3 +193,32 @@ func TestPropEscape(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckReleaseSigning(t *testing.T) {
+	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+	write := func(t *testing.T, mode os.FileMode) string {
+		home := t.TempDir()
+		_ = os.MkdirAll(ConfigDir(home), 0o700)
+		if err := os.WriteFile(PropertiesPath(home), []byte("x"), mode); err != nil {
+			t.Fatal(err)
+		}
+		return home
+	}
+	tests := []struct {
+		name    string
+		home    func(t *testing.T) string
+		env     map[string]string
+		wantErr string
+	}{
+		{"file, mode 600", func(t *testing.T) string { return write(t, 0o600) }, nil, ""},
+		{"missing", func(t *testing.T) string { return t.TempDir() }, nil, "android:keystore"},
+		{"group readable", func(t *testing.T) string { return write(t, 0o640) }, nil, "chmod 600"},
+		{"env wins over a missing file", func(t *testing.T) string { return t.TempDir() }, map[string]string{"TRACKKY_KEYSTORE": "/k"}, ""},
+	}
+	for _, tt := range tests {
+		err := CheckReleaseSigning(tt.home(t), env(tt.env))
+		if tt.wantErr == "" && err != nil || tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)) {
+			t.Errorf("%s: %v, want %q", tt.name, err, tt.wantErr)
+		}
+	}
+}

@@ -35,8 +35,9 @@ and lint do not need it.
 ## 2. Build and install
 
 ```sh
-mise run android:release           # signed APK: android/app/build/outputs/apk/release/app-release.apk
+mise run android:build:release     # signed APK: android/app/build/outputs/apk/release/app-release.apk
 mise run android:install:release   # build, install over wireless adb, launch
+mise run full:deploy:release       # pi:deploy, then android:install:release (checks phone and signing first)
 ```
 
 `versionCode` is the number of commits (`git rev-list --count HEAD`) and `versionName` is `git describe --tags --always
@@ -78,4 +79,4 @@ Caveats: custom icons made before task 028 have random keys and are not synced; 
 - `INSTALL_FAILED_UPDATE_INCOMPATIBLE`: the installed app has a different signing key (the old debug app, or a
   release app signed with another key). Uninstall it, then install.
 - R8 problems show as crashes only in release (missing class or serialization errors in logcat,
-  `mise run android:logs`). Add the narrowest keep rule to `android/app/proguard-rules.pro`.
+  `mise run android:logs:release`). Add the narrowest keep rule to `android/app/proguard-rules.pro`.

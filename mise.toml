@@ -2,7 +2,7 @@
 # No secrets here. Personal overrides go in mise.local.toml (git-ignored, see mise.local.toml.example).
 # Secrets and deploy settings live in the git-ignored root .env (see .env.example); mise never loads it.
 # Tooling logic lives in tools/trk (Go, with tests); the tasks below are thin entry points named
-# after where they act: server:, android:, docker:, pi:, env:, tools:, dev:.
+# after where they act: server:, android:, docker:, pi:, full:, env:, tools:, dev:.
 
 [tools]
 go = "1.27.5"
@@ -51,11 +51,6 @@ description = "go vet, staticcheck and govulncheck on the server (govulncheck ne
 dir = "server"
 run = ["go vet ./...", "staticcheck ./...", "govulncheck ./..."]
 
-[tasks."android:build"]
-description = "Build the debug APK (Gradle assembleDebug)"
-dir = "android"
-run = "./gradlew assembleDebug"
-
 [tasks."android:test"]
 description = "Android JVM unit tests (Gradle testDebugUnitTest)"
 dir = "android"
@@ -66,40 +61,65 @@ description = "Android lint and ktlint"
 dir = "android"
 run = "./gradlew lint ktlintCheck"
 
-[tasks."android:install"]
-description = "Install the debug app on the phone over wireless adb and launch it"
-depends = ["tools:build"]
-run = "tools/trk/bin/trk android install"
-
 [tasks."android:keystore"]
 description = "Create the release keystore and ~/.config/trackky/release.properties (once; back them up)"
 depends = ["tools:build"]
 run = "tools/trk/bin/trk android keystore"
-
-[tasks."android:release"]
-description = "Build the signed, minified release APK (Gradle assembleRelease)"
-depends = ["tools:build"]
-run = "tools/trk/bin/trk android release"
-
-[tasks."android:install:release"]
-description = "Install the signed release app on the phone over wireless adb and launch it"
-depends = ["tools:build"]
-run = "tools/trk/bin/trk android install --release"
-
-[tasks."android:logs"]
-description = "logcat for the running app on the phone"
-depends = ["tools:build"]
-run = "tools/trk/bin/trk android logs"
 
 [tasks."android:connect"]
 description = "Connect adb to the phone (starts the adb server, finds it via mDNS)"
 depends = ["tools:build"]
 run = "tools/trk/bin/trk android connect"
 
-[tasks."android:setup"]
-description = "Send the setup link (address, token, CA) to the phone over adb; confirm it on the phone"
+[tasks."android:build:debug"]
+description = "Build the debug APK (Gradle assembleDebug)"
+dir = "android"
+run = "./gradlew assembleDebug"
+
+[tasks."android:build:release"]
+description = "Build the signed, minified release APK (Gradle assembleRelease)"
+depends = ["tools:build"]
+run = "tools/trk/bin/trk android release"
+
+[tasks."android:install:debug"]
+description = "Install the debug app on the phone over wireless adb and launch it"
+depends = ["tools:build"]
+run = "tools/trk/bin/trk android install"
+
+[tasks."android:install:release"]
+description = "Install the signed release app on the phone over wireless adb and launch it"
+depends = ["tools:build"]
+run = "tools/trk/bin/trk android install --release"
+
+[tasks."android:setup:debug"]
+description = "Send the setup link (address, token, CA) to the debug app over adb; confirm it on the phone"
 depends = ["tools:build"]
 run = "tools/trk/bin/trk android setup"
+
+[tasks."android:setup:release"]
+description = "Send the setup link (address, token, CA) to the release app over adb; confirm it on the phone"
+depends = ["tools:build"]
+run = "tools/trk/bin/trk android setup --release"
+
+[tasks."android:logs:debug"]
+description = "logcat for the running debug app on the phone"
+depends = ["tools:build"]
+run = "tools/trk/bin/trk android logs"
+
+[tasks."android:logs:release"]
+description = "logcat for the running release app on the phone"
+depends = ["tools:build"]
+run = "tools/trk/bin/trk android logs --release"
+
+[tasks."full:deploy:debug"]
+description = "Everything: phone check, pi:deploy, then install the debug app (extra args go to pi:deploy: --dirty, --skip-tests)"
+depends = ["tools:build"]
+run = "tools/trk/bin/trk full deploy --variant debug"
+
+[tasks."full:deploy:release"]
+description = "Everything: phone and signing checks, pi:deploy, then install the release app (extra args go to pi:deploy)"
+depends = ["tools:build"]
+run = "tools/trk/bin/trk full deploy --variant release"
 
 [tasks."docker:build"]
 description = "Build the server and Grafana images for this machine (docker compose build)"
@@ -192,7 +212,7 @@ run = "shellcheck scripts/install-hooks.sh scripts/hooks/pre-push"
 
 [tasks."build"]
 description = "Build everything: server, trk, Android debug APK, local images"
-depends = ["server:build", "tools:build", "android:build", "docker:build"]
+depends = ["server:build", "tools:build", "android:build:debug", "docker:build"]
 
 [tasks."test"]
 description = "Unit tests of the server, Android and trk"

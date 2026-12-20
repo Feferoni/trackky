@@ -59,6 +59,7 @@ Where it acts, what it does:
   android release                     signed, minified release APK (needs the keystore below)
   android keystore [--prompt] [--alg EC|RSA]  create the release keystore + ~/.config/trackky/release.properties
   android setup                       send the setup link to the phone over adb (same data as pi qr)
+  full deploy --variant debug|release [--dirty] [--skip-tests]  phone + signing checks, pi deploy, then install the app
   dev doctor [--offline] | dev deps   check this machine / report outdated dependencies
 
 Settings come from the environment (mise sets them): PI_SSH, PI_REPO (the Pi's git checkout; the stack runs from PI_REPO/deploy), ANDROID_HOME.
@@ -141,6 +142,8 @@ func dispatch(ctx context.Context, args []string, env *Env) error {
 		return runAndroid(ctx, rest, env)
 	case "dev":
 		return runDev(ctx, rest, env)
+	case "full":
+		return runFull(ctx, rest, env)
 	}
 	return usagef("unknown command %q", group)
 }

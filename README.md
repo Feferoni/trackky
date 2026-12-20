@@ -35,7 +35,7 @@ over ssh and the phone over adb.
 | `.env` | PC, `<checkout>/.env` | only a local test stack (`docker:up`) | `mise run env:gen` | yes, but a separate test token |
 | `release.properties` + `trackky-release.jks` | PC, `/home/<you>/.config/trackky/` | signing the release app | `mise run android:keystore`, once; **back both up** | **yes** |
 
-The Pi's `.env` is the source of truth for the server. `pi:qr` and `android:setup` read the token from there over ssh,
+The Pi's `.env` is the source of truth for the server. `pi:qr` and `android:setup:<debug|release>` read the token from there over ssh,
 so the PC never needs a copy. Never run `env:gen` to "fix" a Pi problem: it makes a new token that the phone and
 Pi don't know.
 
@@ -73,7 +73,7 @@ After editing it, run `mise run pi:deploy` from the PC so the stack picks the ch
 | 9 | PC | `mise run android:keystore` | Creates the release signing key, once. Back up `/home/<you>/.config/trackky/` somewhere safe. |
 | 10 | PC | `mise run android:connect`, then `mise run android:install:release` | Pairs with the phone over wireless adb and installs the app. |
 | 11 | PC + phone | `mise run pi:qr`, then in the app **Settings → Sync → Scan QR code** | Sets the address, token and CA on the phone. Compare the fingerprint on screen with `mise run pi:ca`, then tap Confirm. |
-| 11b | PC | `mise run android:setup` | Same as step 11 but over adb, with no camera. |
+| 11b | PC | `mise run android:setup:release` (`:debug` for the debug app) | Same as step 11 but over adb, with no camera. |
 
 ### Everyday commands
 
@@ -82,7 +82,8 @@ After editing it, run `mise run pi:deploy` from the PC so the stack picks the ch
 | ship a new server/Grafana version | PC | `mise run pi:deploy` (then `pi:rollback` if it misbehaves) |
 | see what runs on the Pi | PC | `mise run pi:status`, `mise run pi:logs [service]` |
 | update the app on the phone | PC | `mise run android:install:release` |
-| read the app's log live | PC | `mise run android:logs` |
+| deploy the Pi **and** update the phone, in one go | PC | `mise run full:deploy:release` (`full:deploy:debug` for the debug app; `-- --dirty --skip-tests` go to `pi:deploy`) |
+| read the app's log live | PC | `mise run android:logs:release` |
 | re-pin after the CA changed | PC + phone | `mise run pi:ca` and compare it with Settings → Sync, or re-scan `pi:qr` |
 | run all tests | PC | `mise run test` (unit) or `mise run ci` (adds lint and docker e2e) |
 | open the dashboards | browser | `https://<TRACKKY_HOST>:<HTTPS_PORT>/`, login `admin` |

@@ -23,8 +23,9 @@ data. Everything runs on the home LAN via docker-compose (`deploy/`) behind Cadd
 ## Running things
 
 Use `mise run <task>` (list them with `mise tasks`). Task names say where they act:
-`server:build|test|lint`, `android:build|test|lint|install|logs|connect`, `docker:build|build:pi|up|down|logs|test`,
-`pi:setup|deploy|rollback|status|logs`, `env:gen`, `tools:build|test|lint`, `dev:doctor|deps`, and the aggregates
+`server:build|test|lint`, `android:test|lint|connect|keystore`, and per variant `android:` + `build|install|setup|logs` + `:debug|:release`, `docker:build|build:pi|up|down|logs|test`,
+`pi:setup|deploy|rollback|status|logs`, `full:deploy:debug|release` (phone and signing checks, `pi:deploy`, then
+`android:install:<variant>`, in that order), `env:gen`, `tools:build|test|lint`, `dev:doctor|deps`, and the aggregates
 `build`, `test`, `lint`, `ci`. Build on the PC and ship: first `mise run pi:setup`, then `mise run pi:deploy`
 (arm64 images are built here, sent over ssh, started on the Pi, health-checked; `pi:rollback` undoes it).
 The Pi never builds and never pulls our images. New tooling logic goes into `tools/trk` with Go tests.

@@ -167,3 +167,21 @@ func (k *Keystore) Create(ctx context.Context) error {
 		"every release app on your phones must be uninstalled before an update with a new key can be installed.\n")
 	return nil
 }
+
+// CheckReleaseSigning says early whether a release build can be signed: the TRACKKY_KEYSTORE environment
+// variables, or a release.properties in ~/.config/trackky that only its owner can read. It looks at
+// the file's existence and mode only, never at its content. Gradle does the full check.
+func CheckReleaseSigning(home string, getenv func(string) string) error {
+	if getenv("TRACKKY_KEYSTORE") != "" {
+		return nil
+	}
+	path := PropertiesPath(home)
+	fi, err := os.Stat(path)
+	if err != nil {
+		return fmt.Errorf("no release signing config (%s is missing and TRACKKY_KEYSTORE is not set): run `mise run android:keystore` once", path)
+	}
+	if fi.Mode().Perm()&0o077 != 0 {
+		return fmt.Errorf("%s is readable by others; run: chmod 600 %s", path, path)
+	}
+	return nil
+}

@@ -55,6 +55,13 @@ func (p *Phone) appID() string {
 	return DebugAppID
 }
 
+func (p *Phone) variant() string {
+	if p.Release {
+		return "release"
+	}
+	return "debug"
+}
+
 func (p *Phone) gradleTask() string {
 	if p.Release {
 		return "installRelease"
@@ -281,11 +288,32 @@ func (p *Phone) SendSetupLink(ctx context.Context, link, token string) error {
 	cmd.Secrets = []string{token, link}
 	res, err := p.R.Run(ctx, cmd)
 	if err != nil {
-		return fmt.Errorf("could not open the setup link on the phone (is %s installed? run `mise run android:install`, or android:install:release): %w", p.appID(), err)
+		return fmt.Errorf("could not open the setup link on the phone (is %s installed? run `mise run android:install:%s`): %w", p.appID(), p.variant(), err)
 	}
 	if strings.Contains(res.Stdout, "Error") {
-		return fmt.Errorf("the phone did not accept the setup link (is %s installed and up to date? run `mise run android:install`, or android:install:release)", p.appID())
+		return fmt.Errorf("the phone did not accept the setup link (is %s installed and up to date? run `mise run android:install:%s`)", p.appID(), p.variant())
 	}
 	p.logf("sent the setup link; confirm it on the phone")
 	return nil
 }
+
+var versionNameRe = regexp.MustCompile(`versionName=(\S+)`)
+
+// VersionName (after Connect) is the versionName of the installed app of this Phone's variant.
+func (p *Phone) VersionName(ctx context.Context) (string, error) {
+	if err := p.findAdb(); err != nil {
+		return "", err
+	}
+	res, err := p.R.Run(ctx, p.adbCmd("shell", "dumpsys", "package", p.appID()))
+	if err != nil {
+		return "", fmt.Errorf("could not read the installed version of %s: %w", p.appID(), err)
+	}
+	m := versionNameRe.FindStringSubmatch(res.Stdout)
+	if m == nil {
+		return "", fmt.Errorf("%s is not installed on the phone (no versionName in dumpsys)", p.appID())
+	}
+	return m[1], nil
+}
+
+// PackageID is the package of the variant this Phone acts on.
+func (p *Phone) PackageID() string { return p.appID() }

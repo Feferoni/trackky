@@ -133,7 +133,7 @@ a key, run `mise run pi:setup`.
 
 - **QR code:** `mise run pi:qr` prints a QR code in the terminal. On the phone open
   Settings > Sync > **Scan QR code** and scan it. (`mise run pi:qr -- --show-link` also prints the link.)
-- **adb:** with the phone connected (`mise run android:connect`), `mise run android:setup` sends the
+- **adb:** with the phone connected (`mise run android:connect`), `mise run android:setup:release` (or `:debug`) sends the
   same link to the app.
 
 Either way the app shows the server, port and CA fingerprint and **nothing is saved until you tap
