@@ -72,6 +72,11 @@ description = "Connect adb to the phone (starts the adb server, finds it via mDN
 depends = ["tools:build"]
 run = "tools/trk/bin/trk android connect"
 
+[tasks."android:ca"]
+description = "Push the trackky root CA to the phone's Downloads and open its security settings (finish the taps on the phone; optional -- --sha256 FP)"
+depends = ["tools:build"]
+run = "tools/trk/bin/trk android ca"
+
 [tasks."android:build:debug"]
 description = "Build the debug APK (Gradle assembleDebug)"
 dir = "android"
@@ -191,6 +196,11 @@ run = "tools/trk/bin/trk pi status"
 description = "SHA-256 fingerprint and expiry of Caddy's root CA on the Pi (the value to compare with the phone)"
 depends = ["tools:build"]
 run = "tools/trk/bin/trk pi ca"
+
+[tasks."ca:install:windows"]
+description = "From WSL: trust the trackky root CA in the Windows user's Trusted Root store (checks its fingerprint, idempotent; optional -- --sha256 FP)"
+depends = ["tools:build"]
+run = "tools/trk/bin/trk ca windows"
 
 [tasks."pi:qr"]
 description = "Print a QR code that sets up the phone (address, token, CA); --show-link also prints the link"

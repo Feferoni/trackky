@@ -3,9 +3,13 @@ id: TASK-060
 title: >-
   Install the trackky CA on devices: admin page section, Windows and Android
   commands
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-20T18:56:22Z'
+updated_date: '2026-12-20T19:03:48Z'
+field_updated_at:
+  status: '2026-12-20T19:03:48.571Z'
+  content: '2026-12-20T19:03:48.571Z'
 labels:
   - tools
   - deploy
@@ -17,6 +21,32 @@ ordinal: 94000
 workflow_history:
   - at: '2026-12-20T18:56:22Z'
     status: To Do
+  - at: '2026-12-20T18:56:35Z'
+    from: To Do
+    status: In Progress
+  - at: '2026-12-20T19:03:46Z'
+    checked: {ac: [1]}
+  - at: '2026-12-20T19:03:46Z'
+    checked: {ac: [2]}
+  - at: '2026-12-20T19:03:46Z'
+    checked: {ac: [3]}
+  - at: '2026-12-20T19:03:46Z'
+    checked: {ac: [4]}
+  - at: '2026-12-20T19:03:47Z'
+    checked: {ac: [5]}
+  - at: '2026-12-20T19:03:47Z'
+    checked: {ac: [6]}
+  - at: '2026-12-20T19:03:47Z'
+    checked: {ac: [7]}
+  - at: '2026-12-20T19:03:47Z'
+    checked: {dod: [1]}
+  - at: '2026-12-20T19:03:48Z'
+    checked: {dod: [2]}
+  - at: '2026-12-20T19:03:48Z'
+    checked: {dod: [3]}
+  - at: '2026-12-20T19:03:48Z'
+    from: In Progress
+    status: Done
 ---
 
 ## Description
@@ -37,18 +67,24 @@ In scope: tools/trk, mise.toml (two tasks), e2e/ (the certificate page loads wit
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The admin page has a Certificate page reachable without login, with the download link, fingerprint, a QR code of the absolute download URL and install steps, the visitor's platform first
-- [ ] #2 The login page and dashboard link to the Certificate page; it shows no secret
-- [ ] #3 mise run ca:install:windows installs the CA into the current user's Trusted Root store from WSL after checking its fingerprint, and is idempotent
-- [ ] #4 mise run android:ca pushes the CA to the phone's Downloads and opens the security settings, printing the remaining steps
-- [ ] #5 Failure paths tested: not WSL, certutil fails, adb missing or no device, fingerprint mismatch, Pi unreachable
-- [ ] #6 e2e checks the Certificate page without login and the QR content
-- [ ] #7 pi-setup.md and README document the page and both commands
+- [x] #1 The admin page has a Certificate page reachable without login, with the download link, fingerprint, a QR code of the absolute download URL and install steps, the visitor's platform first
+- [x] #2 The login page and dashboard link to the Certificate page; it shows no secret
+- [x] #3 mise run ca:install:windows installs the CA into the current user's Trusted Root store from WSL after checking its fingerprint, and is idempotent
+- [x] #4 mise run android:ca pushes the CA to the phone's Downloads and opens the security settings, printing the remaining steps
+- [x] #5 Failure paths tested: not WSL, certutil fails, adb missing or no device, fingerprint mismatch, Pi unreachable
+- [x] #6 e2e checks the Certificate page without login and the QR content
+- [x] #7 pi-setup.md and README document the page and both commands
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 CAP_MEM=6G capped mise run tools:test passes
-- [ ] #2 CAP_MEM=6G capped mise run tools:lint passes
-- [ ] #3 CAP_MEM=8G capped mise run docker:test passes
+- [x] #1 CAP_MEM=6G capped mise run tools:test passes
+- [x] #2 CAP_MEM=6G capped mise run tools:lint passes
+- [x] #3 CAP_MEM=8G capped mise run docker:test passes
 <!-- DOD:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Certificate page GET /trackky-admin/certificate (public, no secret), trk ca windows (mise ca:install:windows), trk android ca (mise android:ca), --sha256 check, docs and e2e. tools:test, tools:lint, e2e:lint, docker:test pass.
+<!-- SECTION:FINAL_SUMMARY:END -->

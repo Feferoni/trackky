@@ -753,7 +753,7 @@ func TestClientIP(t *testing.T) {
 }
 
 func TestQRSVG(t *testing.T) {
-	svg, err := qrSVG("https://192.168.1.50:8443/setup?token=abc")
+	svg, err := qrSVG("https://192.168.1.50:8443/setup?token=abc", "test code")
 	if err != nil || !strings.HasPrefix(string(svg), "<svg") || !strings.Contains(string(svg), "<path") {
 		t.Fatalf("svg = %.80s err = %v", svg, err)
 	}

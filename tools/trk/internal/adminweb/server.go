@@ -126,6 +126,7 @@ func (s *Server) routes() {
 		_, _ = io.WriteString(w, "ok\n")
 	})
 	s.registerAssets(m)
+	m.HandleFunc("GET "+Base+"/certificate", s.certificatePage) // public: the CA certificate is not secret
 	m.HandleFunc("GET "+Base+"/login", s.loginPage)
 	m.HandleFunc("POST "+Base+"/login", s.loginPost)
 	m.HandleFunc("GET "+Base+"/{$}", s.auth(s.dashboard))
@@ -256,6 +257,7 @@ type view struct {
 	NewToken                       string
 	TokenGone                      bool
 	Form                           map[string]string
+	Cert                           *certView
 }
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, code int, v view) {
@@ -423,7 +425,7 @@ func (s *Server) qrPage(w http.ResponseWriter, r *http.Request, se *session) {
 	case l == nil || l.Link == "":
 		v.LinkErr = "The helper has not published the setup link yet."
 	default:
-		svg, qerr := qrSVG(l.Link)
+		svg, qerr := qrSVG(l.Link, "QR code for the phone setup link")
 		if qerr != nil {
 			v.LinkErr = "The QR code could not be drawn."
 		} else {

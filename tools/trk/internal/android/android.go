@@ -45,6 +45,7 @@ type Phone struct {
 	Executable func(path string) bool
 	LookPath   func(name string) (string, error)
 	LogFile    func() (io.WriteCloser, string, error)
+	TempFile   func(data []byte) (path string, cleanup func(), err error) // PushCA's local copy of the certificate
 
 	adb string
 }

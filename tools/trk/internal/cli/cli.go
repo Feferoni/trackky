@@ -15,6 +15,7 @@ import (
 	"trackky/tools/trk/internal/android"
 	"trackky/tools/trk/internal/backup"
 	"trackky/tools/trk/internal/build"
+	"trackky/tools/trk/internal/cainstall"
 	"trackky/tools/trk/internal/dev"
 	"trackky/tools/trk/internal/envfile"
 	"trackky/tools/trk/internal/pi"
@@ -36,6 +37,8 @@ type Env struct {
 	Sleep  func(time.Duration)
 	Rand   io.Reader    // nil: crypto/rand
 	Net    security.Net // nil: the real network (security check)
+	// ReadFile reads /proc/version to tell WSL; nil: os.ReadFile.
+	ReadFile func(string) ([]byte, error)
 }
 
 // Exit codes.
@@ -62,6 +65,8 @@ Where it acts, what it does:
   android release                     signed, minified release APK (needs the keystore below)
   android keystore [--prompt] [--alg EC|RSA]  create the release keystore + ~/.config/trackky/release.properties
   android setup                       send the setup link to the phone over adb (same data as pi qr)
+  android ca [--sha256 FP]            push the trackky root CA to the phone's Downloads and open its security settings
+  ca windows [--sha256 FP]            from WSL: trust the trackky root CA in the Windows user's Trusted Root store (idempotent)
   full deploy --variant debug|release [--dirty] [--skip-tests]  phone + signing checks, pi deploy, then install the app
   security check [--only pc|pi|phone] [--json]  read-only PASS/WARN/FAIL report on the PC, the Pi and the phone (exit 1 on a FAIL)
   dev doctor [--offline] | dev deps   check this machine / report outdated dependencies
@@ -150,6 +155,8 @@ func dispatch(ctx context.Context, args []string, env *Env) error {
 		return runFull(ctx, rest, env)
 	case "security":
 		return runSecurity(ctx, rest, env)
+	case "ca":
+		return runCA(ctx, rest, env)
 	}
 	return usagef("unknown command %q", group)
 }
@@ -573,6 +580,7 @@ func runAndroid(ctx context.Context, args []string, env *Env) error {
 	release := fs.Bool("release", false, "act on the release app (install, logs, setup)")
 	prompt := fs.Bool("prompt", false, "keystore: read the password from stdin instead of generating one")
 	alg := fs.String("alg", "EC", "keystore: key algorithm, EC (P-256) or RSA (4096)")
+	sha := fs.String("sha256", "", "ca: refuse unless the Pi's root CA has this SHA-256 fingerprint (the admin page shows it)")
 	envFile := fs.String("env-file", "", "setup: read TRACKKY_HOST, HTTPS_PORT and API_TOKEN from this local file instead of the Pi's .env (its token is not checked against the Pi)")
 	pos, err := parse(fs, rest)
 	if err != nil {
@@ -582,11 +590,14 @@ func runAndroid(ctx context.Context, args []string, env *Env) error {
 		return err
 	}
 	switch sub {
-	case "connect", "install", "logs", "setup", "release", "keystore":
+	case "connect", "install", "logs", "setup", "release", "keystore", "ca":
 	default:
 		return usagef("android: unknown command %q", sub)
 	}
-	if *release && (sub == "connect" || sub == "release" || sub == "keystore") {
+	if *sha != "" && sub != "ca" {
+		return usagef("--sha256 only applies to android ca")
+	}
+	if *release && (sub == "connect" || sub == "release" || sub == "keystore" || sub == "ca") {
 		return usagef("--release only applies to android install, logs and setup")
 	}
 	if (*prompt || *alg != "EC") && sub != "keystore" {
@@ -608,6 +619,8 @@ func runAndroid(ctx context.Context, args []string, env *Env) error {
 		return p.Connect(ctx)
 	case "setup":
 		return androidSetup(ctx, env, p, *envFile)
+	case "ca":
+		return androidCA(ctx, env, p, *sha)
 	case "install":
 		return p.Install(ctx)
 	case "release":
@@ -632,6 +645,52 @@ func androidSetup(ctx context.Context, env *Env, p *android.Phone, envFile strin
 		return err
 	}
 	return p.SendSetupLink(ctx, link, token)
+}
+
+// androidCA pushes the root CA to the phone. Like setup, the device is checked first, so a missing phone fails
+// before anything is read from the Pi.
+func androidCA(ctx context.Context, env *Env, p *android.Phone, expected string) error {
+	if err := p.Connect(ctx); err != nil {
+		return err
+	}
+	cfg, err := env.piConfig("", false)
+	if err != nil {
+		return err
+	}
+	c, err := cainstall.Fetch(ctx, cfg, expected)
+	if err != nil {
+		return err
+	}
+	return p.PushCA(ctx, c.PEM, c.Fingerprint)
+}
+
+// ---- ca
+
+func runCA(ctx context.Context, args []string, env *Env) error {
+	if len(args) == 0 {
+		return usagef("ca: missing command (windows)")
+	}
+	sub, rest := args[0], args[1:]
+	if sub != "windows" {
+		return usagef("ca: unknown command %q", sub)
+	}
+	fs := flag.NewFlagSet("ca "+sub, flag.ContinueOnError)
+	sha := fs.String("sha256", "", "refuse unless the Pi's root CA has this SHA-256 fingerprint (the admin page shows it)")
+	pos, err := parse(fs, rest)
+	if err != nil {
+		return err
+	}
+	if err := noArgs(pos, "ca "+sub); err != nil {
+		return err
+	}
+	cfg, err := env.piConfig("", false)
+	if err != nil {
+		return err
+	}
+	return (&cainstall.Windows{
+		R: env.Runner, Out: env.Stdout, Src: cfg, Repo: cfg.Repo, Expected: *sha,
+		Getenv: env.Getenv, ReadFile: env.ReadFile,
+	}).Install(ctx)
 }
 
 // ---- dev

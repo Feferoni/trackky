@@ -25,7 +25,7 @@ code{word-break:break-all;background:#eee;padding:.1rem .3rem}table{border-colla
 .qr{text-align:center}
 </style></head><body>
 <h1>trackky admin</h1>
-{{if and .CSRF (ne .Page "login")}}<nav><a href="{{.Base}}/">Dashboard</a><a href="{{.Base}}/qr">Phone setup</a>
+{{if and .CSRF (ne .Page "login")}}<nav><a href="{{.Base}}/">Dashboard</a><a href="{{.Base}}/qr">Phone setup</a><a href="{{.Base}}/certificate">Certificate</a>
 <form method="post" action="{{.Base}}/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">Sign out</button></form></nav>{{end}}
 {{if .Error}}<div class="box err" role="alert">{{.Error}}</div>{{end}}
 {{if .Notice}}<div class="box okb">{{.Notice}}</div>{{end}}
@@ -42,10 +42,12 @@ and reload this page.</div>
 <label for="password">Admin password</label>
 <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="1024" autofocus>
 <button type="submit">Sign in</button></form>{{end}}
+<p><a href="{{.Base}}/certificate">Install the trackky certificate</a> (so this browser trusts the page and can save the password)</p>
 
 {{else if eq .Page "dashboard"}}
 <div class="box"><h2>Phone setup</h2><p>The QR code and link the phone scans.</p><p><a href="{{.Base}}/qr">Show the QR code</a></p>
 <form method="post" action="{{.Base}}/do/publish_setup_link"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">Refresh setup link</button></form></div>
+<div class="box"><h2>Certificate</h2><p>Trust trackky's certificate on a PC or phone, so browsers stop warning.</p><p><a href="{{.Base}}/certificate">Show the certificate page</a></p></div>
 <div class="box"><h2>Status</h2>
 <form method="post" action="{{.Base}}/do/status"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">Check status</button></form></div>
 <div class="box"><h2>Keys and passwords</h2>
@@ -68,6 +70,19 @@ and reload this page.</div>
 <tr><th>CA fingerprint (SHA-256)</th><td><code>{{.Link.CA}}</code></td></tr>
 <tr><th>Generated</th><td>{{.Link.GeneratedAt}}</td></tr></table>
 <p>Setup link (contains the token): <code>{{.Link.Link}}</code></p>{{end}}
+
+{{else if eq .Page "certificate"}}
+<h2>Trust the trackky certificate</h2>
+<p>trackky signs its own certificate (Caddy's internal CA). Install this one certificate once on each device, and browsers open this page and Grafana without a warning and offer to save passwords. The trackky app does not need it: it pins the certificate after the setup QR code.</p>
+{{with .Cert}}
+<div class="box"><p><a href="/trackky-ca.crt">Download the certificate</a> (<code>/trackky-ca.crt</code>)</p>
+{{if .Fingerprint}}<p>SHA-256 fingerprint, compare it with what the device shows:<br><code>{{.Fingerprint}}</code></p>
+{{else}}<p>The fingerprint is not known yet: the helper has not published it. Sign in and press "Refresh setup link", or run <code>mise run pi:ca</code>.</p>{{end}}</div>
+{{if $.QR}}<div class="qr">{{$.QR}}<p>Scan with the phone camera to download the certificate:<br><code>{{.URL}}</code></p></div>{{end}}
+{{range .Sections}}<div class="box"><h2 id="{{.ID}}">{{.Title}}</h2><ol>{{range .Steps}}<li>{{.}}</li>{{end}}</ol>
+{{if .Command}}<p><code>{{.Command}}</code></p>{{end}}</div>{{end}}
+{{end}}
+<p>This certificate is public; the page shows no secret. <a href="{{.Base}}/">Back to the dashboard</a></p>
 
 {{else if eq .Page "form"}}
 {{if eq .Action "regen_token"}}

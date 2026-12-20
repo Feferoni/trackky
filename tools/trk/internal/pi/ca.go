@@ -75,3 +75,7 @@ func expiresIn(notAfter, now time.Time) string {
 	days := int(notAfter.Sub(now).Hours() / 24)
 	return fmt.Sprintf("in %d days", days)
 }
+
+// RootCA is Caddy's root certificate, read over ssh from the Pi's caddy container (the trusted path, not the
+// network), for the commands that install it on a device.
+func (c *Config) RootCA(ctx context.Context) (*x509.Certificate, error) { return c.rootCert(ctx) }

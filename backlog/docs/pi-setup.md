@@ -139,6 +139,19 @@ a key, run `mise run pi:setup`.
 - **adb:** with the phone connected (`mise run android:connect`), `mise run android:setup:release` (or `:debug`) sends the
   same link to the app.
 
+**Trusting the certificate in browsers (optional).** The app pins the CA by itself. For browsers (the admin page,
+Grafana, saving passwords) install the same root CA once per device. The admin page's Certificate page (above) shows the steps. Two
+commands do it for you; both read the certificate from the Pi over ssh (not the network), print its SHA-256 and accept
+`-- --sha256 <fingerprint>` (as shown on the Certificate page) to refuse a certificate that does not match:
+
+- `mise run ca:install:windows` (only from WSL): adds it to your Windows user's *Trusted Root Certification Authorities* with
+  `certutil.exe -user -addstore Root` after writing it to the Windows temp folder (removed afterwards). Windows asks once;
+  answer Yes. Running it again says "Already installed". Restart the browser. Firefox has its own store (tick *Trust this CA to
+  identify websites* when it asks).
+- `mise run android:ca`: with the phone connected (`android:connect` conventions), copies it to `/sdcard/Download/trackky-ca.crt`
+  and opens the security settings (`am start -a android.settings.SECURITY_SETTINGS`). Android does not let a program install a CA, so
+  finish on the phone: Encryption and credentials > Install a certificate > CA certificate > Install anyway > `trackky-ca.crt`.
+
 Either way the app shows the server, port and CA fingerprint and **nothing is saved until you tap
 Confirm**. After Confirm it downloads `/trackky-ca.crt`, refuses (and saves nothing) if its SHA-256 is
 not the one in the link, then saves the address, the token (encrypted) and the pin, asks for local
@@ -389,6 +402,7 @@ both. A page that cannot read the spool shows "No answer from the helper" or "ha
 | Page | Does |
 | --- | --- |
 | Phone setup (`/trackky-admin/qr`) | QR code and link from `setup-link.json`, host, port and the CA fingerprint. After a token change the phone must scan it again. "Refresh setup link" asks the helper to rewrite the file |
+| Certificate (`/trackky-admin/certificate`) | **No login needed**: the CA certificate is public. A download link to `/trackky-ca.crt`, its SHA-256 fingerprint and a QR code of the absolute download URL (host and port from `setup-link.json`, else the address you opened), then install steps for Android, Windows, iPhone and Firefox, the visitor's platform first (from the User-Agent, no JavaScript). Linked from the login page and the dashboard. It shows no secret: never the token or the setup link. Without a fingerprint in `setup-link.json` it says so |
 | Regenerate API token | asks to confirm, then shows the new token **once** (the QR page still has the link) |
 | Grafana / admin password | 16 to 128 visible characters (no spaces, none of `$ " ' \ # ` backtick); typed twice; the admin password also asks for the current one. Passwords are never shown back or logged |
 | Ports and hosts | the helper applies the change, then reverts it after 2 minutes. The result page shows a countdown, the new address and a **Keep** button; if the new address is not reachable, do nothing and the old values come back. The dashboard also has a Keep button, for use at the new address |

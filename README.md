@@ -75,6 +75,7 @@ After editing it, run `mise run pi:deploy` from the PC so the stack picks the ch
 | 10 | PC | `mise run android:connect`, then `mise run android:install:release` | Pairs with the phone over wireless adb and installs the app. |
 | 11 | PC + phone | `mise run pi:qr`, then in the app **Settings → Sync → Scan QR code** | Sets the address, token and CA on the phone. Compare the fingerprint on screen with `mise run pi:ca`, then tap Confirm. |
 | 11b | PC | `mise run android:setup:release` (`:debug` for the debug app) | Same as step 11 but over adb, with no camera. |
+| 12 | PC | `mise run ca:install:windows` (WSL) and/or `mise run android:ca` | Optional: trusts trackky's own certificate in Windows and in the phone's browser, so the admin page and Grafana open without a warning. The admin page has the same steps and a download link and QR code at `/trackky-admin/certificate`, no login needed. |
 
 ### Everyday commands
 
@@ -86,6 +87,7 @@ After editing it, run `mise run pi:deploy` from the PC so the stack picks the ch
 | deploy the Pi **and** update the phone, in one go | PC | `mise run full:deploy:release` (`full:deploy:debug` for the debug app; `-- --dirty --skip-tests` go to `pi:deploy`) |
 | check the security setup (PC, Pi, phone; changes nothing) | PC | `mise run security:check` (`-- --only pc\|pi\|phone`, `-- --json`); exit 1 on a FAIL |
 | read the app's log live | PC | `mise run android:logs:release` |
+| trust the trackky certificate (no browser warnings) | PC + phone | `mise run ca:install:windows` (from WSL; one Windows dialog), `mise run android:ca` (then three taps on the phone); both accept `-- --sha256 <fingerprint>` to check it against the admin page's Certificate page |
 | re-pin after the CA changed | PC + phone | `mise run pi:ca` and compare it with Settings → Sync, or re-scan `pi:qr` |
 | run all tests | PC | `mise run test` (unit) or `mise run ci` (adds lint and docker e2e) |
 | open the dashboards | browser | `https://<TRACKKY_HOST>:<HTTPS_PORT>/`, login `admin` |

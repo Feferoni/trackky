@@ -17,6 +17,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"rsc.io/qr"
 )
 
 const (
@@ -171,6 +173,36 @@ func TestAdminPage(t *testing.T) {
 		csp := r.Header.Get("Content-Security-Policy")
 		if !strings.Contains(csp, "frame-ancestors 'none'") || strings.Contains(csp, "http") || r.Header.Get("X-Frame-Options") != "DENY" || r.Header.Get("Cache-Control") != "no-store" {
 			t.Errorf("headers: csp=%q xfo=%q cc=%q", csp, r.Header.Get("X-Frame-Options"), r.Header.Get("Cache-Control"))
+		}
+	})
+
+	step("certificate page loads without login and its QR encodes the download URL", func(t *testing.T) {
+		r, err := s.adminGet(adminBase+"/certificate", "")
+		body := string(r.Body)
+		if err != nil || r.Code != 200 || len(r.Header.Values("Set-Cookie")) != 0 {
+			t.Fatalf("certificate page: %v %s", err, truncate(body, 300))
+		}
+		wantURL := "https://127.0.0.1:" + strconv.Itoa(s.httpsPort) + "/trackky-ca.crt"
+		if !strings.Contains(body, `href="/trackky-ca.crt"`) || !strings.Contains(body, adminCA) || !strings.Contains(body, wantURL) {
+			t.Fatalf("download link, fingerprint or URL missing: %s", truncate(body, 600))
+		}
+		for _, secret := range []string{adminToken, "token=", "trackky://setup"} {
+			if strings.Contains(body, secret) {
+				t.Errorf("the public certificate page contains %q", secret)
+			}
+		}
+		if got := qrFromPage(t, body); got != qrMatrix(t, wantURL) {
+			t.Errorf("the page's QR code does not encode %s", wantURL)
+		}
+		// The link on the page works, through the same proxy, without login.
+		ca, err := s.get("/trackky-ca.crt")
+		if err != nil || ca.Code != 200 || !strings.Contains(string(ca.Body), "BEGIN CERTIFICATE") {
+			t.Errorf("GET /trackky-ca.crt: %v %s", err, ca)
+		}
+		// Linked from the login page.
+		lp, err := s.adminGet(adminBase+"/login", "")
+		if err != nil || !strings.Contains(string(lp.Body), adminBase+"/certificate") {
+			t.Errorf("the login page does not link to the certificate page: %v", err)
 		}
 	})
 
@@ -341,4 +373,58 @@ func TestAdminPage(t *testing.T) {
 			}
 		}
 	})
+}
+
+var qrPathRe = regexp.MustCompile(`M(\d+) (\d+)h(\d+)v1h-\d+z`)
+
+// qrMatrix is the expected code for text as rows of "0"/"1" (without the quiet zone), joined by newlines.
+func qrMatrix(t *testing.T, text string) string {
+	t.Helper()
+	code, err := qr.Encode(text, qr.M)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	for y := 0; y < code.Size; y++ {
+		for x := 0; x < code.Size; x++ {
+			if code.Black(x, y) {
+				b.WriteByte('1')
+			} else {
+				b.WriteByte('0')
+			}
+		}
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+// qrFromPage reads the page's inline SVG QR code back into the same form as qrMatrix. The page draws
+// the code with a quiet zone of 4 modules, one rectangle path per run of dark modules.
+func qrFromPage(t *testing.T, body string) string {
+	t.Helper()
+	const quiet = 4
+	vb := regexp.MustCompile(`viewBox="0 0 (\d+) (\d+)"`).FindStringSubmatch(body)
+	if vb == nil {
+		t.Fatalf("no QR svg on the page: %s", truncate(body, 300))
+	}
+	n, _ := strconv.Atoi(vb[1])
+	size := n - 2*quiet
+	rows := make([][]byte, size)
+	for i := range rows {
+		rows[i] = []byte(strings.Repeat("0", size))
+	}
+	for _, m := range qrPathRe.FindAllStringSubmatch(body, -1) {
+		x, _ := strconv.Atoi(m[1])
+		y, _ := strconv.Atoi(m[2])
+		w, _ := strconv.Atoi(m[3])
+		for i := 0; i < w; i++ {
+			rows[y-quiet][x-quiet+i] = '1'
+		}
+	}
+	var b strings.Builder
+	for _, r := range rows {
+		b.Write(r)
+		b.WriteByte('\n')
+	}
+	return b.String()
 }
