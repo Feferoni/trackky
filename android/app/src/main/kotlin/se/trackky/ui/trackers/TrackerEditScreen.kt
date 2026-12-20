@@ -1,10 +1,15 @@
 package se.trackky.ui.trackers
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,6 +23,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -52,6 +58,9 @@ import se.trackky.R
 import se.trackky.data.TrackerColors
 import se.trackky.data.TrackerError
 import se.trackky.data.TrackkyData
+import se.trackky.icons.CropRect
+import se.trackky.icons.CustomIcons
+import se.trackky.icons.IconImportError
 import se.trackky.icons.TrackerIcon
 import se.trackky.icons.TrackerIcons
 
@@ -61,8 +70,9 @@ fun TrackerEditRoute(
     trackerId: String?,
     onDone: () -> Unit,
 ) {
+    val icons = LocalIconImports.current
     val vm: TrackerEditViewModel =
-        viewModel(key = "edit-$trackerId", factory = TrackerEditViewModel.factory(data, trackerId))
+        viewModel(key = "edit-$trackerId", factory = TrackerEditViewModel.factory(data, trackerId, icons))
     TrackerEditRoute(vm, onDone)
 }
 
@@ -73,6 +83,10 @@ fun TrackerEditRoute(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(state.saved) { if (state.saved) onDone() }
+    val picker =
+        rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+            if (uri != null) viewModel.onImagePicked(uri)
+        }
     TrackerEditScreen(
         state = state,
         onBack = onDone,
@@ -80,6 +94,10 @@ fun TrackerEditRoute(
         onIcon = viewModel::setIcon,
         onColor = viewModel::setColor,
         onSave = viewModel::save,
+        onUpload = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        onCropConfirm = viewModel::confirmCrop,
+        onCropCancel = viewModel::cancelCrop,
+        onDismissIconError = viewModel::dismissIconError,
     )
 }
 
@@ -92,7 +110,13 @@ fun TrackerEditScreen(
     onIcon: (String) -> Unit,
     onColor: (Int) -> Unit,
     onSave: () -> Unit,
+    onUpload: () -> Unit = {},
+    onCropConfirm: (CropRect) -> Unit = {},
+    onCropCancel: () -> Unit = {},
+    onDismissIconError: () -> Unit = {},
 ) {
+    state.cropImage?.let { CropDialog(it, state.iconBusy, onCropConfirm, onCropCancel) }
+    state.iconError?.let { IconErrorDialog(it, onDismissIconError) }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -115,7 +139,7 @@ fun TrackerEditScreen(
         when {
             state.notFound -> Text(stringResource(R.string.edit_not_found), Modifier.padding(padding).padding(16.dp))
             !state.loaded -> Box(Modifier.fillMaxSize().padding(padding))
-            else -> EditForm(state, padding, onName, onIcon, onColor)
+            else -> EditForm(state, padding, onName, onIcon, onColor, onUpload)
         }
     }
 }
@@ -127,6 +151,7 @@ private fun EditForm(
     onName: (String) -> Unit,
     onIcon: (String) -> Unit,
     onColor: (Int) -> Unit,
+    onUpload: () -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val icons = remember(query) { TrackerIcons.search(query) }
@@ -156,6 +181,20 @@ private fun EditForm(
                 modifier = Modifier.fillMaxWidth().testTag("icon_search"),
             )
         }
+        if (state.canUpload) {
+            item(key = "icon-upload") { UploadTile(busy = state.iconBusy, onClick = onUpload) }
+        }
+        if (CustomIcons.isCustomKey(state.icon)) {
+            item(key = "icon-current-custom") {
+                IconCell(
+                    selected = true,
+                    description = stringResource(R.string.edit_icon_uploaded),
+                    tag = "icon_custom",
+                ) {
+                    TrackerIcon(state.icon, size = 40.dp)
+                }
+            }
+        }
         if (icons.isEmpty()) fullSpan { Text(stringResource(R.string.edit_icon_none_found)) }
         items(icons, key = { "icon-" + it.key }) { icon ->
             val description = stringResource(R.string.edit_icon_option, icon.label)
@@ -175,6 +214,73 @@ private fun EditForm(
             }
         }
     }
+}
+
+@Composable
+private fun UploadTile(
+    busy: Boolean,
+    onClick: () -> Unit,
+) {
+    val description = stringResource(R.string.edit_icon_upload)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier =
+            Modifier
+                .size(56.dp)
+                .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outline), CircleShape)
+                .clip(CircleShape)
+                .clickable(enabled = !busy, role = Role.Button, onClick = onClick)
+                .semantics { contentDescription = description }
+                .testTag("icon_upload"),
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(painterResource(R.drawable.ic_ui_add), contentDescription = null, modifier = Modifier.size(20.dp))
+            Text(stringResource(R.string.edit_icon_upload_short), style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+@Composable
+private fun IconCell(
+    selected: Boolean,
+    description: String,
+    tag: String,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier =
+            Modifier
+                .size(56.dp)
+                .clip(CircleShape)
+                .background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+                .semantics { contentDescription = description }
+                .testTag(tag),
+    ) { content() }
+}
+
+@Composable
+private fun IconErrorDialog(
+    error: IconImportError,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.edit_icon_error_ok)) } },
+        text = {
+            Text(
+                stringResource(
+                    when (error) {
+                        IconImportError.FILE_TOO_LARGE -> R.string.edit_icon_error_file_too_large
+                        IconImportError.DIMENSIONS_TOO_LARGE -> R.string.edit_icon_error_dimensions
+                        IconImportError.NOT_AN_IMAGE -> R.string.edit_icon_error_not_image
+                        IconImportError.STORAGE_FAILED -> R.string.edit_icon_error_storage
+                    },
+                ),
+                modifier = Modifier.testTag("icon_error"),
+            )
+        },
+    )
 }
 
 @Composable

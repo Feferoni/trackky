@@ -5,9 +5,11 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import se.trackky.ui.nav.TrackkyNavHost
 import se.trackky.ui.theme.TrackkyTheme
+import se.trackky.ui.trackers.LocalIconImports
 
 class MainActivity : ComponentActivity() {
     /** A screen to open on top of the main one, set by Quick Settings tiles; consumed by the nav host. */
@@ -20,7 +22,9 @@ class MainActivity : ComponentActivity() {
         val container = (application as TrackkyApp).container
         setContent {
             TrackkyTheme {
-                TrackkyNavHost(container, requestedRoute.value) { requestedRoute.value = null }
+                CompositionLocalProvider(LocalIconImports provides container.iconImports) {
+                    TrackkyNavHost(container, requestedRoute.value) { requestedRoute.value = null }
+                }
             }
         }
     }

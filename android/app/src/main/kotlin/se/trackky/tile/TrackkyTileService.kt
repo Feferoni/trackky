@@ -14,6 +14,8 @@ import kotlinx.coroutines.launch
 import se.trackky.MainActivity
 import se.trackky.R
 import se.trackky.TrackkyApp
+import se.trackky.icons.CustomIcons
+import se.trackky.icons.IconFiles
 import se.trackky.icons.TrackerIcons
 import timber.log.Timber
 
@@ -50,7 +52,7 @@ abstract class TrackkyTileService(
             is TileModel.Active -> {
                 tile.label = model.name
                 tile.subtitle = resources.getQuantityString(R.plurals.tile_subtitle, model.count, model.count)
-                tile.icon = Icon.createWithResource(this, model.iconRes)
+                tile.icon = iconFor(model)
                 tile.state = Tile.STATE_ACTIVE
             }
 
@@ -62,6 +64,23 @@ abstract class TrackkyTileService(
             }
         }
         tile.updateTile()
+    }
+
+    /**
+     * An uploaded icon becomes a bitmap icon; Quick Settings draws every tile icon as a single-colour
+     * shape, so only its outline (alpha) shows. The bundled vector is the fallback.
+     */
+    private fun iconFor(model: TileModel.Active): Icon {
+        val custom =
+            if (CustomIcons.isCustomKey(
+                    model.iconKey,
+                )
+            ) {
+                IconFiles.forContext(this).bitmap(model.iconKey)
+            } else {
+                null
+            }
+        return if (custom != null) Icon.createWithBitmap(custom) else Icon.createWithResource(this, model.iconRes)
     }
 
     private fun openSettings() {

@@ -1,5 +1,7 @@
 package se.trackky.ui.trackers
 
+import android.graphics.Bitmap
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
@@ -16,6 +18,11 @@ import se.trackky.data.TrackerError
 import se.trackky.data.TrackerResult
 import se.trackky.data.TrackerRules
 import se.trackky.data.TrackkyData
+import se.trackky.icons.CropRect
+import se.trackky.icons.IconImportError
+import se.trackky.icons.IconImports
+import se.trackky.icons.IconLoad
+import se.trackky.icons.IconSave
 
 data class TrackerEditState(
     val loaded: Boolean = false,
@@ -31,6 +38,14 @@ data class TrackerEditState(
     val saveError: TrackerError? = null,
     val canSave: Boolean = false,
     val saved: Boolean = false,
+    /** The editor can import an uploaded icon (an importer is available). */
+    val canUpload: Boolean = false,
+    /** The picked image waiting for the user to crop it; null when no crop is in progress. */
+    val cropImage: Bitmap? = null,
+    /** An upload is being decoded or stored. */
+    val iconBusy: Boolean = false,
+    /** Why the last picked image was refused; cleared by the next pick or [TrackerEditViewModel.dismissIconError]. */
+    val iconError: IconImportError? = null,
 ) {
     companion object {
         const val DEFAULT_ICON = "star"
@@ -41,6 +56,7 @@ data class TrackerEditState(
 class TrackerEditViewModel(
     private val data: TrackkyData,
     private val trackerId: String?,
+    private val icons: IconImports? = null,
 ) : ViewModel() {
     private data class Form(
         val loaded: Boolean,
@@ -52,7 +68,13 @@ class TrackerEditViewModel(
         val touched: Boolean = false,
         val saveError: TrackerError? = null,
         val saved: Boolean = false,
+        val cropImage: Bitmap? = null,
+        val iconBusy: Boolean = false,
+        val iconError: IconImportError? = null,
     )
+
+    /** An uploaded icon stored by this editor session that no saved tracker uses yet; discarded if not kept. */
+    private var pendingIcon: String? = null
 
     private val form = MutableStateFlow(Form(loaded = trackerId == null))
 
@@ -72,6 +94,10 @@ class TrackerEditViewModel(
                 saveError = f.saveError,
                 canSave = f.loaded && !f.notFound && error == null && !f.saved,
                 saved = f.saved,
+                canUpload = icons != null,
+                cropImage = f.cropImage,
+                iconBusy = f.iconBusy,
+                iconError = f.iconError,
             )
         }.stateIn(
             viewModelScope,
@@ -105,7 +131,61 @@ class TrackerEditViewModel(
 
     fun setName(name: String) = form.update { it.copy(name = name, touched = true, saveError = null) }
 
-    fun setIcon(icon: String) = form.update { it.copy(icon = icon, saveError = null) }
+    fun setIcon(icon: String) {
+        if (icon != pendingIcon) discardPending()
+        form.update { it.copy(icon = icon, saveError = null) }
+    }
+
+    /** The user picked [uri] in the system photo picker: decode it and open the crop step. */
+    fun onImagePicked(uri: Uri) {
+        val imports = icons ?: return
+        form.update { it.copy(iconBusy = true, iconError = null) }
+        viewModelScope.launch {
+            val result = imports.load(uri)
+            form.update {
+                when (result) {
+                    is IconLoad.Loaded -> it.copy(iconBusy = false, cropImage = result.image)
+                    is IconLoad.Failed -> it.copy(iconBusy = false, iconError = result.error)
+                }
+            }
+        }
+    }
+
+    /** The user confirmed the square [crop] of the picked image: store it and select it as the icon. */
+    fun confirmCrop(crop: CropRect) {
+        val imports = icons ?: return
+        val image = form.value.cropImage ?: return
+        form.update { it.copy(iconBusy = true) }
+        viewModelScope.launch {
+            when (val result = imports.save(image, crop)) {
+                is IconSave.Saved -> {
+                    discardPending()
+                    pendingIcon = result.key
+                    form.update {
+                        it.copy(icon = result.key, cropImage = null, iconBusy = false, saveError = null)
+                    }
+                }
+
+                is IconSave.Failed -> {
+                    form.update { it.copy(cropImage = null, iconBusy = false, iconError = result.error) }
+                }
+            }
+        }
+    }
+
+    fun cancelCrop() = form.update { it.copy(cropImage = null) }
+
+    fun dismissIconError() = form.update { it.copy(iconError = null) }
+
+    private fun discardPending() {
+        pendingIcon?.let { icons?.discard(it) }
+        pendingIcon = null
+    }
+
+    override fun onCleared() {
+        // Leaving the editor without saving must not leave the new upload behind.
+        if (!form.value.saved) discardPending()
+    }
 
     fun setColor(color: Int) = form.update { it.copy(color = color, saveError = null) }
 
@@ -124,8 +204,14 @@ class TrackerEditViewModel(
                 }
             form.update {
                 when (result) {
-                    is TrackerResult.Saved -> it.copy(saved = true, saveError = null)
-                    is TrackerResult.Invalid -> it.copy(saveError = result.error, touched = true)
+                    is TrackerResult.Saved -> {
+                        pendingIcon = null
+                        it.copy(saved = true, saveError = null)
+                    }
+
+                    is TrackerResult.Invalid -> {
+                        it.copy(saveError = result.error, touched = true)
+                    }
                 }
             }
         }
@@ -137,6 +223,7 @@ class TrackerEditViewModel(
         fun factory(
             data: TrackkyData,
             trackerId: String?,
-        ) = viewModelFactory { initializer { TrackerEditViewModel(data, trackerId) } }
+            icons: IconImports? = null,
+        ) = viewModelFactory { initializer { TrackerEditViewModel(data, trackerId, icons) } }
     }
 }

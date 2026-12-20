@@ -49,6 +49,8 @@ import androidx.glance.text.TextStyle
 import kotlinx.coroutines.flow.Flow
 import se.trackky.R
 import se.trackky.TrackkyApp
+import se.trackky.icons.CustomIcons
+import se.trackky.icons.IconFiles
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import androidx.glance.unit.ColorProvider as GlanceColorProvider
@@ -100,6 +102,7 @@ internal fun LiveWidget(models: Flow<WidgetModel>) {
 }
 
 private val WIDE_MIN_WIDTH = 110.dp
+private val CUSTOM_ICON_SIZE = 28.dp
 
 private val GreyBackground = ColorProvider(day = Color(0xFFBDBDBD), night = Color(0xFF3A3A3C))
 private val GreyText = ColorProvider(day = Color(0xFF424242), night = Color(0xFFBDBDBD))
@@ -186,10 +189,24 @@ private fun Icon(
     item: WidgetModel.Tracker,
     tint: GlanceColorProvider,
 ) {
-    Image(
-        provider = ImageProvider(item.iconRes),
-        contentDescription = null,
-        colorFilter = ColorFilter.tint(tint),
-        modifier = GlanceModifier.size(22.dp),
-    )
+    val context = LocalContext.current
+    val custom =
+        remember(item.iconKey) {
+            if (CustomIcons.isCustomKey(item.iconKey)) IconFiles.forContext(context).bitmap(item.iconKey) else null
+        }
+    if (custom != null) {
+        // An uploaded icon keeps its own colours.
+        Image(
+            provider = ImageProvider(custom),
+            contentDescription = null,
+            modifier = GlanceModifier.size(CUSTOM_ICON_SIZE).cornerRadius(4.dp),
+        )
+    } else {
+        Image(
+            provider = ImageProvider(item.iconRes),
+            contentDescription = null,
+            colorFilter = ColorFilter.tint(tint),
+            modifier = GlanceModifier.size(22.dp),
+        )
+    }
 }

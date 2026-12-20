@@ -1,5 +1,6 @@
 package se.trackky.data
 
+import se.trackky.icons.CustomIcons
 import se.trackky.icons.TrackerIcons
 
 /** Why a tracker change was refused. */
@@ -65,7 +66,9 @@ object TrackerRules {
         }
     }
 
-    fun iconError(key: String): TrackerError? = if (TrackerIcons.isAllowed(key)) null else TrackerError.ICON_INVALID
+    /** A bundled icon, or an uploaded one (`custom_<hex>`; its file may be missing on this device, see TrackerIcon). */
+    fun iconError(key: String): TrackerError? =
+        if (TrackerIcons.isAllowed(key) || CustomIcons.isCustomKey(key)) null else TrackerError.ICON_INVALID
 
     fun colorError(color: Int): TrackerError? = if (color in TrackerColors.palette) null else TrackerError.COLOR_INVALID
 }

@@ -6,6 +6,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import se.trackky.Clock
+import se.trackky.icons.IconCleaner
+import se.trackky.icons.IconFiles
 import timber.log.Timber
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -19,6 +21,7 @@ class TrackkyRepository(
     private val eventDao: EventDao,
     private val clock: Clock,
     private val widgets: WidgetUpdater = WidgetUpdater.None,
+    private val iconFiles: IconCleaner = IconCleaner.None,
     private val newId: () -> String = { UUID.randomUUID().toString() },
 ) : TrackkyData {
     override fun trackers(): Flow<List<Tracker>> = trackerDao.observeActive()
@@ -72,6 +75,7 @@ class TrackkyRepository(
         val error = trackerDao.updateChecked(updated)
         if (error != null) return TrackerResult.Invalid(error)
         Timber.i("tracker updated id=%s", id)
+        if (current.icon != icon) iconFiles.delete(current.icon)
         widgets.refresh()
         return TrackerResult.Saved(updated)
     }
@@ -94,8 +98,19 @@ class TrackkyRepository(
             return null
         }
         Timber.i("tracker deleted id=%s", id)
+        iconFiles.delete(tombstone.icon)
         widgets.refresh()
         return tombstone
+    }
+
+    /**
+     * Deletes uploaded-icon files that no live tracker uses any more (an abandoned edit, a tracker deleted
+     * on another device, an icon replaced by a sync). Run once at app start. Returns how many files went.
+     */
+    suspend fun removeOrphanIcons(files: IconFiles): Int {
+        val removed = files.removeExcept(trackerDao.liveIcons().toSet())
+        if (removed > 0) Timber.i("removed %d orphaned icon files", removed)
+        return removed
     }
 
     override suspend fun eventCount(trackerId: String): Int = eventDao.countForTracker(trackerId)

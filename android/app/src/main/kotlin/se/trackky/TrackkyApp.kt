@@ -3,6 +3,10 @@ package se.trackky
 import android.app.Application
 import android.content.Context
 import androidx.work.WorkManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import se.trackky.data.CompositeUpdater
 import se.trackky.data.TrackkyDatabase
 import se.trackky.data.TrackkyRepository
@@ -16,6 +20,9 @@ import se.trackky.diagnostics.FileLastSyncStore
 import se.trackky.diagnostics.LogSystem
 import se.trackky.diagnostics.ShareLogs
 import se.trackky.diagnostics.SyncLog
+import se.trackky.icons.AndroidIconImports
+import se.trackky.icons.IconFiles
+import se.trackky.icons.IconImports
 import se.trackky.sync.AndroidLocalNetworkAccess
 import se.trackky.sync.DefaultApiFactory
 import se.trackky.sync.EncryptedTokenStore
@@ -47,6 +54,7 @@ class TrackkyApp : Application() {
         logs.install(BuildConfig.DEBUG)
         container = AppContainer(this, logs = logs)
         container.sync.recheckPermission()
+        container.removeOrphanIcons()
         container.sync.scheduler.onAppStart(container.sync.prefs.state.value.settings.enabled)
     }
 }
@@ -71,6 +79,12 @@ class AppContainer(
 
     private val syncScheduler = SyncScheduler(lazy { WorkManager.getInstance(app) })
 
+    /** Uploaded tracker icons: `filesDir/icons/<key>.png`. */
+    val iconFiles: IconFiles = IconFiles.forContext(app)
+
+    /** What the tracker editor uses to import a picked image. */
+    val iconImports: IconImports = AndroidIconImports(app, iconFiles)
+
     /** Local writes (app, widget, tile) also ask for a sync; merged pulled rows use [widgetUpdater] only. */
     val repository: TrackkyRepository =
         TrackkyRepository(
@@ -78,7 +92,13 @@ class AppContainer(
             database.eventDao(),
             clock,
             CompositeUpdater(listOf(widgetUpdater, SyncTrigger(syncPrefs, syncScheduler))),
+            iconFiles = iconFiles,
         )
+
+    /** Deletes uploaded-icon files that no tracker uses; called once at start, off the main thread. */
+    fun removeOrphanIcons() {
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { repository.removeOrphanIcons(iconFiles) }
+    }
 
     val sync: SyncServices =
         run {

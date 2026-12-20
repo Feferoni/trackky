@@ -29,6 +29,8 @@ sealed interface WidgetModel {
         val count: Int,
         /** Time of the latest entry today, in the offset it was logged in; null when none today. */
         val lastAt: OffsetDateTime?,
+        /** The tracker's icon key; an uploaded one (`custom_<hex>`) is drawn from its file, [iconRes] is the fallback. */
+        val iconKey: String = "",
     ) : WidgetModel
 }
 
@@ -58,6 +60,7 @@ fun widgetModelFlow(
                 name = tracker.name,
                 iconRes = TrackerIcons.drawableFor(tracker.icon),
                 color = tracker.color,
+                iconKey = tracker.icon,
                 count = mine.size,
                 lastAt =
                     last?.let {

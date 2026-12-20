@@ -35,6 +35,10 @@ abstract class TrackerDao {
     @Query("SELECT COUNT(*) FROM tracker WHERE deleted = 0")
     abstract suspend fun count(): Int
 
+    /** Icon keys of every tracker that is not deleted (archived ones too); what the icon files must match. */
+    @Query("SELECT icon FROM tracker WHERE deleted = 0")
+    abstract suspend fun liveIcons(): List<String>
+
     @Query("SELECT name FROM tracker WHERE archived = 0 AND deleted = 0 AND id != :excludeId")
     abstract suspend fun activeNamesExcept(excludeId: String): List<String>
 

@@ -18,6 +18,8 @@ sealed interface TileModel {
         val name: String,
         @DrawableRes val iconRes: Int,
         val count: Int,
+        /** The tracker's icon key; an uploaded one is drawn from its file, [iconRes] is the fallback. */
+        val iconKey: String = "",
     ) : TileModel
 }
 
@@ -39,6 +41,7 @@ class TileActionHandler(
             tracker.name,
             TrackerIcons.drawableFor(tracker.icon),
             data.todayCount(tracker.id).first(),
+            tracker.icon,
         )
     }
 
