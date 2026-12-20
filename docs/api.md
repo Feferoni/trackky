@@ -210,6 +210,23 @@ cursor encodes the highest sequence the client has seen.
 3. Every attempt that passed authentication writes exactly one `sync_log` row (`result`
    `ok` or `error`, `error_code`, counts, duration, `request_id`), including 400/413/422/500.
 
+## `GET /trackky-ca.crt` (served by Caddy, not by the Go server)
+
+Caddy's local root CA certificate, for the app to pin. It is not part of the sync API and the Go
+server never sees it: `deploy/Caddyfile` serves exactly this one path from a read-only view of Caddy's
+data volume (`/data/caddy/pki/authorities/local/root.crt`). Nothing else of that volume is reachable;
+`/trackky-ca.crt/...` is a 404.
+
+- No authentication, no token. The certificate is public; the app trusts it only after its SHA-256
+  fingerprint was confirmed against `mise run pi:ca` (or, for QR setup, against the fingerprint in
+  the QR code).
+- `200`, `Content-Type: application/x-pem-file`, one PEM `CERTIFICATE` (about 0.6 KB). Clients must
+  refuse more than 16 KB.
+- The app requests it over the same HTTPS connection it is about to pin, with the certificate check
+  skipped for that one request, and then checks that the root signs the chain the server presented in
+  that handshake. A `404` (or any non-200, or a body that is not a certificate) means a server from before
+  this endpoint existed: the app falls back to pinning the last certificate of the chain, which rotates.
+
 ## Errors
 
 Every error response has this shape (fixtures `contract/error_*.json`):

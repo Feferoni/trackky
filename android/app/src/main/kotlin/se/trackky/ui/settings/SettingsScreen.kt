@@ -53,6 +53,7 @@ import se.trackky.R
 import se.trackky.sync.AddressProblem
 import se.trackky.sync.AndroidLocalNetworkAccess
 import se.trackky.sync.ErrorKind
+import se.trackky.sync.PinStatus
 import se.trackky.sync.SyncInterval
 import se.trackky.sync.SyncServices
 
@@ -274,6 +275,29 @@ fun SettingsScreen(
             Text(stringResource(R.string.settings_pinned), style = MaterialTheme.typography.titleMedium)
             Text(it, fontFamily = FontFamily.Monospace, fontSize = 12.sp, modifier = Modifier.testTag("pinned"))
         }
+        when (state.pinStatus) {
+            PinStatus.OUTDATED -> {
+                Column(modifier = Modifier.testTag("pin_outdated"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        stringResource(R.string.settings_pin_outdated),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    OutlinedButton(
+                        onClick = actions.onRepin,
+                        enabled = !state.busy,
+                        modifier = Modifier.testTag("repin_outdated"),
+                    ) { Text(stringResource(R.string.settings_repin)) }
+                }
+            }
+
+            PinStatus.FALLBACK -> {
+                Text(stringResource(R.string.settings_pin_fallback), modifier = Modifier.testTag("pin_fallback"))
+            }
+
+            PinStatus.ROOT, PinStatus.NONE -> {
+                // Nothing to say: a root pin survives renewals.
+            }
+        }
     }
     state.pinPrompt?.let { PinDialog(it, actions) }
 }
@@ -388,6 +412,10 @@ private fun PinDialog(
                     fontFamily = FontFamily.Monospace,
                     fontSize = 13.sp,
                     modifier = Modifier.testTag("pin_fingerprint"),
+                )
+                Text(
+                    stringResource(R.string.pin_expires, prompt.expires),
+                    modifier = Modifier.testTag("pin_expires"),
                 )
                 if (!prompt.isRoot) Text(stringResource(R.string.pin_not_root), color = MaterialTheme.colorScheme.error)
                 prompt.previousFingerprint?.let {

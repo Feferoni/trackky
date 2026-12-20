@@ -14,6 +14,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
+import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okhttp3.tls.HeldCertificate
 import org.junit.After
@@ -31,6 +32,7 @@ import se.trackky.sync.ApiTimeouts
 import se.trackky.sync.DefaultApiFactory
 import se.trackky.sync.ErrorKind
 import se.trackky.sync.Fingerprint
+import se.trackky.sync.PinStatus
 import se.trackky.sync.SyncHarness
 import se.trackky.sync.SyncInterval
 import se.trackky.sync.SyncRunner
@@ -88,23 +90,31 @@ class SettingsViewModelTest {
     private fun SettingsViewModel.await(cond: (SettingsState) -> Boolean): SettingsState =
         runBlocking { withTimeout(10_000) { state.first(cond) } }
 
+    /** [ca] is what `GET /trackky-ca.crt` answers (default: 404, an old server). */
     private fun httpsServer(
         chain: List<HeldCertificate>,
         health: Boolean = true,
+        ca: MockResponse = TestPki.notFound(),
     ): String {
         val (server, url) = pki.httpsServer(chain)
-        if (health) {
-            server.enqueue(
-                mockwebserver3.MockResponse
-                    .Builder()
-                    .code(200)
-                    .body(HEALTH)
-                    .build(),
-            )
-        }
+        val healthResponses =
+            if (health) {
+                listOf(
+                    MockResponse
+                        .Builder()
+                        .code(200)
+                        .body(HEALTH)
+                        .build(),
+                )
+            } else {
+                emptyList()
+            }
+        TestPki.route(server, ca, healthResponses)
         tlsServers += server
         return "https://127.0.0.1:${url.port}"
     }
+
+    private fun pemOf(cert: HeldCertificate) = TestPki.pem(cert.certificatePem())
 
     @Test
     fun addressProblems_areShownWhileTyping_andDependOnThePlainHttpToggle() {
@@ -249,6 +259,158 @@ class SettingsViewModelTest {
         assertEquals(Fingerprint.of(newChain.root.certificate), prompt.fingerprint)
         assertEquals(Fingerprint.of(oldChain.root.certificate), prompt.previousFingerprint)
         assertEquals(oldChain.root.certificate, h.pins.get()) // still the old one until accepted
+    }
+
+    // --- root CA pinning (task 016) ---------------------------------------------------------------------
+
+    @Test
+    fun firstContact_withTheRootEndpoint_offersTheRoot_evenThoughTheServerSendsOnlyLeafAndIntermediate() {
+        val chain = pki.chain()
+        val vm = vm()
+        vm.onAddress(httpsServer(listOf(pki.leaf(chain.intermediate), chain.intermediate), ca = pemOf(chain.root)))
+        vm.testConnection()
+        val prompt = vm.await { it.pinPrompt != null }.pinPrompt!!
+        assertTrue(prompt.isRoot)
+        assertEquals(Fingerprint.of(chain.root.certificate), prompt.fingerprint)
+        assertEquals("2027-12-19", prompt.expires) // TestPki roots are valid for a year from "now"
+        assertNull(h.pins.get())
+
+        vm.acceptPin()
+        assertEquals(chain.root.certificate, h.pins.get())
+        assertFalse(h.pins.isFallback())
+        val done = vm.await { it.notice is Notice.ConnectionOk }
+        assertEquals(PinStatus.ROOT, done.pinStatus)
+    }
+
+    @Test
+    fun aRootThatDoesNotSignThePresentedChain_isRefused_andNothingIsOffered() {
+        val real = pki.chain("real")
+        val other = pki.chain("other")
+        val vm = vm()
+        vm.onAddress(httpsServer(listOf(pki.leaf(real.intermediate), real.intermediate), ca = pemOf(other.root)))
+        vm.testConnection()
+        val failed = vm.await { it.notice is Notice.ConnectionFailed }
+        val notice = failed.notice as Notice.ConnectionFailed
+        assertEquals(ErrorKind.TLS, notice.kind)
+        assertTrue(notice.message, notice.message.contains("does not sign"))
+        assertNull(failed.pinPrompt)
+        assertNull(h.pins.get())
+    }
+
+    @Test
+    fun anOfferedCertificateThatIsNotSelfSigned_isRefused() {
+        val chain = pki.chain()
+        val vm = vm()
+        vm.onAddress(
+            httpsServer(listOf(pki.leaf(chain.intermediate), chain.intermediate), ca = pemOf(chain.intermediate)),
+        )
+        vm.testConnection()
+        val notice = vm.await { it.notice is Notice.ConnectionFailed }.notice as Notice.ConnectionFailed
+        assertTrue(notice.message, notice.message.contains("not a self-signed root"))
+        assertNull(h.pins.get())
+    }
+
+    @Test
+    fun anExpiredOfferedRoot_isRefused() {
+        val expired = pki.ca("old-root", 1, validForMs = TestPki.HOUR_MS)
+        val inter = pki.ca("old-int", 0, expired)
+        val vm = vm()
+        vm.onAddress(httpsServer(listOf(pki.leaf(inter), inter), ca = pemOf(expired)))
+        h.clock.set(Instant.parse("2026-12-19T14:00:00Z"))
+        vm.testConnection()
+        val failed = vm.await { it.notice is Notice.ConnectionFailed || it.pinPrompt != null }
+        assertNull(failed.pinPrompt)
+        assertNull(h.pins.get())
+    }
+
+    @Test
+    fun endpointMissing_fallsBackToTheLastCertificateOfTheChain_andMarksTheFallback() {
+        val chain = pki.chain()
+        val vm = vm()
+        vm.onAddress(httpsServer(listOf(pki.leaf(chain.intermediate), chain.intermediate), ca = TestPki.notFound()))
+        vm.testConnection()
+        val prompt = vm.await { it.pinPrompt != null }.pinPrompt!!
+        assertFalse(prompt.isRoot)
+        vm.acceptPin()
+        assertTrue(h.pins.isFallback())
+        assertEquals(PinStatus.FALLBACK, vm.await { it.notice is Notice.ConnectionOk }.pinStatus)
+    }
+
+    @Test
+    fun endpointAnswersWithNonCertificate_fallsBack() {
+        val chain = pki.chain()
+        val vm = vm()
+        vm.onAddress(
+            httpsServer(
+                listOf(pki.leaf(chain.intermediate), chain.intermediate),
+                ca = TestPki.pem("<html>login</html>"),
+            ),
+        )
+        vm.testConnection()
+        assertFalse(vm.await { it.pinPrompt != null }.pinPrompt!!.isRoot)
+    }
+
+    @Test
+    fun anOversizedRootResponse_isRefused() {
+        val chain = pki.chain()
+        val vm = vm()
+        vm.onAddress(
+            httpsServer(listOf(pki.leaf(chain.intermediate), chain.intermediate), ca = TestPki.pem("A".repeat(20_000))),
+        )
+        vm.testConnection()
+        val failed = vm.await { it.notice is Notice.ConnectionFailed }
+        assertTrue((failed.notice as Notice.ConnectionFailed).message.contains("16 KB"))
+        assertNull(failed.pinPrompt)
+        assertNull(h.pins.get())
+    }
+
+    @Test
+    fun anOldIntermediatePin_needsARepin_isNotUsed_andRepinOffersTheRoot() {
+        val chain = pki.chain()
+        h.pins.set(chain.intermediate.certificate) // what versions before task 016 stored
+        val address = httpsServer(listOf(pki.leaf(chain.intermediate), chain.intermediate), ca = pemOf(chain.root))
+        h.prefs.updateSettings(SyncSettings(address, allowPlainHttp = false, enabled = true))
+        val vm = vm()
+        assertEquals(PinStatus.OUTDATED, vm.state.value.pinStatus)
+
+        // Connection test: no health request over the old pin, the root is offered instead.
+        vm.testConnection()
+        val prompt = vm.await { it.pinPrompt != null }.pinPrompt!!
+        assertTrue(prompt.isRoot)
+        assertEquals(Fingerprint.of(chain.intermediate.certificate), prompt.previousFingerprint)
+        assertEquals(chain.intermediate.certificate, h.pins.get()) // nothing replaced silently
+
+        vm.acceptPin()
+        assertEquals(chain.root.certificate, h.pins.get())
+        assertEquals(PinStatus.ROOT, vm.await { it.notice is Notice.ConnectionOk }.pinStatus)
+    }
+
+    @Test
+    fun anOldIntermediatePin_blocksTheSync_withARepinMessage() {
+        val chain = pki.chain()
+        h.pins.set(chain.intermediate.certificate)
+        h.tokens.set(TEST_TOKEN)
+        val address = httpsServer(listOf(pki.leaf(chain.intermediate), chain.intermediate), health = false)
+        h.prefs.updateSettings(SyncSettings(address, allowPlainHttp = false, enabled = true))
+        val vm = vm()
+        vm.syncNow()
+        val s = vm.await { it.notice is Notice.SyncFailed }
+        val notice = s.notice as Notice.SyncFailed
+        assertEquals(ErrorKind.TLS, notice.kind)
+        assertTrue(notice.message.contains("re-pin"))
+        assertTrue(s.blocked)
+    }
+
+    @Test
+    fun aKnownFallbackPin_isNotOutdated_andStillWorks() {
+        val chain = pki.chain()
+        h.pins.set(chain.intermediate.certificate, fallback = true)
+        val address = httpsServer(listOf(pki.leaf(chain.intermediate), chain.intermediate))
+        h.prefs.updateSettings(SyncSettings(address, allowPlainHttp = false, enabled = true))
+        val vm = vm()
+        assertEquals(PinStatus.FALLBACK, vm.state.value.pinStatus)
+        vm.testConnection()
+        vm.await { it.notice is Notice.ConnectionOk }
     }
 
     @Test

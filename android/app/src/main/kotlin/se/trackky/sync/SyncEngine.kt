@@ -246,6 +246,13 @@ class SyncEngine(
         ) {
             throw ApiFailure(ErrorKind.TLS, "not_pinned", "the server certificate has not been confirmed yet")
         }
+        if (url.isHttps && pins.status() == PinStatus.OUTDATED) {
+            throw ApiFailure(
+                ErrorKind.TLS,
+                "pin_outdated",
+                "the pinned certificate is an intermediate that Caddy rotates; re-pin in Settings (root CA)",
+            )
+        }
         return apiFactory.create(url, pin) { prefs.state.value.settings.allowPlainHttp }
     }
 

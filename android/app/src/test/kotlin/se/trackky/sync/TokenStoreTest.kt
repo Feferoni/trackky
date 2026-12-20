@@ -105,4 +105,46 @@ class TokenStoreTest {
         pins.clear()
         assertNull(pins.get())
     }
+
+    @Test
+    fun pinStatus_tellsARootFromAFallbackFromAnOldIntermediatePin() {
+        val root =
+            okhttp3.tls.HeldCertificate
+                .Builder()
+                .commonName("root")
+                .certificateAuthority(1)
+                .build()
+        val intermediate =
+            okhttp3.tls.HeldCertificate
+                .Builder()
+                .commonName("int")
+                .certificateAuthority(0)
+                .signedBy(root)
+                .build()
+        val file = File(tmp.root, "secrets/pin.der")
+        val pins = FilePinStore(file)
+        assertEquals(PinStatus.NONE, pins.status())
+
+        pins.set(root.certificate)
+        assertEquals(PinStatus.ROOT, pins.status())
+
+        // A pin written by an older version: an intermediate and no marker, so it needs a re-pin.
+        pins.set(intermediate.certificate)
+        assertEquals(PinStatus.OUTDATED, pins.status())
+        assertFalse(pins.isFallback())
+
+        pins.set(intermediate.certificate, fallback = true)
+        assertEquals(PinStatus.FALLBACK, pins.status())
+        assertTrue(FilePinStore(file).isFallback()) // survives a restart
+
+        pins.set(root.certificate) // a new pin drops the marker
+        assertEquals(PinStatus.ROOT, pins.status())
+        pins.set(intermediate.certificate)
+        assertEquals(PinStatus.OUTDATED, pins.status())
+
+        pins.set(intermediate.certificate, fallback = true)
+        pins.clear()
+        assertEquals(PinStatus.NONE, pins.status())
+        assertFalse(pins.isFallback())
+    }
 }

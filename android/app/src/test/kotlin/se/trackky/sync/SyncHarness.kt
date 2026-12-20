@@ -33,15 +33,23 @@ class MemoryTokenStore(
 
 class MemoryPinStore(
     private var cert: X509Certificate? = null,
+    private var fallback: Boolean = false,
 ) : PinStore {
     override fun get() = cert
 
-    override fun set(cert: X509Certificate) {
+    override fun set(
+        cert: X509Certificate,
+        fallback: Boolean,
+    ) {
         this.cert = cert
+        this.fallback = fallback
     }
+
+    override fun isFallback() = cert != null && fallback
 
     override fun clear() {
         cert = null
+        fallback = false
     }
 }
 

@@ -125,7 +125,12 @@ class SyncServices(
     }
 
     fun acceptPin(candidate: PinCandidate) {
-        pins.set(candidate.certificate)
+        pins.set(candidate.certificate, fallback = !candidate.isRoot)
+        Timber.i(
+            "pinned %s: fingerprint=%s",
+            if (candidate.isRoot) "root CA" else "fallback certificate",
+            candidate.fingerprint,
+        )
         prefs.setBlocked(null)
     }
 
@@ -139,14 +144,9 @@ class SyncServices(
                 is AddressCheck.Invalid -> return ConnectionResult.Invalid(check.problem)
             }
         val pin = pins.get()
-        if (url.isHttps && (pin == null || repin)) {
-            return try {
-                val chain = withContext(Dispatchers.IO) { chains.fetch(url.host, url.port) }
-                ConnectionResult.NeedsPin(TlsProbe.candidate(chain), pin?.let(Fingerprint::of))
-            } catch (e: IOException) {
-                val kind = if (e is javax.net.ssl.SSLException) ErrorKind.TLS else ErrorKind.NETWORK
-                ConnectionResult.Failed(kind, e.message ?: e.javaClass.simpleName, null, canRepin = false)
-            }
+        // An outdated pin (the old intermediate) is never used: the user re-pins first.
+        if (url.isHttps && (pin == null || repin || pins.status() == PinStatus.OUTDATED)) {
+            return discoverPin(url, pin)
         }
         val requestId = newRequestId()
         return try {
@@ -160,6 +160,46 @@ class SyncServices(
                 canRepin =
                     e.kind == ErrorKind.TLS && pin != null,
             )
+        }
+    }
+
+    /** First contact or re-pin: find the root CA to offer, verified against the chain the server presents. */
+    private suspend fun discoverPin(
+        url: HttpUrl,
+        previous: java.security.cert.X509Certificate?,
+    ): ConnectionResult =
+        try {
+            val found = withContext(Dispatchers.IO) { chains.discover(url.host, url.port) }
+            val previousFingerprint = previous?.let(Fingerprint::of)
+            val root = found.root
+            if (root == null) {
+                Timber.w("server offers no root CA at %s; falling back to the top of the presented chain", ROOT_PATH)
+                ConnectionResult.NeedsPin(TlsProbe.candidate(found.chain), previousFingerprint)
+            } else {
+                rootProblem(root, found.chain)?.let { problem ->
+                    Timber.w("refusing the offered root CA: %s", problem)
+                    return ConnectionResult.Failed(ErrorKind.TLS, problem, null, canRepin = false)
+                }
+                ConnectionResult.NeedsPin(PinCandidate(root, Fingerprint.of(root), isRoot = true), previousFingerprint)
+            }
+        } catch (e: RootTooLargeException) {
+            ConnectionResult.Failed(ErrorKind.TLS, e.message.orEmpty(), null, canRepin = false)
+        } catch (e: IOException) {
+            val kind = if (e is javax.net.ssl.SSLException) ErrorKind.TLS else ErrorKind.NETWORK
+            ConnectionResult.Failed(kind, e.message ?: e.javaClass.simpleName, null, canRepin = false)
+        }
+
+    /** Null when [root] is a self-signed, currently valid root that signs [chain]; else why not. */
+    private fun rootProblem(
+        root: java.security.cert.X509Certificate,
+        chain: List<java.security.cert.X509Certificate>,
+    ): String? {
+        if (!TlsProbe.isSelfSigned(root)) return "the certificate offered at $ROOT_PATH is not a self-signed root"
+        return try {
+            PinnedTrustManager(root, clock).checkServerTrusted(chain.toTypedArray(), "UNKNOWN")
+            null
+        } catch (e: java.security.cert.CertificateException) {
+            "the certificate offered at $ROOT_PATH does not sign the chain the server presented: ${e.message}"
         }
     }
 

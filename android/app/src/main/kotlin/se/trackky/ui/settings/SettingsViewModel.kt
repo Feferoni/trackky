@@ -19,12 +19,14 @@ import se.trackky.sync.ConnectionResult
 import se.trackky.sync.ErrorKind
 import se.trackky.sync.Fingerprint
 import se.trackky.sync.PinCandidate
+import se.trackky.sync.PinStatus
 import se.trackky.sync.RunOutcome
 import se.trackky.sync.SaveResult
 import se.trackky.sync.ServerAddress
 import se.trackky.sync.SyncInterval
 import se.trackky.sync.SyncResult
 import se.trackky.sync.SyncServices
+import se.trackky.sync.status
 import java.time.Instant
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -65,6 +67,13 @@ data class PinPrompt(
 ) {
     val fingerprint: String get() = candidate.fingerprint
     val isRoot: Boolean get() = candidate.isRoot
+
+    /** Expiry date of the certificate to pin, `yyyy-MM-dd` in UTC. */
+    val expires: String get() = candidate.expiry.toString().take(DATE_CHARS)
+
+    private companion object {
+        const val DATE_CHARS = 10
+    }
 }
 
 data class LastError(
@@ -88,6 +97,8 @@ data class SettingsState(
     val addressProblem: AddressProblem? = null,
     val tokenSet: Boolean = false,
     val pinnedFingerprint: String? = null,
+    /** [PinStatus.OUTDATED] is the pin of an older version: the tab explains and offers re-pin. */
+    val pinStatus: PinStatus = PinStatus.NONE,
     val lastSuccess: String? = null,
     val lastError: LastError? = null,
     val blocked: Boolean = false,
@@ -105,7 +116,10 @@ class SettingsViewModel(
 ) : ViewModel() {
     private val saved = sync.prefs.state.value.settings
     private val draft = MutableStateFlow(Draft(ServerAddress.split(saved.address), saved.allowPlainHttp))
-    private val ui = MutableStateFlow(Ui(tokenSet = sync.tokens.isSet(), pinned = pinnedFingerprint()))
+    private val ui =
+        MutableStateFlow(
+            Ui(tokenSet = sync.tokens.isSet(), pinned = pinnedFingerprint(), pinStatus = sync.pins.status()),
+        )
     private val token = MutableStateFlow("")
 
     /** The token being typed. Kept apart from [state] so it never ends up in a logged or saved state object. */
@@ -124,6 +138,7 @@ class SettingsViewModel(
                 addressProblem = problemOf(d),
                 tokenSet = u.tokenSet,
                 pinnedFingerprint = u.pinned,
+                pinStatus = u.pinStatus,
                 lastSuccess = prefs.lastSuccessEpochMs?.let { format(Instant.ofEpochMilli(it)) },
                 lastError =
                     last?.takeIf { it.outcome != SyncOutcome.SUCCESS }?.let {
@@ -199,6 +214,7 @@ class SettingsViewModel(
                     it.copy(
                         tokenSet = sync.tokens.isSet(),
                         pinned = pinnedFingerprint(),
+                        pinStatus = sync.pins.status(),
                         notice = Notice.Saved,
                     )
                 }
@@ -297,7 +313,7 @@ class SettingsViewModel(
     fun acceptPin() {
         val prompt = ui.value.pinPrompt ?: return
         sync.acceptPin(prompt.candidate)
-        ui.update { it.copy(pinPrompt = null, pinned = pinnedFingerprint()) }
+        ui.update { it.copy(pinPrompt = null, pinned = pinnedFingerprint(), pinStatus = sync.pins.status()) }
         test(repin = false)
     }
 
@@ -349,6 +365,7 @@ class SettingsViewModel(
     private data class Ui(
         val tokenSet: Boolean,
         val pinned: String?,
+        val pinStatus: PinStatus,
         val busy: Boolean = false,
         val notice: Notice? = null,
         val pinPrompt: PinPrompt? = null,

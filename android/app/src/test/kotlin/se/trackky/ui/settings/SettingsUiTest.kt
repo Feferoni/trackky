@@ -6,11 +6,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -27,6 +29,7 @@ import se.trackky.sync.AddressProblem
 import se.trackky.sync.ErrorKind
 import se.trackky.sync.Fingerprint
 import se.trackky.sync.PinCandidate
+import se.trackky.sync.PinStatus
 import se.trackky.sync.SyncInterval
 import se.trackky.ui.theme.TrackkyTheme
 
@@ -144,9 +147,40 @@ class SettingsUiTest {
     }
 
     @Test
-    fun pinDialog_warnsWhenTheServerDidNotSendItsRoot() {
+    fun pinDialog_warnsWhenTheServerDoesNotOfferItsRoot() {
         show(SettingsState(pinPrompt = prompt(isRoot = false)))
-        compose.onNodeWithText("The server did not send its root CA", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("This server does not offer its root CA", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun pinDialog_showsTheExpiry() {
+        show(SettingsState(pinPrompt = prompt(isRoot = true)))
+        compose.onNodeWithTag("pin_expires").assertIsDisplayed()
+    }
+
+    @Test
+    fun outdatedPin_isExplained_andRepinIsOffered() {
+        var repinned = 0
+        show(
+            SettingsState(pinnedFingerprint = "AA:BB", pinStatus = PinStatus.OUTDATED),
+            actions = SettingsActions(onRepin = { repinned++ }),
+        )
+        compose.onNodeWithTag("pin_outdated").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("repin_outdated").performScrollTo().performClick()
+        assertEquals(1, repinned)
+    }
+
+    @Test
+    fun rootPin_showsNoWarning() {
+        show(SettingsState(pinnedFingerprint = "AA:BB", pinStatus = PinStatus.ROOT))
+        compose.onAllNodesWithTag("pin_outdated").assertCountEquals(0)
+        compose.onAllNodesWithTag("pin_fallback").assertCountEquals(0)
+    }
+
+    @Test
+    fun fallbackPin_saysItMayRotate() {
+        show(SettingsState(pinnedFingerprint = "AA:BB", pinStatus = PinStatus.FALLBACK))
+        compose.onNodeWithTag("pin_fallback").performScrollTo().assertIsDisplayed()
     }
 
     @Test

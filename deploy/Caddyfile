@@ -16,6 +16,21 @@ https://{$TRACKKY_HOST}:8443 {
 	# Only the sync API's own paths go to the server: Grafana's UI and API also live under
 	# /api/ (/api/ds/query, /api/dashboards, ...), so a blanket /api/* would break Grafana.
 	@trackky path /api/health /api/sync
+	# Caddy's own root CA, so the app can pin it (the intermediate and leaf rotate, the root lasts
+	# about 10 years). Unauthenticated: it is public by nature, and the app only trusts it after the
+	# user compares its fingerprint. Exactly this one path, rewritten to the one file of the read-only
+	# view of Caddy's data volume (/ca); anything else under the prefix is a 404.
+	@ca path /trackky-ca.crt
+	handle @ca {
+		root * /ca/caddy/pki/authorities/local
+		rewrite * /root.crt
+		header Content-Type application/x-pem-file
+		file_server
+	}
+	@caprefix path /trackky-ca.crt/*
+	handle @caprefix {
+		respond 404
+	}
 	handle @trackky {
 		reverse_proxy trackky-server:8080
 	}

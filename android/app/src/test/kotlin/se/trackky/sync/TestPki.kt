@@ -1,6 +1,9 @@
 package se.trackky.sync
 
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
 import okhttp3.HttpUrl
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
@@ -65,6 +68,38 @@ class TestPki(
     }
 
     companion object {
+        /** Answers [ca] to `GET /trackky-ca.crt` and [other] (a queued sequence) to everything else. */
+        fun route(
+            server: MockWebServer,
+            ca: MockResponse,
+            other: List<MockResponse>,
+        ) {
+            val rest = ArrayDeque(other)
+            server.dispatcher =
+                object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest): MockResponse =
+                        if (request.url.encodedPath == ROOT_PATH) {
+                            ca
+                        } else {
+                            rest.removeFirstOrNull() ?: MockResponse.Builder().code(500).build()
+                        }
+                }
+        }
+
+        fun notFound(): MockResponse =
+            MockResponse
+                .Builder()
+                .code(404)
+                .body("404 page not found")
+                .build()
+
+        fun pem(body: String): MockResponse =
+            MockResponse
+                .Builder()
+                .code(200)
+                .body(body)
+                .build()
+
         const val HOUR_MS = 3_600_000L
         const val DAY_MS = 24 * HOUR_MS
         const val YEAR_MS = 365 * DAY_MS

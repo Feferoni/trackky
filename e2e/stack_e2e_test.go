@@ -3,7 +3,10 @@
 package e2e
 
 import (
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"strconv"
 	"strings"
@@ -294,6 +297,91 @@ func TestStack(t *testing.T) {
 				if len(f) != 2 || f[1] == "0" {
 					t.Errorf("%s: process runs as root or is unparsable: %q", svc, l)
 				}
+			}
+		}
+	})
+
+	step("root CA endpoint serves the root and nothing else", func(t *testing.T) {
+		r, err := s.get("/trackky-ca.crt")
+		if err != nil || r.Code != 200 {
+			t.Fatalf("GET /trackky-ca.crt: %v %s", err, r)
+		}
+		if ct := r.Header.Get("Content-Type"); ct != "application/x-pem-file" {
+			t.Errorf("Content-Type = %q, want application/x-pem-file", ct)
+		}
+		if len(r.Body) > 16<<10 {
+			t.Errorf("root is %d bytes, the app accepts at most 16 KB", len(r.Body))
+		}
+		if strings.Contains(string(r.Body), "PRIVATE KEY") {
+			t.Fatal("the endpoint serves a private key")
+		}
+		// Same certificate as the one the Pi script reads from the container.
+		served, err := certFingerprint(string(r.Body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		onDisk, err := certFingerprint(s.mustDC(time.Minute, "exec", "-T", "caddy", "cat", "/data/caddy/pki/authorities/local/root.crt"))
+		if err != nil || served != onDisk {
+			t.Fatalf("served root %s, on disk %s (%v)", served, onDisk, err)
+		}
+		// It verifies the chain the server presents in the TLS handshake (leaf -> intermediate).
+		block, _ := pem.Decode(r.Body)
+		root, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		roots := x509.NewCertPool()
+		roots.AddCert(root)
+		conn, err := tls.Dial("tcp", "127.0.0.1:"+strconv.Itoa(s.httpsPort), &tls.Config{InsecureSkipVerify: true}) //nolint:gosec // own throwaway stack; the chain is verified below
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		peers := conn.ConnectionState().PeerCertificates
+		inter := x509.NewCertPool()
+		for _, c := range peers[1:] {
+			inter.AddCert(c)
+		}
+		if len(peers) < 2 {
+			t.Fatalf("server sent %d certificates, expected leaf and intermediate", len(peers))
+		}
+		if _, err := peers[0].Verify(x509.VerifyOptions{Roots: roots, Intermediates: inter, DNSName: "127.0.0.1"}); err != nil {
+			t.Errorf("the served root does not verify the served chain: %v", err)
+		}
+		// Nothing else of Caddy's data is reachable: no traversal, no other file names.
+		for _, path := range []string{
+			"/trackky-ca.crt/", "/trackky-ca.crt/root.crt", "/trackky-ca.crt/root.key",
+		} {
+			rr, err := rawGet(s.httpsPort, path)
+			if err != nil {
+				t.Errorf("%s: %v", path, err)
+				continue
+			}
+			if rr.Code != 404 {
+				t.Errorf("%s: want 404, got %s", path, rr)
+			}
+		}
+		// Caddy normalizes ".." before matching, so these are ordinary paths for Grafana, which sends
+		// an anonymous client to its login page. What matters: no file of Caddy's data comes out.
+		for _, path := range []string{
+			"/trackky-ca.crt/../root.key", "/trackky-ca.crt/..%2froot.key",
+			"/trackky-ca.crt/%2e%2e/%2e%2e/intermediate.key", "/trackky-ca.crt/../../../../etc/passwd",
+			"/root.crt", "/root.key", "/intermediate.key", "/caddy/pki/authorities/local/root.key",
+			"/ca/caddy/pki/authorities/local/root.key", "/data/caddy/pki/authorities/local/root.key",
+		} {
+			rr, err := rawGet(s.httpsPort, path)
+			if err != nil {
+				t.Errorf("%s: %v", path, err)
+				continue
+			}
+			if rr.Code == 200 && (strings.Contains(string(rr.Body), "-----BEGIN") || strings.Contains(string(rr.Body), "PRIVATE KEY")) {
+				t.Errorf("%s serves key or certificate material: %s", path, rr)
+			}
+			if rr.Code == 200 && !strings.Contains(strings.ToLower(rr.Header.Get("Content-Type")), "html") {
+				t.Errorf("%s: unexpected 200 %q from outside the Grafana UI", path, rr.Header.Get("Content-Type"))
+			}
+			if rr.Code != 404 && rr.Code != 302 && rr.Code != 200 {
+				t.Errorf("%s: unexpected %s", path, rr)
 			}
 		}
 	})

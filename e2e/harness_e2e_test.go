@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -493,4 +494,26 @@ func certFingerprint(pemData string) (string, error) {
 		parts[i] = fmt.Sprintf("%02X", b)
 	}
 	return strings.Join(parts, ":"), nil
+}
+
+// rawGet sends GET with the path exactly as given (no cleaning of "..", no re-encoding), so the
+// traversal checks reach Caddy as written.
+func rawGet(httpsPort int, path string) (httpResp, error) {
+	conn, err := tls.DialWithDialer(&net.Dialer{Timeout: 10 * time.Second}, "tcp", "127.0.0.1:"+strconv.Itoa(httpsPort),
+		&tls.Config{InsecureSkipVerify: true}) //nolint:gosec // own throwaway stack
+	if err != nil {
+		return httpResp{}, err
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+	if _, err := fmt.Fprintf(conn, "GET %s HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n", path); err != nil {
+		return httpResp{}, err
+	}
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		return httpResp{}, err
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	return httpResp{Code: resp.StatusCode, Header: resp.Header, Body: b}, err
 }

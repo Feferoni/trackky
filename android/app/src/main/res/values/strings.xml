@@ -154,8 +154,11 @@
     <string name="settings_problem_http_public">Plain HTTP is only allowed for private IP addresses and .local names</string>
     <string name="pin_title">Trust this server?</string>
     <string name="pin_title_changed">The server certificate changed</string>
-    <string name="pin_explain">Compare this SHA-256 fingerprint with the one on the Pi (docs/pi-setup.md, the root CA fingerprint). Only accept if they are identical.</string>
-    <string name="pin_not_root">The server did not send its root CA, so this is an intermediate certificate. It changes when Caddy rotates it and you will have to re-pin then.</string>
+    <string name="pin_explain">This is the server\'s root CA. Compare its SHA-256 fingerprint with the one on the Pi (run `mise run pi:ca`). Only accept if they are identical. Renewals of the server certificate then need no action.</string>
+    <string name="pin_expires">Valid until %1$s</string>
+    <string name="pin_not_root">This server does not offer its root CA (it is running an older version), so this is the last certificate it sent, an intermediate. It changes when Caddy rotates it and you will have to re-pin then. Update the server to avoid that.</string>
+    <string name="settings_pin_outdated">The pinned certificate is an intermediate from an older version of the app, and Caddy replaces it every few days. Pin the server\'s root CA once to keep syncing; nothing is trusted until you confirm its fingerprint.</string>
+    <string name="settings_pin_fallback">Pinned certificate is an intermediate that Caddy rotates. Update the server, then re-pin to use its root CA.</string>
     <string name="pin_previous">Currently trusted</string>
     <string name="pin_accept">Fingerprint matches, trust</string>
     <string name="pin_cancel">Cancel</string>

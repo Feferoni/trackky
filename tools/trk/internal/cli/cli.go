@@ -49,6 +49,7 @@ Where it acts, what it does:
   pi deploy [--dirty] [--skip-tests]  build arm64 images here, ship them to the Pi, start them, check health
   pi rollback                         go back to the previous release on the Pi
   pi status | pi logs [service]       what runs on the Pi / its last 100 log lines
+  pi ca                               SHA-256 fingerprint and expiry of Caddy's root CA (compare with the phone)
   pi setup [--host H]                 first-time Pi setup (idempotent): checks, directory, .env, backup timer
   env gen [--force] [--out F]         write .env with fresh secrets (never printed)
   backup | restore [--yes] <file>     database backup / restore in the compose stack (runs on the Pi too)
@@ -239,7 +240,7 @@ func (e *Env) piConfig(host string) (*pi.Config, error) {
 
 func runPi(ctx context.Context, args []string, env *Env) error {
 	if len(args) == 0 {
-		return usagef("pi: missing command (deploy, rollback, status, logs, setup)")
+		return usagef("pi: missing command (deploy, rollback, status, logs, ca, setup)")
 	}
 	sub, rest := args[0], args[1:]
 	fs := flag.NewFlagSet("pi "+sub, flag.ContinueOnError)
@@ -253,7 +254,7 @@ func runPi(ctx context.Context, args []string, env *Env) error {
 		fs.BoolVar(&skipTests, "skip-tests", false, "do not run the unit tests first")
 	case "setup":
 		fs.StringVar(&host, "host", "", "TRACKKY_HOST for a newly generated .env (default: host part of PI_SSH)")
-	case "rollback", "status", "logs":
+	case "rollback", "status", "logs", "ca":
 	default:
 		return usagef("pi: unknown command %q", sub)
 	}
@@ -279,6 +280,8 @@ func runPi(ctx context.Context, args []string, env *Env) error {
 		return cfg.Rollback(ctx)
 	case "status":
 		return cfg.Status(ctx)
+	case "ca":
+		return cfg.CA(ctx)
 	case "logs":
 		svc := ""
 		if len(pos) == 1 {

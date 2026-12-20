@@ -137,6 +137,11 @@ description = "Release and docker compose ps on the Pi"
 depends = ["tools:build"]
 run = "tools/trk/bin/trk pi status"
 
+[tasks."pi:ca"]
+description = "SHA-256 fingerprint and expiry of Caddy's root CA on the Pi (the value to compare with the phone)"
+depends = ["tools:build"]
+run = "tools/trk/bin/trk pi ca"
+
 [tasks."pi:logs"]
 description = "Last 100 log lines from the Pi (optional service name)"
 depends = ["tools:build"]

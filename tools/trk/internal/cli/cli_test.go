@@ -80,7 +80,7 @@ func TestHelp(t *testing.T) {
 }
 
 func TestPiNeedsPISSH(t *testing.T) {
-	for _, sub := range [][]string{{"pi", "deploy"}, {"pi", "rollback"}, {"pi", "status"}, {"pi", "logs"}, {"pi", "setup"}} {
+	for _, sub := range [][]string{{"pi", "deploy"}, {"pi", "rollback"}, {"pi", "status"}, {"pi", "logs"}, {"pi", "ca"}, {"pi", "setup"}} {
 		c := newCLI(t)
 		if got := c.run(sub...); got != ExitFailure {
 			t.Errorf("%v: exit %d", sub, got)
@@ -484,5 +484,14 @@ func TestAndroidHomeExpandsTilde(t *testing.T) {
 		if got := c.env.androidHome(); got != want {
 			t.Errorf("%q -> %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestPiCAReadsTheRootOverSSH(t *testing.T) {
+	c := newCLI(t)
+	c.vars["PI_SSH"] = "u@pi"
+	c.run("pi", "ca")
+	if !c.fake.Has("u@pi cd ~/trackky && docker compose") || !c.fake.Has("exec -T caddy cat /data/caddy/pki/authorities/local/root.crt") {
+		t.Errorf("calls: %v", c.fake.Lines())
 	}
 }

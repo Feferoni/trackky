@@ -24,6 +24,9 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data # internal CA and certificates; must persist
+      # The same volume, read-only: the Caddyfile serves the root CA (/trackky-ca.crt) from here, so
+      # the file server can never write to, or reach beyond, what this mount shows.
+      - caddy-data:/ca:ro
     tmpfs:
       - /config:uid=10001,gid=10001,mode=0700
     depends_on:

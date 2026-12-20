@@ -99,7 +99,16 @@ class EncryptedTokenStore(
 interface PinStore {
     fun get(): X509Certificate?
 
-    fun set(cert: X509Certificate)
+    /**
+     * [fallback] marks a pin that is not a root on purpose (the server offers no root CA, the user was
+     * told it may rotate). Without it a pin that is not self-signed is an old intermediate pin: see [PinStatus].
+     */
+    fun set(
+        cert: X509Certificate,
+        fallback: Boolean = false,
+    )
+
+    fun isFallback(): Boolean
 
     fun clear()
 }
@@ -107,6 +116,8 @@ interface PinStore {
 class FilePinStore(
     private val file: File,
 ) : PinStore {
+    private val marker = File(file.parentFile, file.name + ".fallback")
+
     @Synchronized
     override fun get(): X509Certificate? =
         try {
@@ -120,14 +131,22 @@ class FilePinStore(
         }
 
     @Synchronized
-    override fun set(cert: X509Certificate) {
+    override fun set(
+        cert: X509Certificate,
+        fallback: Boolean,
+    ) {
         file.parentFile?.mkdirs()
         file.writeBytes(cert.encoded)
+        if (fallback) marker.writeText("fallback") else marker.delete()
     }
+
+    @Synchronized
+    override fun isFallback(): Boolean = get() != null && marker.exists()
 
     @Synchronized
     override fun clear() {
         file.delete()
+        marker.delete()
     }
 }
 

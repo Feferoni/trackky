@@ -33,7 +33,8 @@ class TlsPinningTest {
         name: String,
         pathLen: Int,
         signedBy: HeldCertificate? = null,
-    ) = tools.ca(name, pathLen, signedBy)
+        validForMs: Long = TestPki.YEAR_MS,
+    ) = tools.ca(name, pathLen, signedBy, validForMs)
 
     private fun leaf(
         signedBy: HeldCertificate,
@@ -226,6 +227,100 @@ class TlsPinningTest {
         // Once accepted, a later chain that does not send the root still validates against it.
         assertNotNull(candidate.certificate)
         assertTrue(trusts(candidate.certificate, chainOf(leaf(p.intermediate), p.intermediate)))
+    }
+
+    @Test
+    fun expiredRoot_isRejected_evenThoughPkixIgnoresAnAnchorsDates() {
+        val root = ca("short-root", 1, validForMs = HOUR_MS)
+        val inter = ca("short-int", 0, root)
+        val chain = chainOf(leaf(inter), inter)
+        assertTrue(trusts(root.certificate, chain))
+        clock.set(now.plusSeconds(2 * 3600))
+        assertFalse(trusts(root.certificate, chain))
+    }
+
+    @Test
+    fun expiredIntermediate_isRejected() {
+        val root = ca("long-root", 1)
+        val inter = ca("short-int", 0, root, validForMs = HOUR_MS)
+        val chain = chainOf(leaf(inter), inter)
+        assertTrue(trusts(root.certificate, chain))
+        clock.set(now.plusSeconds(2 * 3600))
+        assertFalse(trusts(root.certificate, chain))
+    }
+
+    @Test
+    fun notYetValidLeaf_isRejected() {
+        val p = pki()
+        val chain = chainOf(leaf(p.intermediate), p.intermediate)
+        clock.set(now.minusSeconds(3 * 3600)) // before the leaf's start (an hour before "now")
+        assertFalse(trusts(p.root.certificate, chain))
+    }
+
+    // --- discovering the root over the same connection ---------------------------------------------------
+
+    private fun discover(
+        serverChain: List<HeldCertificate>,
+        ca: MockResponse,
+    ): Discovery {
+        val (server, url) = tools.httpsServer(serverChain)
+        TestPki.route(server, ca, emptyList())
+        servers += server
+        return TlsProbe(2_000).discover(url.host, url.port)
+    }
+
+    @Test
+    fun discover_returnsThePresentedChain_andTheRootFromTheEndpoint() {
+        val p = pki()
+        val d = discover(listOf(leaf(p.intermediate), p.intermediate), TestPki.pem(p.root.certificatePem()))
+        assertEquals(2, d.chain.size)
+        assertEquals(p.root.certificate, d.root)
+    }
+
+    @Test
+    fun discover_with404_hasNoRoot() {
+        val p = pki()
+        val d = discover(listOf(leaf(p.intermediate), p.intermediate), TestPki.notFound())
+        assertEquals(2, d.chain.size)
+        assertEquals(null, d.root)
+    }
+
+    @Test
+    fun discover_ofARedirect_isNotFollowed_andHasNoRoot() {
+        val p = pki()
+        val redirect =
+            MockResponse
+                .Builder()
+                .code(302)
+                .addHeader("Location", "/login")
+                .build()
+        assertEquals(null, discover(listOf(leaf(p.intermediate), p.intermediate), redirect).root)
+    }
+
+    @Test
+    fun discover_ofAnOversizedBody_isRefused() {
+        val p = pki()
+        try {
+            discover(listOf(leaf(p.intermediate), p.intermediate), TestPki.pem("A".repeat(ROOT_MAX_BYTES.toInt() + 1)))
+            fail("expected RootTooLargeException")
+        } catch (_: RootTooLargeException) {
+        }
+    }
+
+    @Test
+    fun discover_ofABodyExactlyAtTheLimit_isNotRefused() {
+        val p = pki()
+        val d = discover(listOf(leaf(p.intermediate), p.intermediate), TestPki.pem("A".repeat(ROOT_MAX_BYTES.toInt())))
+        assertEquals(null, d.root) // not a certificate, but not "too large" either
+    }
+
+    @Test
+    fun discover_toAClosedPort_isAnIoError() {
+        try {
+            TlsProbe(500).discover("127.0.0.1", 1)
+            fail("expected an IOException")
+        } catch (_: java.io.IOException) {
+        }
     }
 
     @Test
