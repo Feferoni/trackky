@@ -95,7 +95,7 @@ setting in Settings → Display, next to the time format from 042.
     fixtures pin identical results;
   - all validated the same way as on the server (shared limits in one Kotlin place, mirrored in Go, and the contract
     fixtures prove they agree).
-- **Home and History:** a tracker with a cost rule shows today's cost under its count ("3 · 6.90 kr"). History rows
+- **Home and History:** a tracker with a cost formula shows today's cost under its count ("3 · 6.90 kr"). History rows
   show each event's stamped cost. Events without a cost show nothing.
 - **The merge from 040:** when duplicates merge, the kept tracker's fields win. Moved events keep their own stamped
   cost.
