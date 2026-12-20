@@ -650,7 +650,7 @@ func TestSecurityHeaders(t *testing.T) {
 	if nonce == nil || !strings.Contains(csp, "'nonce-"+nonce[1]+"'") {
 		t.Errorf("style nonce does not match the CSP")
 	}
-	for k, v := range map[string]string{"X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store"} {
+	for k, v := range map[string]string{"X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin", "Cache-Control": "no-store"} {
 		if h.Get(k) != v {
 			t.Errorf("%s = %q", k, h.Get(k))
 		}
@@ -762,5 +762,47 @@ func TestQRSVG(t *testing.T) {
 func TestNewRequiresClock(t *testing.T) {
 	if _, err := New(Config{SpoolDir: t.TempDir()}); err == nil {
 		t.Error("New without a clock succeeded")
+	}
+}
+
+// browserOrigin is the Origin header a browser puts on a same-origin form POST from a page served
+// with the given Referrer-Policy: Chrome and Firefox send "null" under no-referrer, else the origin.
+func browserOrigin(policy string) string {
+	if policy == "no-referrer" {
+		return "null"
+	}
+	return "https://admin.test"
+}
+
+// TestBrowserFormPosts does what a browser does: it reads the page's own Referrer-Policy, sends
+// the Origin that policy produces plus Sec-Fetch-Site: same-origin, on the login and on a form POST.
+func TestBrowserFormPosts(t *testing.T) {
+	e := newEnv(t, hashFor(t, testPassword))
+	page := e.do("GET", Base+"/login", nil, "", nil)
+	origin := browserOrigin(page.Header().Get("Referrer-Policy"))
+	hdr := map[string]string{"Origin": origin, "Sec-Fetch-Site": "same-origin"}
+
+	f := url.Values{"csrf": {csrfOf(t, page)}, "password": {testPassword}}
+	w := e.do("POST", Base+"/login", f, "", hdr)
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("browser login (Origin %q) = %d", origin, w.Code)
+	}
+	var cookie string
+	for _, c := range w.Result().Cookies() {
+		if c.Name == cookieName {
+			cookie = c.Value
+		}
+	}
+	csrf := csrfOf(t, e.do("GET", Base+"/", nil, cookie, nil))
+	if w := e.do("POST", Base+"/do/status", url.Values{"csrf": {csrf}}, cookie, hdr); w.Code == http.StatusForbidden {
+		t.Errorf("browser form POST (Origin %q) refused: %d", origin, w.Code)
+	}
+}
+
+func TestOriginNullRefused(t *testing.T) {
+	e := newEnv(t, hashFor(t, testPassword))
+	w := e.do("POST", Base+"/login", e.loginForm(""), "", map[string]string{"Origin": "null"})
+	if w.Code != 403 {
+		t.Errorf("Origin null = %d, want 403", w.Code)
 	}
 }

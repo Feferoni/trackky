@@ -50,7 +50,8 @@ func adminCSRF(t *testing.T, r httpResp) string {
 }
 
 func (s *stack) adminPost(path string, form url.Values, cookie string) (httpResp, error) {
-	h := map[string]string{"Content-Type": "application/x-www-form-urlencoded"}
+	// What a browser sends on a same-origin form POST from this page (Referrer-Policy: same-origin).
+	h := map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Origin": s.base, "Sec-Fetch-Site": "same-origin"}
 	if cookie != "" {
 		h["Cookie"] = cookie
 	}
