@@ -13,6 +13,7 @@ enum class EventSource(
     APP("app"),
     WIDGET("widget"),
     TILE("tile"),
+    NOTIFICATION("notification"),
     ;
 
     companion object {

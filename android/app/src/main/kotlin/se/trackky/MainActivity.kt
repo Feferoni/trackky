@@ -20,6 +20,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (savedInstanceState == null) requestedRoute.value = intent?.getStringExtra(EXTRA_ROUTE)
         val container = (application as TrackkyApp).container
+        container.lockScreenNotifier.show()
         setContent {
             TrackkyTheme {
                 CompositionLocalProvider(LocalIconImports provides container.iconImports) {

@@ -2,6 +2,7 @@
 <full-backup-content>
     <exclude domain="sharedpref" path="trackky_secrets.xml" />
     <exclude domain="sharedpref" path="trackky_sync.xml" />
+    <exclude domain="sharedpref" path="trackky_lockscreen.xml" />
     <exclude domain="file" path="secrets/" />
     <exclude domain="file" path="logs/" />
 </full-backup-content>

@@ -204,6 +204,7 @@
     <string name="history_source_app">app</string>
     <string name="history_source_widget">widget</string>
     <string name="history_source_tile">tile</string>
+    <string name="history_source_notification">lock screen</string>
     <string name="history_row">%1$s at %2$s, %3$s</string>
     <string name="history_select_all">Select all</string>
     <string name="history_select_exit">Leave select mode</string>
@@ -249,4 +250,26 @@
     <string name="scan_denied_title">Camera access is off</string>
     <string name="scan_denied_explain">Without the camera the code cannot be scanned. Allow the camera, or set the phone up from your PC instead: connect it with `mise run android:connect`, then run `mise run android:setup`.</string>
     <string name="scan_try_again">Try again</string>
+    <string name="settings_tab_lockscreen">Lock screen</string>
+    <string name="lockscreen_channel_name">Lock screen buttons</string>
+    <plurals name="lockscreen_count">
+        <item quantity="one">%1$d today</item>
+        <item quantity="other">%1$d today</item>
+    </plurals>
+    <string name="lockscreen_last">last %1$s</string>
+    <string name="lockscreen_logged">%1$s logged</string>
+    <string name="lockscreen_switch">Show buttons on the lock screen</string>
+    <string name="lockscreen_explanation">Pick up to 6 trackers. Their icons show as tap buttons in a notification on the lock screen; one tap logs an entry without unlocking.</string>
+    <string name="lockscreen_counts_switch">Show counts on the lock screen</string>
+    <string name="lockscreen_permission_denied">Notifications are off for trackky, so the buttons cannot show. Turn them on in the app\'s notification settings.</string>
+    <string name="lockscreen_open_notification_settings">Notification settings</string>
+    <string name="lockscreen_chosen_title">Buttons, in order</string>
+    <string name="lockscreen_none_chosen">No tracker chosen. Pick at least one, or the notification is not shown.</string>
+    <string name="lockscreen_available_title">Trackers</string>
+    <string name="lockscreen_max_reached">The most you can pick is 6.</string>
+    <string name="lockscreen_add">Add</string>
+    <string name="lockscreen_remove">Remove</string>
+    <string name="lockscreen_move_up">Move up</string>
+    <string name="lockscreen_move_down">Move down</string>
+    <string name="lockscreen_dismiss_note">On Android 14 and later you can swipe the notification away while the phone is unlocked. It comes back the next time you open the app or restart the phone.</string>
 </resources>

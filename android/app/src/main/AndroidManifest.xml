@@ -15,6 +15,10 @@
     <!-- Expedited sync work runs as a short foreground service below Android 12 (WorkManager). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- Android 13+: the lock-screen buttons are a notification; asked for when the user turns them on. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Puts the lock-screen buttons back after a restart. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:name=".TrackkyApp"
@@ -77,6 +81,21 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/trackky_tracker_widget_info" />
+        </receiver>
+
+        <!-- Not exported: only the lock-screen notification's own PendingIntents reach it. -->
+        <receiver
+            android:name=".lockscreen.LockScreenTapReceiver"
+            android:exported="false" />
+
+        <!-- Exported only because the system sends BOOT_COMPLETED and MY_PACKAGE_REPLACED; it handles only those two. -->
+        <receiver
+            android:name=".lockscreen.LockScreenBootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
         </receiver>
 
         <!-- WorkManager's own service (not exported); only the foreground type is added, for expedited sync work below Android 12. -->

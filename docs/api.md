@@ -97,12 +97,15 @@ Fixture: `contract/sync_request.json`.
 | `tracker_id` | string | UUID of a tracker present in this request or already on the server |
 | `timestamp_utc` | timestamp | When it happened |
 | `utc_offset_minutes` | integer | The device's UTC offset **at that moment**, -840..840 (e.g. 60 for CET, 120 for CEST, 330 for India). **Required**: a missing or `null` value is a 422 (`events[i].utc_offset_minutes`: `is required`); an explicit `0` is valid. |
-| `source` | string | `app`, `widget` or `tile` |
+| `source` | string | `app`, `widget`, `tile` or `notification` (the lock-screen buttons, added in task 041) |
 | `deleted` | boolean | `true` = soft delete (tombstone). Omitted = false |
 | `created_at` | timestamp | required |
 | `updated_at` | timestamp | required; drives conflict resolution |
 
 `device_id` inside tracker/event objects is ignored in requests.
+
+**Changelog.** Source `notification` (task 041) is new: a server older than migration 005 answers 422 or 500 for
+it, so deploy the server before an app that sends it (`full:deploy:*` already deploys the Pi first).
 
 The whole request is **atomic and validated up front**: if anything is invalid nothing is
 stored (422), and a request that is accepted is stored completely.
@@ -281,7 +284,7 @@ Every error response has this shape (fixtures `contract/error_*.json`):
   "code": "validation_failed",
   "request_id": "7d6c5b4a-3f2e-4d1c-8b0a-998877665544",
   "details": [
-    { "field": "events[0].source", "message": "must be one of app, widget, tile" }
+    { "field": "events[0].source", "message": "must be one of app, widget, tile, notification" }
   ]
 }
 ```
@@ -308,7 +311,7 @@ are handled by the app.
 
 ## Server-side views (for Grafana)
 
-Created by migration 002 (recreated by 003 to exclude deleted trackers and their events) in the SQLite file; a local "day" is 00:00-24:00 in the **event's
+Created by migration 002 (recreated by 003 to exclude deleted trackers and their events, and by 005 when `events` was rebuilt for the `notification` source) in the SQLite file; a local "day" is 00:00-24:00 in the **event's
 own** `utc_offset_minutes`, so DST changes and travel are handled per event.
 
 | View | Columns |

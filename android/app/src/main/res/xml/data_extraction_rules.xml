@@ -3,12 +3,14 @@
     <cloud-backup>
         <exclude domain="sharedpref" path="trackky_secrets.xml" />
         <exclude domain="sharedpref" path="trackky_sync.xml" />
+        <exclude domain="sharedpref" path="trackky_lockscreen.xml" />
         <exclude domain="file" path="secrets/" />
         <exclude domain="file" path="logs/" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="trackky_secrets.xml" />
         <exclude domain="sharedpref" path="trackky_sync.xml" />
+        <exclude domain="sharedpref" path="trackky_lockscreen.xml" />
         <exclude domain="file" path="secrets/" />
         <exclude domain="file" path="logs/" />
     </device-transfer>

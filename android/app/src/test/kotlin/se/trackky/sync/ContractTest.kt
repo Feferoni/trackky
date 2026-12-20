@@ -46,7 +46,7 @@ class ContractTest {
     fun health_roundTrips() {
         val parsed = Wire.json.decodeFromString(Health.serializer(), fixture("health_response.json"))
         assertEquals("ok", parsed.status)
-        assertEquals(4, parsed.schemaVersion)
+        assertEquals(5, parsed.schemaVersion)
         assertEquals(element("health_response.json"), Wire.json.encodeToJsonElement(Health.serializer(), parsed))
     }
 

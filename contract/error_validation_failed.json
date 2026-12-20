@@ -9,7 +9,7 @@
     },
     {
       "field": "events[0].source",
-      "message": "must be one of app, widget, tile"
+      "message": "must be one of app, widget, tile, notification"
     }
   ]
 }

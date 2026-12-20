@@ -27,12 +27,20 @@ data class AppInfo(
     val deviceModel: String,
 )
 
+/** Lock-screen buttons for the report: no tracker names. */
+data class LockScreenStatus(
+    val enabled: Boolean,
+    val trackersChosen: Int,
+    val notificationsGranted: Boolean,
+)
+
 data class DiagnosticsSnapshot(
     val app: AppInfo,
     val deviceId: String,
     val counts: DbCounts,
     val unsyncedEvents: List<Event>,
     val lastSync: SyncRecord?,
+    val lockScreen: LockScreenStatus = LockScreenStatus(false, 0, false),
 )
 
 /** What the Diagnostics screen needs; the real one is [DefaultDiagnostics]. */
@@ -69,10 +77,11 @@ class DefaultDiagnostics(
     private val writer: AsyncLogWriter,
     private val shareDir: File,
     private val clock: Clock,
+    private val lockScreen: () -> LockScreenStatus = { LockScreenStatus(false, 0, false) },
 ) : DiagnosticsSource {
     override suspend fun snapshot(): DiagnosticsSnapshot =
         withContext(Dispatchers.IO) {
-            DiagnosticsSnapshot(app, deviceId.get(), data.counts(), data.unsynced(), syncLog.last.value)
+            DiagnosticsSnapshot(app, deviceId.get(), data.counts(), data.unsynced(), syncLog.last.value, lockScreen())
         }
 
     override suspend fun logTail(maxLines: Int): List<String> =
@@ -113,6 +122,9 @@ object InfoText {
             appendLine("trackers: ${s.counts.trackers}")
             appendLine("events: ${s.counts.events}")
             appendLine("unsynced events: ${s.counts.unsynced}")
+            appendLine("lock-screen buttons: ${if (s.lockScreen.enabled) "on" else "off"}")
+            appendLine("lock-screen trackers chosen: ${s.lockScreen.trackersChosen}")
+            appendLine("notifications granted: ${s.lockScreen.notificationsGranted}")
             appendLine()
             appendLine("last sync:")
             appendLine(s.lastSync?.toDisplayText() ?: "none yet")

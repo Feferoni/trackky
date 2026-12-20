@@ -266,7 +266,7 @@ func TestMigration003WithData(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = s.Close() }()
-	if got := s.Applied(); len(got) != 2 || got[0] != 3 || got[1] != 4 {
+	if got := s.Applied(); len(got) != 3 || got[0] != 3 || got[1] != 4 || got[2] != 5 {
 		t.Fatalf("applied = %v", got)
 	}
 	var deleted int

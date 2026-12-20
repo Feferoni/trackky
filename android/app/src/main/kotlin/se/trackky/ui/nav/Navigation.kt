@@ -33,6 +33,10 @@ import se.trackky.SystemClock
 import se.trackky.data.TrackkyData
 import se.trackky.diagnostics.DiagnosticsSource
 import se.trackky.diagnostics.EmptyDiagnostics
+import se.trackky.lockscreen.FakeNotificationPermission
+import se.trackky.lockscreen.InMemoryLockScreenStore
+import se.trackky.lockscreen.LockScreenServices
+import se.trackky.lockscreen.LockScreenSettingsRoute
 import se.trackky.sync.SyncServices
 import se.trackky.tile.InMemoryTileSlotStore
 import se.trackky.tile.TileSettingsRoute
@@ -97,6 +101,7 @@ fun TrackkyNavHost(
     container.diagnostics,
     container.sync,
     container.clock,
+    container.lockScreenServices,
 )
 
 @Composable
@@ -109,6 +114,8 @@ fun TrackkyNavHost(
     diagnostics: DiagnosticsSource = remember { EmptyDiagnostics },
     sync: SyncServices? = null,
     clock: Clock = SystemClock,
+    lockScreen: LockScreenServices =
+        remember { LockScreenServices(InMemoryLockScreenStore(), FakeNotificationPermission()) },
 ) {
     val nav = rememberNavController()
     LaunchedEffect(openRoute) {
@@ -163,6 +170,10 @@ fun TrackkyNavHost(
 
                         SettingsTab.TILES -> {
                             TileSettingsRoute(data, tileSlots, onChanged = onTilesChanged)
+                        }
+
+                        SettingsTab.LOCKSCREEN -> {
+                            LockScreenSettingsRoute(data, lockScreen)
                         }
 
                         SettingsTab.SYNC -> {

@@ -39,7 +39,7 @@
       "tracker_id": "a1f3c2d4-6b57-4e89-9c01-3d5e7f9a1b23",
       "timestamp_utc": "2026-12-18T11:42:10.456Z",
       "utc_offset_minutes": 60,
-      "source": "widget",
+      "source": "notification",
       "deleted": true,
       "created_at": "2026-12-18T11:42:10.500Z",
       "updated_at": "2026-12-18T11:50:00.000Z"

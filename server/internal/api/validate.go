@@ -167,9 +167,9 @@ func Validate(req *model.SyncRequest, now time.Time) []model.FieldError {
 			fe.add(p+"utc_offset_minutes", fmt.Sprintf("must be between -%d and %d", MaxOffsetMinutes, MaxOffsetMinutes))
 		}
 		switch e.Source {
-		case "app", "widget", "tile":
+		case "app", "widget", "tile", "notification":
 		default:
-			fe.add(p+"source", "must be one of app, widget, tile")
+			fe.add(p+"source", "must be one of app, widget, tile, notification")
 		}
 		validateTime(&fe, p+"created_at", e.CreatedAt, maxTS)
 		validateTime(&fe, p+"updated_at", e.UpdatedAt, maxTS)

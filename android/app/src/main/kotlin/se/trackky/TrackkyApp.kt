@@ -20,12 +20,19 @@ import se.trackky.diagnostics.DeviceId
 import se.trackky.diagnostics.DiagnosticsData
 import se.trackky.diagnostics.DiagnosticsSource
 import se.trackky.diagnostics.FileLastSyncStore
+import se.trackky.diagnostics.LockScreenStatus
 import se.trackky.diagnostics.LogSystem
 import se.trackky.diagnostics.ShareLogs
 import se.trackky.diagnostics.SyncLog
 import se.trackky.icons.AndroidIconImports
 import se.trackky.icons.IconFiles
 import se.trackky.icons.IconImports
+import se.trackky.lockscreen.AndroidNotificationPermission
+import se.trackky.lockscreen.LockScreenNotifier
+import se.trackky.lockscreen.LockScreenServices
+import se.trackky.lockscreen.LockScreenStore
+import se.trackky.lockscreen.LockScreenTapHandler
+import se.trackky.lockscreen.SharedPrefsLockScreenStore
 import se.trackky.sync.AndroidLocalNetworkAccess
 import se.trackky.sync.AndroidNetworkId
 import se.trackky.sync.DefaultApiFactory
@@ -63,6 +70,7 @@ class TrackkyApp : Application() {
         container.sync.recheckPermission()
         container.removeOrphanIcons()
         container.mergeDuplicateTrackers()
+        container.lockScreenNotifier.show()
         container.sync.scheduler.onAppStart(
             container.sync.prefs.state.value.settings.enabled,
             container.sync.prefs.state.value.settings.interval,
@@ -77,8 +85,16 @@ class AppContainer(
 ) {
     private val database: TrackkyDatabase = TrackkyDatabase.create(app)
 
-    /** Redraws home-screen surfaces and Quick Settings tiles after any data change; sync reuse it by writing via [repository]. */
-    val widgetUpdater: WidgetUpdater = CompositeUpdater(listOf(GlanceWidgetUpdater(app), TileUpdater(app)))
+    val lockScreenStore: LockScreenStore =
+        SharedPrefsLockScreenStore(app.getSharedPreferences(SharedPrefsLockScreenStore.FILE, Context.MODE_PRIVATE))
+
+    /** Keeps the lock-screen notification current. Reads data through the repository, which is created below. */
+    val lockScreenNotifier: LockScreenNotifier =
+        LockScreenNotifier(app, lazy { repository }, lockScreenStore, clock)
+
+    /** Redraws home-screen surfaces, Quick Settings tiles and the lock-screen buttons after any data change; sync reuses it by writing via [repository]. */
+    val widgetUpdater: WidgetUpdater =
+        CompositeUpdater(listOf(GlanceWidgetUpdater(app), TileUpdater(app), lockScreenNotifier))
 
     /** Sync (010) calls `syncLog.record(SyncRecord(...))` after every attempt; Diagnostics shows the last one. */
     val syncLog: SyncLog = SyncLog(FileLastSyncStore(File(logs.dir, "last_sync.properties")))
@@ -174,6 +190,13 @@ class AppContainer(
 
     val widgetTapHandler: WidgetTapHandler = WidgetTapHandler(repository, clock)
 
+    val lockScreenTapHandler: LockScreenTapHandler = LockScreenTapHandler(repository, lockScreenNotifier)
+
+    private val notificationPermission = AndroidNotificationPermission(app)
+
+    val lockScreenServices: LockScreenServices =
+        LockScreenServices(lockScreenStore, notificationPermission) { lockScreenNotifier.show() }
+
     val tileSlots: TileSlotStore = tileSlotStore
 
     val tileActionHandler: TileActionHandler = TileActionHandler(repository, tileSlots, clock)
@@ -194,5 +217,12 @@ class AppContainer(
             writer = logs.writer,
             shareDir = ShareLogs.shareDir(app),
             clock = clock,
+            lockScreen = {
+                LockScreenStatus(
+                    lockScreenStore.settings.value.enabled,
+                    lockScreenStore.settings.value.trackerIds.size,
+                    notificationPermission.isGranted(),
+                )
+            },
         )
 }

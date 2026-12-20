@@ -149,7 +149,7 @@ func TestMigration004WithData(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = s.Close() }()
-	if got := s.Applied(); len(got) != 1 || got[0] != 4 {
+	if got := s.Applied(); len(got) != 2 || got[0] != 4 || got[1] != 5 {
 		t.Fatalf("applied = %v", got)
 	}
 	var n int
@@ -159,7 +159,7 @@ func TestMigration004WithData(t *testing.T) {
 	if out := pull(t, s, devB, 0); len(out.Trackers) != 1 {
 		t.Fatalf("trackers lost: %+v", out)
 	}
-	if LatestVersion() != 4 {
+	if LatestVersion() != 5 {
 		t.Fatalf("LatestVersion = %d", LatestVersion())
 	}
 }

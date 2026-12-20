@@ -338,6 +338,7 @@ private fun sourceLabel(source: EventSource): Int =
         EventSource.APP -> R.string.history_source_app
         EventSource.WIDGET -> R.string.history_source_widget
         EventSource.TILE -> R.string.history_source_tile
+        EventSource.NOTIFICATION -> R.string.history_source_notification
     }
 
 private val DATE_FORMAT: DateTimeFormatter = DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)

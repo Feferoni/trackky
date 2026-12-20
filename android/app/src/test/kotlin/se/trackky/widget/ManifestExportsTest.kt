@@ -30,6 +30,7 @@ class ManifestExportsTest {
                 ".ui.setup.SetupLinkActivity",
                 ".widget.WidgetConfigActivity",
                 ".widget.TrackerWidgetReceiver",
+                ".lockscreen.LockScreenBootReceiver",
                 ".tile.TrackkyTile0",
                 ".tile.TrackkyTile1",
                 ".tile.TrackkyTile2",
@@ -67,6 +68,8 @@ class ManifestExportsTest {
                 "android.permission.ACCESS_LOCAL_NETWORK",
                 "android.permission.FOREGROUND_SERVICE",
                 "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
+                "android.permission.POST_NOTIFICATIONS",
+                "android.permission.RECEIVE_BOOT_COMPLETED",
             ),
             names,
         )
@@ -144,5 +147,31 @@ class ManifestExportsTest {
         assertEquals(1, data.length)
         assertEquals("trackky", (data.item(0) as Element).getAttributeNS(ns, "scheme"))
         assertEquals("setup", (data.item(0) as Element).getAttributeNS(ns, "host"))
+    }
+
+    @Test
+    fun lockScreenReceivers_tapIsNotExported_bootHandlesOnlyBootAndUpdate() {
+        val ns = "http://schemas.android.com/apk/res/android"
+        val doc =
+            DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }.newDocumentBuilder().parse(
+                File("src/main/AndroidManifest.xml"),
+            )
+        val receivers = doc.getElementsByTagName("receiver")
+        val byName =
+            (0 until receivers.length)
+                .map {
+                    receivers.item(it) as Element
+                }.associateBy { it.getAttributeNS(ns, "name") }
+        assertEquals("false", byName.getValue(".lockscreen.LockScreenTapReceiver").getAttributeNS(ns, "exported"))
+        assertEquals(
+            0,
+            byName.getValue(".lockscreen.LockScreenTapReceiver").getElementsByTagName("intent-filter").length,
+        )
+        val boot = byName.getValue(".lockscreen.LockScreenBootReceiver")
+        val actions = boot.getElementsByTagName("action")
+        assertEquals(
+            setOf("android.intent.action.BOOT_COMPLETED", "android.intent.action.MY_PACKAGE_REPLACED"),
+            (0 until actions.length).map { (actions.item(it) as Element).getAttributeNS(ns, "name") }.toSet(),
+        )
     }
 }

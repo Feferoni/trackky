@@ -26,6 +26,7 @@ enum class SettingsTab(
 ) {
     TRACKERS("trackers", R.string.settings_tab_trackers),
     TILES("tiles", R.string.settings_tab_tiles),
+    LOCKSCREEN("lockscreen", R.string.settings_tab_lockscreen),
     SYNC("sync", R.string.settings_tab_sync),
     DIAGNOSTICS("diagnostics", R.string.settings_tab_diagnostics),
     ;
