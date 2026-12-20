@@ -237,3 +237,11 @@ depends = ["server:lint", "android:lint", "tools:lint", "e2e:lint", "scripts:lin
 description = "lint, test, the PC security check, then the docker tests"
 depends = ["lint", "test", "security:check:pc", "docker:test"]
 
+
+[tasks."backlog:board"]
+description = "Task board in the terminal (Backlog.md, backlog/)"
+run = "backlog board"
+
+[tasks."backlog:web"]
+description = "Task board in the browser at http://localhost:6420 (Backlog.md, localhost only)"
+run = "backlog browser"

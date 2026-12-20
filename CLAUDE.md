@@ -15,7 +15,8 @@ data. Everything runs on the home LAN via docker-compose (`deploy/`) behind Cadd
 - `.env` (git-ignored, mode 600) secrets and deploy settings for the local stack; `.env.example` documents
   every key. On the Pi it is `$PI_REPO/deploy/.env` (the stack runs from the checkout's `deploy/`; setup never moves or regenerates it). mise never loads it.
 - `contract/` shared JSON fixtures for the sync API, checked by Go AND Kotlin tests
-- `docs/api.md` the sync API spec; `docs/tasks/` task files; `docs/pi-setup.md` the Pi runbook;
+- `backlog/` the tasks (Backlog.md, one Markdown file per task; change them only through the `backlog` CLI);
+  `docs/api.md` the sync API spec; `docs/pi-setup.md` the Pi runbook;
   `e2e/` Go end-to-end tests (build tag `e2e`, `mise run docker:test`); `scripts/` the pre-push hook
 - `mise.toml` pinned tools (go, java 21, shellcheck, staticcheck, govulncheck), non-secret settings
   (`ANDROID_HOME`, `PI_REPO` = the Pi's checkout, `PI_SSH`) and all tasks; personal overrides in git-ignored `mise.local.toml`
@@ -31,13 +32,23 @@ Use `mise run <task>` (list them with `mise tasks`). Task names say where they a
 The Pi never builds and never pulls our images. New tooling logic goes into `tools/trk` with Go tests.
 Run ad-hoc tool commands with `mise exec -- <cmd>` so the pinned versions are used.
 
-## Task file format (docs/tasks/NNN-name.md)
+## Tasks (Backlog.md, `backlog/`)
 
-- Goal (1-2 sentences)
-- Files in scope / explicitly out of scope
-- Acceptance criteria (testable, bullet list)
-- Verify: exact commands (e.g. `cmake --build build && ctest --test-dir build -R foo`)
-- Depends on: task IDs
+Tasks are Backlog.md cards (`TASK-NNN`). Use the pinned CLI: `mise exec -- backlog ...` (`backlog task view TASK-NNN`,
+`backlog task list --ready`, `backlog task flow`). Never edit files under `backlog/` by hand. Cards up to TASK-047
+were converted from the old `docs/tasks/NNN-name.md` files; their titles keep the old number (e.g. TASK-046 is "044").
+Machine facts, API details agents must respect and how work is run: the doc "Environment facts and working rules"
+(`backlog doc list`).
+
+A card has:
+- Description: goal (1-2 sentences), context, files in scope / explicitly out of scope
+- Acceptance criteria: testable, one checkbox each
+- Definition of Done: the Verify commands (exact, e.g. `CAP_MEM=8G capped mise run android:test`)
+- Dependencies: other cards; labels by area (android, server, grafana, tools, deploy, docs)
+
+An agent working a card: set it In Progress when starting (`backlog task edit TASK-NNN -s "In Progress"`), check each
+acceptance criterion and DoD item as it is met, write a short final summary with the commit hash, then set it Done.
+Commit the card's file under `backlog/` together with the work. Cards labelled `you` are for the user; leave them.
 
 Work only on files in scope. If a task needs something out of scope, stop and say so.
 

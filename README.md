@@ -11,7 +11,8 @@ visualizes the data. Everything runs via docker-compose behind Caddy (TLS).
 - `deploy/` docker-compose, Caddy, Grafana image, systemd units
 - `tools/trk/` the Go build, deploy and developer tool (tested; replaces the old shell scripts)
 - `contract/` shared JSON fixtures checked by Go and Kotlin tests
-- `docs/` API spec and task files, see [docs/tasks/](docs/tasks/)
+- `backlog/` the task board ([Backlog.md](https://github.com/MrLesk/Backlog.md)): one Markdown file per task
+- `docs/` API spec, Pi runbook, release notes
 - `e2e/` Go end-to-end tests of the compose stack (build tag `e2e`); `scripts/` the pre-push hook
 
 ## Setup: what goes where
@@ -103,3 +104,19 @@ mise run pi:setup               # first time: prepare the Pi (see docs/pi-setup.
 mise run pi:deploy              # build arm64 images here, ship them, start them, check health
 ./scripts/install-hooks.sh      # run `mise run test` before every git push
 ```
+
+## Task board
+
+Work is planned as [Backlog.md](https://github.com/MrLesk/Backlog.md) tasks in `backlog/`, one Markdown file per task
+(description, acceptance criteria, Verify commands as Definition of Done, dependencies). The `backlog` CLI is pinned in
+`mise.toml`; change tasks only through it.
+
+```
+mise run backlog:web            # board in the browser: http://localhost:6420 (listens on localhost only)
+mise run backlog:board          # board in the terminal
+mise exec -- backlog task list --ready      # what can be started now
+mise exec -- backlog task view TASK-046     # one task in full
+mise exec -- backlog task create "Title" -d "Goal" --ac "criterion" --dep TASK-045
+```
+Cards labelled `you` are things only you can do (secrets, the phone, pushing). Backlog never commits or fetches by
+itself here (`auto_commit: false`, `remote_operations: false` in `backlog/config.yml`).
