@@ -3,6 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Lets the app notice a change of network (Wi-Fi to mobile data) to forget which server address worked last. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Only the QR setup scanner uses it, and it is requested when the user taps "Scan QR code". -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature

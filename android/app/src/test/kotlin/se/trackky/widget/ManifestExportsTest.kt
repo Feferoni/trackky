@@ -51,6 +51,28 @@ class ManifestExportsTest {
     }
 
     @Test
+    fun manifest_declaresExactlyTheExpectedPermissions() {
+        val doc =
+            DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }.newDocumentBuilder().parse(
+                File("src/main/AndroidManifest.xml"),
+            )
+        val ns = "http://schemas.android.com/apk/res/android"
+        val nodes = doc.getElementsByTagName("uses-permission")
+        val names = (0 until nodes.length).map { (nodes.item(it) as Element).getAttributeNS(ns, "name") }.toSet()
+        assertEquals(
+            setOf(
+                "android.permission.INTERNET",
+                "android.permission.ACCESS_NETWORK_STATE",
+                "android.permission.CAMERA",
+                "android.permission.ACCESS_LOCAL_NETWORK",
+                "android.permission.FOREGROUND_SERVICE",
+                "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
+            ),
+            names,
+        )
+    }
+
+    @Test
     fun tileServices_requireSystemBindPermissionAndOnlyTheTileAction() {
         val doc =
             DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }.newDocumentBuilder().parse(

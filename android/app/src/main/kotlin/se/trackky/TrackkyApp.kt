@@ -24,6 +24,7 @@ import se.trackky.icons.AndroidIconImports
 import se.trackky.icons.IconFiles
 import se.trackky.icons.IconImports
 import se.trackky.sync.AndroidLocalNetworkAccess
+import se.trackky.sync.AndroidNetworkId
 import se.trackky.sync.DefaultApiFactory
 import se.trackky.sync.EncryptedTokenStore
 import se.trackky.sync.FilePinStore
@@ -111,7 +112,7 @@ class AppContainer(
                     lazy { EncryptedTokenStore.keystoreAead(app) },
                 )
             val pins = FilePinStore(File(EncryptedTokenStore.secretsDir(app), "pinned_certificate.der"))
-            val apiFactory = DefaultApiFactory(clock, BuildConfig.VERSION_NAME)
+            val apiFactory = DefaultApiFactory(clock, BuildConfig.VERSION_NAME, networkId = AndroidNetworkId(app))
             val localNetwork = AndroidLocalNetworkAccess(app)
             val engine =
                 SyncEngine(
