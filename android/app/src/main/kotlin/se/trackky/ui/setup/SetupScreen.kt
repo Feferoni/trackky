@@ -3,8 +3,11 @@ package se.trackky.ui.setup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -38,11 +41,13 @@ class SetupActions(
 fun SetupScreen(
     state: SetupState,
     actions: SetupActions,
+    insets: WindowInsets = WindowInsets.safeDrawing,
 ) {
     Column(
         modifier =
             Modifier
                 .fillMaxSize()
+                .windowInsetsPadding(insets)
                 .padding(16.dp)
                 .verticalScroll(rememberScrollState())
                 .testTag("setup_screen"),

@@ -7,13 +7,23 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -25,7 +35,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -48,6 +60,7 @@ class SetupLinkActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         // A recreated activity keeps the view model's state; the link is only read from a fresh start.
         if (savedInstanceState == null) takeLink(intent)
@@ -87,6 +100,7 @@ class ScanActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {
             TrackkyTheme { SetupHost(vm, scanner = { ScannerWithPermission(vm) }, onFinished = { finish() }) }
@@ -152,25 +166,59 @@ private fun ScannerWithPermission(vm: SetupViewModel) {
         }
     LaunchedEffect(Unit) { if (!granted) launcher.launch(Manifest.permission.CAMERA) }
     if (granted) {
-        Box(modifier = Modifier.fillMaxSize().testTag("scanner")) {
-            QrScannerView(onCode = vm::onLink)
-            Text(
-                stringResource(R.string.scan_hint),
-                color = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.padding(16.dp),
-            )
-        }
+        ScannerLayout(preview = { QrScannerView(onCode = vm::onLink) })
     } else if (asked) {
-        Column(
-            modifier = Modifier.padding(16.dp).testTag("camera_denied"),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(stringResource(R.string.scan_denied_title), style = MaterialTheme.typography.titleMedium)
-            Text(stringResource(R.string.scan_denied_explain))
-            Button(
-                onClick = { launcher.launch(Manifest.permission.CAMERA) },
-            ) { Text(stringResource(R.string.scan_try_again)) }
-            OutlinedButton(onClick = vm::cancel) { Text(stringResource(R.string.setup_cancel)) }
-        }
+        CameraDenied(onTryAgain = { launcher.launch(Manifest.permission.CAMERA) }, onCancel = vm::cancel)
+    }
+}
+
+/**
+ * The preview fills the whole screen behind the bars; the hint sits below [insets] (cutout, status bar) plus 16 dp,
+ * on a scrim so it stays readable over any camera image.
+ */
+@Composable
+internal fun ScannerLayout(
+    preview: @Composable () -> Unit,
+    insets: WindowInsets = WindowInsets.safeDrawing,
+) {
+    Box(modifier = Modifier.fillMaxSize().testTag("scanner")) {
+        Box(modifier = Modifier.fillMaxSize().testTag("scanner_preview")) { preview() }
+        Text(
+            stringResource(R.string.scan_hint),
+            color = Color.White,
+            modifier =
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .windowInsetsPadding(insets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                    .padding(16.dp)
+                    .testTag("scan_hint")
+                    .background(Color.Black.copy(alpha = SCRIM_ALPHA), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+        )
+    }
+}
+
+private const val SCRIM_ALPHA = 0.6f
+
+@Composable
+internal fun CameraDenied(
+    onTryAgain: () -> Unit,
+    onCancel: () -> Unit,
+    insets: WindowInsets = WindowInsets.safeDrawing,
+) {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(insets)
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState())
+                .testTag("camera_denied"),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(stringResource(R.string.scan_denied_title), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.scan_denied_explain))
+        Button(onClick = onTryAgain) { Text(stringResource(R.string.scan_try_again)) }
+        OutlinedButton(onClick = onCancel) { Text(stringResource(R.string.setup_cancel)) }
     }
 }
