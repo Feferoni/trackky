@@ -111,8 +111,13 @@ func (c *Config) originURL(ctx context.Context) string {
 	return "<the repo's git url>"
 }
 
+// composeBase is `docker compose` with the stack's files, to run inside the stack directory.
+func (c *Config) composeBase() string {
+	return "docker compose --env-file .env --env-file release.env -f docker-compose.yml"
+}
+
 func (c *Config) compose(args string) string {
-	return fmt.Sprintf("cd %s && docker compose --env-file .env --env-file release.env -f docker-compose.yml %s", c.stackDir(), args)
+	return fmt.Sprintf("cd %s && %s %s", c.stackDir(), c.composeBase(), args)
 }
 
 func (c *Config) now() time.Time {
@@ -341,12 +346,83 @@ func (c *Config) shipBundle(ctx context.Context) error {
 	if err := build.Bundle(ctx, c.R, c.Repo, stage); err != nil {
 		return err
 	}
-	_, err = c.R.Run(ctx, runner.Cmd{Name: "rsync", Args: []string{
-		"-a", "--exclude=.env", "--exclude=release.env",
-		"-e", "ssh -o BatchMode=yes -o ConnectTimeout=10",
+	const sshOpts = "ssh -o BatchMode=yes -o ConnectTimeout=10"
+	if _, err = c.R.Run(ctx, runner.Cmd{Name: "rsync", Args: []string{
+		"-a", "--exclude=.env", "--exclude=release.env", "--exclude=/Caddyfile",
+		"-e", sshOpts,
 		stage + "/", c.SSH + ":" + c.stackDir() + "/",
+	}}); err != nil {
+		return err
+	}
+	// The Caddyfile is bind-mounted into the caddy container as a single file. A normal rsync
+	// replaces it with a new file (rename), and the container keeps seeing the old one. --inplace
+	// rewrites the same file, so the running container sees the new content.
+	_, err = c.R.Run(ctx, runner.Cmd{Name: "rsync", Args: []string{
+		"-a", "--inplace", "-e", sshOpts,
+		stage + "/Caddyfile", c.SSH + ":" + c.stackDir() + "/Caddyfile",
 	}})
 	return err
+}
+
+// caddyApplied is the file in the stack directory that holds the fingerprint of the Caddy config
+// that was last loaded successfully.
+const caddyApplied = ".caddy-applied"
+
+var fingerprintRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// caddyFingerprintScript prints the fingerprint of the Caddy config as shipped, then the one last applied.
+func (c *Config) caddyFingerprintScript() string {
+	return `cd ` + c.stackDir() + ` && fp=$(sha256sum Caddyfile | cut -d' ' -f1); ` +
+		`echo "$fp"; cat ` + caddyApplied + ` 2>/dev/null; echo`
+}
+
+// caddyReloadScript makes the running Caddy use the shipped config. Compose only recreates a
+// container when its own config changes, so a changed Caddyfile is never picked up by `up -d`.
+// Normally the container sees the new file and a validated reload applies it without dropping
+// connections. If the container still sees an older file, it is restarted instead.
+func (c *Config) caddyReloadScript() string {
+	return `host=$(cd ` + c.stackDir() + ` && sha256sum Caddyfile | cut -d' ' -f1); ` +
+		`seen=$(` + c.compose("exec -T caddy sha256sum /etc/caddy/Caddyfile") + ` | cut -d' ' -f1); ` +
+		`if [ -n "$host" ] && [ "$host" = "$seen" ]; then ` +
+		c.compose("exec -T caddy caddy reload --config /etc/caddy/Caddyfile") + ` >/dev/null && echo reloaded; ` +
+		`else ` + c.compose("restart caddy") + ` >/dev/null && echo restarted; fi`
+}
+
+// reloadCaddy loads the shipped Caddy config when it differs from the one last applied.
+func (c *Config) reloadCaddy(ctx context.Context) error {
+	res, err := c.ssh(ctx, c.caddyFingerprintScript(), nil)
+	if err != nil {
+		return fmt.Errorf("cannot read the Caddy config fingerprint: %w", err)
+	}
+	lines := strings.Split(res.Stdout, "\n")
+	fp := strings.TrimSpace(lines[0])
+	if !fingerprintRe.MatchString(fp) {
+		return fmt.Errorf("unexpected Caddy config fingerprint %q", truncate(fp))
+	}
+	if len(lines) > 1 && strings.TrimSpace(lines[1]) == fp {
+		c.UI.Infof("caddy config unchanged")
+		return nil
+	}
+	var how, last string
+	if err := c.poll(ctx, 30*time.Second, func() bool {
+		r, err := c.ssh(ctx, c.caddyReloadScript(), nil)
+		how = strings.TrimSpace(r.Stdout)
+		if err != nil || (how != "reloaded" && how != "restarted") {
+			last = "no confirmation"
+			if err != nil {
+				last = truncate(err.Error())
+			}
+			return false
+		}
+		return true
+	}); err != nil {
+		return fmt.Errorf("caddy did not accept its new config (last: %s)", last)
+	}
+	if _, err := c.ssh(ctx, "printf %s "+fp+" > "+c.stackDir()+"/"+caddyApplied, nil); err != nil {
+		return fmt.Errorf("cannot record the applied Caddy config: %w", err)
+	}
+	c.UI.Infof("caddy config changed: %s", how)
+	return nil
 }
 
 // startAndVerify runs `compose up -d` on the Pi and waits for the release to be healthy.
@@ -355,6 +431,9 @@ func (c *Config) startAndVerify(ctx context.Context, tag string) error {
 		_, err := c.ssh(ctx, c.compose("up -d --remove-orphans"), nil)
 		return err
 	}); err != nil {
+		return c.fail(ctx, err)
+	}
+	if err := c.UI.Step("reload caddy if its config changed", func() error { return c.reloadCaddy(ctx) }); err != nil {
 		return c.fail(ctx, err)
 	}
 	var health string

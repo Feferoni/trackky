@@ -23,6 +23,7 @@ captures/
 # Files `pi:deploy` writes into the Pi checkout's deploy/ (never tracked)
 /deploy/release.env
 /deploy/trk
+/deploy/.caddy-applied
 
 # Secrets and runtime data
 .env

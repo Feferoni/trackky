@@ -42,6 +42,8 @@ func newCLI(t *testing.T) *cliEnv {
 	c.fake.On("rev-parse --short HEAD", runner.Result{Stdout: "abc1234\n"})
 	c.fake.On("ps -q trackky-server", runner.Result{Stdout: "healthy\n"})
 	c.fake.On("port caddy 8443", runner.Result{Stdout: "rc=0\nhttp=200\n" + `{"status":"ok"}`})
+	c.fake.On(".caddy-applied", runner.Result{Stdout: strings.Repeat("a", 64) + "\n\n"})
+	c.fake.On("caddy reload", runner.Result{Stdout: "reloaded\n"})
 	c.fake.On("describe", runner.Result{Stdout: "v1-abc1234\n"})
 	c.fake.On("docker image inspect --format {{.Id}}", runner.Result{Stdout: "sha256:id\n"})
 	sub := filepath.Join(root, "tools", "trk")

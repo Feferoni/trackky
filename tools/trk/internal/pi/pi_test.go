@@ -53,7 +53,10 @@ func newEnv(t *testing.T) *env {
 	fake.On("docker image inspect --format {{.Id}}", runner.Result{Stdout: "sha256:localid\n"})
 	fake.On("ps -q trackky-server", runner.Result{Stdout: "healthy\n"})
 	fake.On("port caddy 8443", runner.Result{Stdout: "rc=0\nhttp=200\n" + `{"status":"ok","counts":{"events":3}}`})
-	fake.On("compose --env-file .env --env-file release.env -f docker-compose.yml ps", runner.Result{Stdout: "NAME STATUS\ntrackky-server healthy\n"})
+	fake.On((&Config{PiRepo: "~/git/trackky"}).compose("ps"), runner.Result{Stdout: "NAME STATUS\ntrackky-server healthy\n"})
+	// Caddy: the shipped config differs from the applied one, and a reload works.
+	fake.On(".caddy-applied", runner.Result{Stdout: fpNew + "\n\n"})
+	fake.On("caddy reload", runner.Result{Stdout: "reloaded\n"})
 	out := &bytes.Buffer{}
 	clk := &clock{t: time.Unix(1_700_000_000, 0)}
 	cfg := &Config{
@@ -63,6 +66,11 @@ func newEnv(t *testing.T) *env {
 	}
 	return &env{cfg: cfg, fake: fake, out: out, repo: repo}
 }
+
+const (
+	fpOld = "1111111111111111111111111111111111111111111111111111111111111111"
+	fpNew = "2222222222222222222222222222222222222222222222222222222222222222"
+)
 
 func (e *env) sshCalls() []string {
 	var out []string
@@ -280,6 +288,74 @@ func TestDeployCaddyNotServing(t *testing.T) {
 	}
 }
 
+// The Caddyfile is a bind-mounted file, so `compose up -d` does not recreate caddy when only it
+// changed: deploy must reload it itself, after the stack is up and before it reports healthy.
+func TestDeployReloadsCaddyWhenItsConfigChanged(t *testing.T) {
+	e := newEnv(t)
+	if err := e.cfg.Deploy(context.Background(), DeployOpts{SkipTests: true}); err != nil {
+		t.Fatalf("%v\n%s", err, e.out)
+	}
+	up, reload, probe, record := e.fake.Index("up -d --remove-orphans"), e.fake.Index("caddy reload --config /etc/caddy/Caddyfile"), e.fake.Index("port caddy 8443"), e.fake.Index("printf %s "+fpNew)
+	if reload < 0 || reload < up || reload > probe {
+		t.Fatalf("reload must run after up and before the health probe (up %d, reload %d, probe %d):\n%s", up, reload, probe, strings.Join(e.fake.Lines(), "\n"))
+	}
+	if record < reload {
+		t.Errorf("the applied fingerprint must be recorded after the reload (reload %d, record %d)", reload, record)
+	}
+	if !strings.Contains(e.out.String(), "caddy config changed: reloaded") {
+		t.Errorf("output does not say caddy was reloaded:\n%s", e.out)
+	}
+}
+
+func TestDeployLeavesCaddyAloneWhenItsConfigIsUnchanged(t *testing.T) {
+	e := newEnv(t)
+	e.fake.Rules = append([]*runner.Rule{{Match: ".caddy-applied", Result: runner.Result{Stdout: fpNew + "\n" + fpNew + "\n"}}}, e.fake.Rules...)
+	if err := e.cfg.Deploy(context.Background(), DeployOpts{SkipTests: true}); err != nil {
+		t.Fatalf("%v\n%s", err, e.out)
+	}
+	if e.fake.Has("caddy reload") || e.fake.Has("restart caddy") || e.fake.Has("printf %s") {
+		t.Errorf("caddy was touched although its config is unchanged:\n%s", strings.Join(e.fake.Lines(), "\n"))
+	}
+	if !strings.Contains(e.out.String(), "caddy config unchanged") {
+		t.Errorf("output lacks the unchanged note:\n%s", e.out)
+	}
+}
+
+func TestDeployCaddyReload(t *testing.T) {
+	cases := []struct {
+		name    string
+		rule    runner.Result
+		wantErr string // "" means the deploy succeeds
+		wantOut string
+	}{
+		{"restarted when the container sees an old file", runner.Result{Stdout: "restarted\n"}, "", "caddy config changed: restarted"},
+		{"reload fails", runner.Result{ExitCode: 1, Stderr: "adapting config: unexpected token"}, "caddy did not accept its new config", "last 50 log lines: caddy"},
+		{"unexpected output", runner.Result{Stdout: "???\n"}, "caddy did not accept its new config", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.fake.Rules = append([]*runner.Rule{{Match: "caddy reload", Result: tc.rule}}, e.fake.Rules...)
+			err := e.cfg.Deploy(context.Background(), DeployOpts{SkipTests: true})
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Fatalf("%v\n%s", err, e.out)
+				}
+			} else {
+				if !errors.Is(err, ErrDeployFailed) || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("err = %v", err)
+				}
+				if e.fake.Has("printf %s "+fpNew) || e.fake.Has("port caddy 8443") {
+					t.Error("recorded the config as applied, or probed health, after a failed reload")
+				}
+			}
+			if !strings.Contains(e.out.String(), tc.wantOut) {
+				t.Errorf("output lacks %q:\n%s", tc.wantOut, e.out)
+			}
+		})
+	}
+}
+
 func TestDeployComposeUpFailure(t *testing.T) {
 	e := newEnv(t)
 	e.fake.Fail("up -d --remove-orphans", 1, "port is already allocated")
@@ -425,7 +501,7 @@ func TestStatus(t *testing.T) {
 			t.Errorf("output lacks %q:\n%s", want, e.out)
 		}
 	}
-	if !e.fake.Has("cd ~/git/trackky/deploy && docker compose --env-file .env --env-file release.env -f docker-compose.yml ps") {
+	if !e.fake.Has(e.cfg.compose("ps")) {
 		t.Error("status did not run compose ps in the install dir")
 	}
 }
