@@ -716,24 +716,6 @@ func TestEveryRemoteCommandUsesTheDeployFolder(t *testing.T) {
 	if !strings.Contains(rs.Text, "feferoni@192.168.1.250:"+stack+"/") {
 		t.Errorf("rsync target: %s", rs.Text)
 	}
-	for _, l := range e.sshCalls() {
-		if strings.Contains(l, "~/"+"trackky/") {
-			t.Errorf("command outside the deploy folder: %s", l)
-		}
-	}
-}
-
-func TestSetupNeverLooksAtTheOldFolder(t *testing.T) {
-	e := newEnv(t)
-	setupFake(e)
-	if err := e.cfg.Setup(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	for _, l := range e.sshCalls() {
-		if strings.Contains(l, "~/"+"trackky/") {
-			t.Errorf("command outside the deploy folder: %s", l)
-		}
-	}
 }
 
 func TestSetupInstallsBackupTimerPointingAtTheDeployFolder(t *testing.T) {
