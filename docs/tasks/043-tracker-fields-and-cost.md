@@ -40,7 +40,7 @@ setting in Settings → Display, next to the time format from 042.
   - Both are null when the tracker has no cost formula, or the formula cannot be computed at tap time (e.g. a value was cleared on another device). Then the tap is still logged, and Timber logs why. A tap is never lost because of cost.
   - **A price change affects new taps only**, so past days keep what they really cost. The cost is never
     recomputed on sync, and editing an event's time keeps it.
-- **Currency setting**, in Settings → Display (042's section):
+- **Currency setting**, in Settings → Display → General (045), next to the time format:
   - a searchable list of ISO 4217 codes from `java.util.Currency`, shown with names; the default is the phone
     locale's currency (SEK in Sweden);
   - changing it affects new taps only, and the setting says so in one line;
@@ -163,4 +163,4 @@ setting in Settings → Display, next to the time format from 042.
 - `CAP_MEM=8G capped mise run docker:test`
 
 ## Depends on
-041 (migration numbering, the event source list), 042 (Settings → Display)
+041 (migration numbering, the event source list), 042 (time format), 045 (Settings → Display → General, where the currency setting goes)
