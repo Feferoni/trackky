@@ -50,6 +50,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import se.trackky.R
+import se.trackky.display.TimeFormatter
 import se.trackky.sync.AddressProblem
 import se.trackky.sync.AndroidLocalNetworkAccess
 import se.trackky.sync.ErrorKind
@@ -59,8 +60,11 @@ import se.trackky.sync.SyncServices
 import se.trackky.sync.Via
 
 @Composable
-fun SettingsRoute(sync: SyncServices) {
-    val vm: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(sync))
+fun SettingsRoute(
+    sync: SyncServices,
+    timeFormatter: TimeFormatter,
+) {
+    val vm: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(sync, timeFormatter))
     val state by vm.state.collectAsStateWithLifecycle()
     val token by vm.tokenDraft.collectAsStateWithLifecycle()
     val context = LocalContext.current

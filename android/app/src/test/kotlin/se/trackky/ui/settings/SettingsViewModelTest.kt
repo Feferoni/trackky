@@ -27,6 +27,8 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import se.trackky.display.TimeFormat
+import se.trackky.display.TimeFormatter
 import se.trackky.sync.AddressProblem
 import se.trackky.sync.ApiTimeouts
 import se.trackky.sync.DefaultApiFactory
@@ -43,6 +45,7 @@ import se.trackky.sync.TEST_TOKEN
 import se.trackky.sync.TestPki
 import se.trackky.sync.TlsProbe
 import java.time.Instant
+import java.util.Locale
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -85,7 +88,7 @@ class SettingsViewModelTest {
         h.close()
     }
 
-    private fun vm() = SettingsViewModel(services)
+    private fun vm() = SettingsViewModel(services, TimeFormatter({ TimeFormat.H24 }, { false }, h.clock, { Locale.US }))
 
     private fun SettingsViewModel.await(cond: (SettingsState) -> Boolean): SettingsState =
         runBlocking { withTimeout(10_000) { state.first(cond) } }
@@ -420,7 +423,7 @@ class SettingsViewModelTest {
         val vm = vm()
         vm.syncNow()
         val s = vm.await { it.notice == Notice.SyncOk && it.lastSuccess != null }
-        assertEquals("2026-12-19 12:00:00", s.lastSuccess)
+        assertEquals("Dec 19, 2026, 12:00", s.lastSuccess)
         assertNull(s.lastError)
     }
 

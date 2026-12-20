@@ -20,16 +20,20 @@ import org.robolectric.RobolectricTestRunner
 import se.trackky.FakeClock
 import se.trackky.R
 import se.trackky.data.EventSource
+import se.trackky.display.TimeFormat
+import se.trackky.display.TimeFormatter
 import se.trackky.ui.main.FakeTrackkyData
 import se.trackky.ui.main.testTracker
 import java.time.Instant
 import java.time.ZoneId
+import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
 class LockScreenNotificationTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val clock = FakeClock(Instant.parse("2026-06-01T12:30:00Z"), ZoneId.of("Europe/Stockholm"))
-    private val factory = LockScreenNotificationFactory(context)
+    private val factory =
+        LockScreenNotificationFactory(context, TimeFormatter({ TimeFormat.H24 }, { false }, clock, { Locale.US }))
 
     private fun button(
         id: String,
@@ -114,10 +118,31 @@ class LockScreenNotificationTest {
     }
 
     @Test
-    fun time_isTwentyFourHourInThePhonesZone() {
-        val at = Instant.parse("2026-06-01T12:32:00Z")
-        assertEquals("14:32", LockScreenTime.format(at, ZoneId.of("Europe/Stockholm")))
-        assertEquals("12:32", LockScreenTime.format(at, ZoneId.of("UTC")))
+    fun lastTime_followsTheTimeFormat_inThePhonesZone() {
+        val m = model(1)
+        val cases =
+            listOf(
+                Triple(TimeFormat.H24, false, "last 14:32"),
+                Triple(TimeFormat.H12, true, "last 2:32 PM"),
+                Triple(TimeFormat.PHONE, true, "last 14:32"),
+                Triple(TimeFormat.PHONE, false, "last 2:32 PM"),
+            )
+        for ((setting, phoneIs24, expected) in cases) {
+            val f =
+                LockScreenNotificationFactory(context, TimeFormatter({ setting }, { phoneIs24 }, clock, { Locale.US }))
+            val shown = texts(row(f.views(m, true))).filter { it.visibility == View.VISIBLE }.map { it.text.toString() }
+            assertEquals("$setting phone24=$phoneIs24", expected, shown.last())
+        }
+    }
+
+    @Test
+    fun lastTime_usesTheModelsZone() {
+        val at = Instant.parse("2026-06-01T12:32:00Z").toEpochMilli()
+        val utc = LockScreenModel(listOf(button("a", last = at)), true, ZoneId.of("UTC"))
+        assertEquals(
+            "last 12:32",
+            texts(row(factory.views(utc, true))).last { it.visibility == View.VISIBLE }.text.toString(),
+        )
     }
 
     @Test
@@ -157,7 +182,15 @@ class LockScreenNotificationTest {
         runTest {
             val data = FakeTrackkyData(clock, listOf(testTracker("a")))
             val store = InMemoryLockScreenStore(LockScreenSettings(true, listOf("a")))
-            val notifier = LockScreenNotifier(context, lazy { data }, store, clock, this)
+            val notifier =
+                LockScreenNotifier(
+                    context,
+                    lazy { data },
+                    store,
+                    clock,
+                    TimeFormatter({ TimeFormat.H24 }, { false }),
+                    this,
+                )
             val manager = context.getSystemService(NotificationManager::class.java)
             val id = LockScreenNotificationFactory.NOTIFICATION_ID
 
@@ -178,7 +211,15 @@ class LockScreenNotificationTest {
         runTest {
             val data = FakeTrackkyData(clock, listOf(testTracker("a")))
             val store = InMemoryLockScreenStore(LockScreenSettings(true, listOf("a")))
-            val notifier = LockScreenNotifier(context, lazy { data }, store, clock, this)
+            val notifier =
+                LockScreenNotifier(
+                    context,
+                    lazy { data },
+                    store,
+                    clock,
+                    TimeFormatter({ TimeFormat.H24 }, { false }),
+                    this,
+                )
             val manager = context.getSystemService(NotificationManager::class.java)
             notifier.show()
             testScheduler.advanceUntilIdle()

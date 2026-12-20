@@ -1,5 +1,6 @@
 package se.trackky.ui.main
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertTextEquals
@@ -21,11 +22,14 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import se.trackky.FakeClock
+import se.trackky.display.LocalTimeFormatter
+import se.trackky.display.TimeFormat
+import se.trackky.display.TimeFormatter
 import se.trackky.ui.nav.Routes
 import se.trackky.ui.theme.TrackkyTheme
 import java.time.Instant
-import java.time.LocalTime
 import java.time.ZoneId
+import java.util.Locale
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -41,6 +45,7 @@ class MainScreenTest {
     private val data = FakeTrackkyData(clock, listOf(testTracker("a", "Snus", 0), testTracker("b", "Leaf", 1)))
     private lateinit var vm: MainViewModel
     private val navigated = mutableListOf<String>()
+    private var format = TimeFormat.H24
 
     @Before
     fun setUp() {
@@ -49,7 +54,11 @@ class MainScreenTest {
 
     private fun show() {
         compose.setContent {
-            TrackkyTheme { MainRoute(vm) { navigated += it } }
+            CompositionLocalProvider(
+                LocalTimeFormatter provides TimeFormatter({ format }, { false }, clock, { Locale.US }),
+            ) {
+                TrackkyTheme { MainRoute(vm) { navigated += it } }
+            }
         }
     }
 
@@ -121,6 +130,16 @@ class MainScreenTest {
     }
 
     @Test
+    fun lastTime_inTwelveHourMode_isShownWithAmPm() {
+        format = TimeFormat.H12
+        show()
+        compose.onNodeWithTag("tracker_a").performClick()
+        compose
+            .onNodeWithTag("last_a", useUnmergedTree = true)
+            .assertTextEquals("last 12:00 PM")
+    }
+
+    @Test
     fun tap_incrementsCountAndShowsLastTime_withSourceApp() {
         show()
         compose.onNodeWithTag("tracker_a").performClick()
@@ -128,7 +147,7 @@ class MainScreenTest {
         compose.onNodeWithTag("count_b", useUnmergedTree = true).assertTextEquals("0 today")
         compose
             .onNodeWithTag("last_a", useUnmergedTree = true)
-            .assertTextEquals("last " + formatTime(LocalTime.of(12, 0)))
+            .assertTextEquals("last 12:00")
         assertEquals(
             "app",
             data.events.value

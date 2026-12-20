@@ -3,9 +3,7 @@ package se.trackky.lockscreen
 import kotlinx.coroutines.flow.first
 import se.trackky.Clock
 import se.trackky.data.TrackkyData
-import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 /** One button of the lock-screen notification. */
 data class LockScreenButton(
@@ -24,16 +22,6 @@ data class LockScreenModel(
     val showCounts: Boolean,
     val zone: ZoneId,
 )
-
-/** The one place the notification's "last 14:32" text is made, so a time-format setting only changes this. */
-object LockScreenTime {
-    private val hhmm = DateTimeFormatter.ofPattern("HH:mm")
-
-    fun format(
-        at: Instant,
-        zone: ZoneId,
-    ): String = hhmm.format(at.atZone(zone))
-}
 
 object LockScreenModels {
     /**

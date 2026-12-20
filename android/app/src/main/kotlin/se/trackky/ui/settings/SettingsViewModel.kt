@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import se.trackky.diagnostics.SyncOutcome
+import se.trackky.display.TimeFormatter
 import se.trackky.sync.AddressCheck
 import se.trackky.sync.AddressParts
 import se.trackky.sync.AddressProblem
@@ -29,8 +30,6 @@ import se.trackky.sync.SyncServices
 import se.trackky.sync.Via
 import se.trackky.sync.status
 import java.time.Instant
-import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
 
 /** Result of the last button press, shown under the buttons. Never contains the token. */
 sealed interface Notice {
@@ -125,6 +124,7 @@ data class SettingsState(
 
 class SettingsViewModel(
     private val sync: SyncServices,
+    private val timeFormatter: TimeFormatter,
 ) : ViewModel() {
     private val saved = sync.prefs.state.value.settings
     private val draft =
@@ -438,8 +438,7 @@ class SettingsViewModel(
             (ServerAddress.checkRemote(d.remote) as? AddressCheck.Invalid)?.problem
         }
 
-    private fun format(at: Instant): String =
-        ZonedDateTime.ofInstant(at, sync.clock.zone()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
+    private fun format(at: Instant): String = timeFormatter.dateTime(at, sync.clock.zone())
 
     private data class Draft(
         val parts: AddressParts,
@@ -469,6 +468,9 @@ class SettingsViewModel(
         private fun remoteParts(address: String): AddressParts =
             if (address.isBlank()) AddressParts() else ServerAddress.split(address).copy(scheme = "https")
 
-        fun factory(sync: SyncServices) = viewModelFactory { initializer { SettingsViewModel(sync) } }
+        fun factory(
+            sync: SyncServices,
+            timeFormatter: TimeFormatter,
+        ) = viewModelFactory { initializer { SettingsViewModel(sync, timeFormatter) } }
     }
 }

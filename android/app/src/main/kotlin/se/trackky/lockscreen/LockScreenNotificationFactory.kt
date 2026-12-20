@@ -7,11 +7,13 @@ import android.content.Context
 import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import se.trackky.R
+import se.trackky.display.TimeFormatter
 import java.time.Instant
 
 /** Builds the lock-screen notification and its channel. */
 class LockScreenNotificationFactory(
     context: Context,
+    private val formatter: TimeFormatter,
 ) {
     private val context = context.applicationContext
 
@@ -96,7 +98,7 @@ class LockScreenNotificationFactory(
         if (last == null) {
             v.setViewVisibility(R.id.lockscreen_last, android.view.View.GONE)
         } else {
-            val time = LockScreenTime.format(Instant.ofEpochMilli(last), model.zone)
+            val time = formatter.time(Instant.ofEpochMilli(last), model.zone)
             v.setTextViewText(R.id.lockscreen_last, context.getString(R.string.lockscreen_last, time))
         }
     }

@@ -11,6 +11,7 @@ import kotlinx.coroutines.sync.withLock
 import se.trackky.Clock
 import se.trackky.data.TrackkyData
 import se.trackky.data.WidgetUpdater
+import se.trackky.display.TimeFormatter
 import timber.log.Timber
 
 /** What the tap handler needs from the notification; [LockScreenNotifier] is the real one. */
@@ -35,11 +36,12 @@ class LockScreenNotifier(
     private val data: Lazy<TrackkyData>,
     private val store: LockScreenStore,
     private val clock: Clock,
+    formatter: TimeFormatter,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) : WidgetUpdater,
     LockScreenPresenter {
     private val appContext = context.applicationContext
-    private val factory = LockScreenNotificationFactory(appContext)
+    private val factory = LockScreenNotificationFactory(appContext, formatter)
     private val manager = appContext.getSystemService(NotificationManager::class.java)
     private val mutex = Mutex()
     private val lock = Any()

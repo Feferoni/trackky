@@ -77,11 +77,10 @@ import kotlinx.coroutines.launch
 import se.trackky.R
 import se.trackky.data.Tracker
 import se.trackky.data.TrackkyData
+import se.trackky.display.currentTimeFormatter
 import se.trackky.icons.TrackerIcon
 import se.trackky.ui.nav.Routes
 import java.time.LocalTime
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 
 @Composable
 fun MainRoute(
@@ -325,7 +324,7 @@ private fun TrackerBox(
                 )
                 tile.lastTime?.let {
                     Text(
-                        text = stringResource(R.string.main_last_time, formatTime(it)),
+                        text = stringResource(R.string.main_last_time, currentTimeFormatter().time(it)),
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.testTag("last_${tracker.id}"),
                     )
@@ -546,7 +545,7 @@ internal fun EventListRow(
     onRequestDelete: (String) -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
-    val time = formatTime(row.time)
+    val time = currentTimeFormatter().time(row.time)
     val description = stringResource(R.string.main_event_row, row.trackerName, time)
     Row(
         modifier =
@@ -579,15 +578,15 @@ internal fun DeleteDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.main_delete_title)) },
-        text = { Text(stringResource(R.string.main_delete_message, row.trackerName, formatTime(row.time))) },
+        text = {
+            Text(
+                stringResource(R.string.main_delete_message, row.trackerName, currentTimeFormatter().time(row.time)),
+            )
+        },
         confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.main_delete_confirm)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.main_delete_cancel)) } },
     )
 }
-
-internal val timeFormatter: DateTimeFormatter = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
-
-internal fun formatTime(time: LocalTime): String = timeFormatter.format(time)
 
 private const val ADD_KEY = "add-tracker"
 private const val LUMINANCE_SPLIT = 0.5f

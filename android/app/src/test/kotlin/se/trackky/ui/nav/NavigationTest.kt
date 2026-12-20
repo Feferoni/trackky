@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -48,7 +49,7 @@ class NavigationTest {
     }
 
     private fun tab(key: String) {
-        compose.onNodeWithTag("settings_tab_$key").performClick()
+        compose.onNodeWithTag("settings_tab_$key").performScrollTo().performClick()
         compose.waitForIdle()
     }
 

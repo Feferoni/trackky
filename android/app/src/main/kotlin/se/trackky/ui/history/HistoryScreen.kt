@@ -50,8 +50,8 @@ import se.trackky.R
 import se.trackky.SystemClock
 import se.trackky.data.EventSource
 import se.trackky.data.TrackkyData
+import se.trackky.display.currentTimeFormatter
 import se.trackky.icons.TrackerIcon
-import se.trackky.ui.main.formatTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
@@ -287,7 +287,7 @@ private fun HistoryRowView(
     actions: HistoryActions,
 ) {
     val haptic = LocalHapticFeedback.current
-    val time = formatTime(row.time)
+    val time = currentTimeFormatter().time(row.time)
     val source = row.source?.let { stringResource(sourceLabel(it)) }.orEmpty()
     val description = stringResource(R.string.history_row, row.trackerName, time, source)
     val tap = { if (selecting) actions.onToggle(row.id) }

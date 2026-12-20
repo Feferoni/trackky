@@ -77,6 +77,7 @@ class SyncAndZipTest {
             DbCounts(2, 10, 3),
             emptyList<Event>(),
             sync,
+            timeFormat = "h12",
         )
 
     @Test
@@ -107,6 +108,7 @@ class SyncAndZipTest {
             assertTrue(infoText.contains("app version: 0.1.0 (1) (debug)"))
             assertTrue(infoText.contains("device id: dev-1"))
             assertTrue(infoText.contains("unsynced events: 3"))
+            assertTrue(infoText.contains("time format: h12"))
             assertTrue(infoText.contains("http status: 401"))
             assertTrue(infoText.contains("request id: 3f2b8c1e-5a47-4d0e-9c1a-7b6e2d9f4a10"))
         }

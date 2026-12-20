@@ -2,6 +2,7 @@ package se.trackky.widget
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -49,10 +50,10 @@ import androidx.glance.text.TextStyle
 import kotlinx.coroutines.flow.Flow
 import se.trackky.R
 import se.trackky.TrackkyApp
+import se.trackky.display.LocalTimeFormatter
+import se.trackky.display.TimeFormatter
 import se.trackky.icons.CustomIcons
 import se.trackky.icons.IconFiles
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import androidx.glance.unit.ColorProvider as GlanceColorProvider
 
 /** Home-screen widget for one tracker: icon, today's count, and (when wide enough) name and last time. */
@@ -69,7 +70,7 @@ class TrackerWidget : GlanceAppWidget() {
         provideContent {
             val trackerId = currentState<Preferences>()[WidgetTracker.KEY]
             val flow = remember(trackerId) { widgetModelFlow(container.repository, trackerId) }
-            LiveWidget(flow)
+            CompositionLocalProvider(LocalTimeFormatter provides container.timeFormatter) { LiveWidget(flow) }
         }
     }
 }
@@ -139,9 +140,10 @@ private fun TrackerContent(item: WidgetModel.Tracker) {
     val tint = Color(contentColorFor(item.color))
     val content = ColorProvider(day = tint, night = tint)
     val context = LocalContext.current
+    val formatter = LocalTimeFormatter.current ?: remember(context) { TimeFormatter.phone(context) }
     val description =
         context.resources.getQuantityString(R.plurals.widget_tracker_description, item.count, item.name, item.count)
-    val time = item.lastAt?.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
+    val time = item.lastAt?.let { formatter.time(it.toLocalTime()) }
     Box(
         modifier =
             GlanceModifier

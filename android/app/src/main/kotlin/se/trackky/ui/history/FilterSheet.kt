@@ -36,19 +36,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import se.trackky.R
 import se.trackky.data.Tracker
+import se.trackky.display.currentTimeFormatter
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
-
-private val DATE_TIME_FORMAT: DateTimeFormatter =
-    DateTimeFormatter.ofLocalizedDateTime(
-        FormatStyle.MEDIUM,
-        FormatStyle.SHORT,
-    )
 
 private enum class RangeKind { ALL, TODAY, DAYS7, DAYS30, CUSTOM }
 
@@ -67,6 +60,7 @@ fun filterSummary(
     filter: HistoryFilter,
     trackers: List<Tracker>,
 ): String {
+    val fmt = currentTimeFormatter()
     val names = trackers.filter { it.id in filter.trackerIds }.joinToString(", ") { it.name }
     val range =
         when (val r = filter.range) {
@@ -91,17 +85,17 @@ fun filterSummary(
                     r.from != null && r.to != null -> {
                         stringResource(
                             R.string.history_summary_from_to,
-                            DATE_TIME_FORMAT.format(r.from),
-                            DATE_TIME_FORMAT.format(r.to),
+                            fmt.dateTime(r.from),
+                            fmt.dateTime(r.to),
                         )
                     }
 
                     r.from != null -> {
-                        stringResource(R.string.history_summary_from, DATE_TIME_FORMAT.format(r.from))
+                        stringResource(R.string.history_summary_from, fmt.dateTime(r.from))
                     }
 
                     r.to != null -> {
-                        stringResource(R.string.history_summary_until, DATE_TIME_FORMAT.format(r.to))
+                        stringResource(R.string.history_summary_until, fmt.dateTime(r.to))
                     }
 
                     else -> {
@@ -219,12 +213,13 @@ private fun DateTimeField(
     tag: String,
     onChange: (LocalDateTime?) -> Unit,
 ) {
+    val fmt = currentTimeFormatter()
     var stage by remember { mutableStateOf(Stage.NONE) }
     var pickedDate by remember { mutableStateOf<LocalDate?>(null) }
     Column {
         Text(stringResource(label), style = MaterialTheme.typography.labelMedium)
         OutlinedButton(onClick = { stage = Stage.DATE }, modifier = Modifier.testTag(tag)) {
-            Text(value?.let { DATE_TIME_FORMAT.format(it) } ?: stringResource(R.string.history_filter_not_set))
+            Text(value?.let { fmt.dateTime(it) } ?: stringResource(R.string.history_filter_not_set))
         }
     }
     if (stage == Stage.DATE) {
@@ -255,7 +250,7 @@ private fun DateTimeField(
     val date = pickedDate
     if (stage == Stage.TIME && date != null) {
         val time = value?.toLocalTime() ?: LocalTime.of(0, 0)
-        val state = rememberTimePickerState(time.hour, time.minute, DateFormat.is24HourFormat(LocalContext.current))
+        val state = rememberTimePickerState(time.hour, time.minute, fmt.is24Hour())
         AlertDialog(
             onDismissRequest = { stage = Stage.NONE },
             text = { TimePicker(state) },

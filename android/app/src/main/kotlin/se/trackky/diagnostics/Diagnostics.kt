@@ -41,6 +41,8 @@ data class DiagnosticsSnapshot(
     val unsyncedEvents: List<Event>,
     val lastSync: SyncRecord?,
     val lockScreen: LockScreenStatus = LockScreenStatus(false, 0, false),
+    /** The stored time-format choice (`phone`, `h24` or `h12`). */
+    val timeFormat: String = "phone",
 )
 
 /** What the Diagnostics screen needs; the real one is [DefaultDiagnostics]. */
@@ -78,10 +80,19 @@ class DefaultDiagnostics(
     private val shareDir: File,
     private val clock: Clock,
     private val lockScreen: () -> LockScreenStatus = { LockScreenStatus(false, 0, false) },
+    private val timeFormat: () -> String = { "phone" },
 ) : DiagnosticsSource {
     override suspend fun snapshot(): DiagnosticsSnapshot =
         withContext(Dispatchers.IO) {
-            DiagnosticsSnapshot(app, deviceId.get(), data.counts(), data.unsynced(), syncLog.last.value, lockScreen())
+            DiagnosticsSnapshot(
+                app,
+                deviceId.get(),
+                data.counts(),
+                data.unsynced(),
+                syncLog.last.value,
+                lockScreen(),
+                timeFormat(),
+            )
         }
 
     override suspend fun logTail(maxLines: Int): List<String> =
@@ -125,6 +136,7 @@ object InfoText {
             appendLine("lock-screen buttons: ${if (s.lockScreen.enabled) "on" else "off"}")
             appendLine("lock-screen trackers chosen: ${s.lockScreen.trackersChosen}")
             appendLine("notifications granted: ${s.lockScreen.notificationsGranted}")
+            appendLine("time format: ${s.timeFormat}")
             appendLine()
             appendLine("last sync:")
             appendLine(s.lastSync?.toDisplayText() ?: "none yet")

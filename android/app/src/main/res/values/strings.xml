@@ -251,6 +251,12 @@
     <string name="scan_denied_explain">Without the camera the code cannot be scanned. Allow the camera, or set the phone up from your PC instead: connect it with `mise run android:connect`, then run `mise run android:setup`.</string>
     <string name="scan_try_again">Try again</string>
     <string name="settings_tab_lockscreen">Lock screen</string>
+    <string name="settings_tab_display">Display</string>
+    <string name="display_time_format">Time format</string>
+    <string name="display_time_phone_24">Phone setting (now 24-hour)</string>
+    <string name="display_time_phone_12">Phone setting (now 12-hour)</string>
+    <string name="display_time_24">24-hour (14:32)</string>
+    <string name="display_time_12">12-hour (2:32 PM)</string>
     <string name="lockscreen_channel_name">Lock screen buttons</string>
     <plurals name="lockscreen_count">
         <item quantity="one">%1$d today</item>

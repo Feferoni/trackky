@@ -2,6 +2,7 @@ package se.trackky
 
 import android.app.Application
 import android.content.Context
+import android.text.format.DateFormat
 import androidx.work.WorkManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +25,10 @@ import se.trackky.diagnostics.LockScreenStatus
 import se.trackky.diagnostics.LogSystem
 import se.trackky.diagnostics.ShareLogs
 import se.trackky.diagnostics.SyncLog
+import se.trackky.display.DisplayServices
+import se.trackky.display.SharedPrefsTimeFormatStore
+import se.trackky.display.TimeFormatStore
+import se.trackky.display.TimeFormatter
 import se.trackky.icons.AndroidIconImports
 import se.trackky.icons.IconFiles
 import se.trackky.icons.IconImports
@@ -85,12 +90,18 @@ class AppContainer(
 ) {
     private val database: TrackkyDatabase = TrackkyDatabase.create(app)
 
+    private val timeFormats: TimeFormatStore =
+        SharedPrefsTimeFormatStore(app.getSharedPreferences(SharedPrefsTimeFormatStore.FILE, Context.MODE_PRIVATE))
+
+    /** The one formatter for times shown to the user (widget, lock screen); the app screens get theirs from [displayServices]. */
+    val timeFormatter: TimeFormatter = TimeFormatter.stored(app, timeFormats, clock)
+
     val lockScreenStore: LockScreenStore =
         SharedPrefsLockScreenStore(app.getSharedPreferences(SharedPrefsLockScreenStore.FILE, Context.MODE_PRIVATE))
 
     /** Keeps the lock-screen notification current. Reads data through the repository, which is created below. */
     val lockScreenNotifier: LockScreenNotifier =
-        LockScreenNotifier(app, lazy { repository }, lockScreenStore, clock)
+        LockScreenNotifier(app, lazy { repository }, lockScreenStore, clock, timeFormatter)
 
     /** Redraws home-screen surfaces, Quick Settings tiles and the lock-screen buttons after any data change; sync reuses it by writing via [repository]. */
     val widgetUpdater: WidgetUpdater =
@@ -197,6 +208,10 @@ class AppContainer(
     val lockScreenServices: LockScreenServices =
         LockScreenServices(lockScreenStore, notificationPermission) { lockScreenNotifier.show() }
 
+    /** What the Display settings tab changes; a change redraws the widgets, tiles and lock-screen buttons. */
+    val displayServices: DisplayServices =
+        DisplayServices(timeFormats, { DateFormat.is24HourFormat(app) }) { widgetUpdater.refresh() }
+
     val tileSlots: TileSlotStore = tileSlotStore
 
     val tileActionHandler: TileActionHandler = TileActionHandler(repository, tileSlots, clock)
@@ -217,6 +232,7 @@ class AppContainer(
             writer = logs.writer,
             shareDir = ShareLogs.shareDir(app),
             clock = clock,
+            timeFormat = { timeFormats.format.value.key },
             lockScreen = {
                 LockScreenStatus(
                     lockScreenStore.settings.value.enabled,

@@ -10,14 +10,20 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.navigation.NavController
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -33,6 +39,10 @@ import se.trackky.SystemClock
 import se.trackky.data.TrackkyData
 import se.trackky.diagnostics.DiagnosticsSource
 import se.trackky.diagnostics.EmptyDiagnostics
+import se.trackky.display.DisplayServices
+import se.trackky.display.InMemoryTimeFormatStore
+import se.trackky.display.LocalTimeFormatter
+import se.trackky.display.TimeFormatter
 import se.trackky.lockscreen.FakeNotificationPermission
 import se.trackky.lockscreen.InMemoryLockScreenStore
 import se.trackky.lockscreen.LockScreenServices
@@ -44,6 +54,7 @@ import se.trackky.tile.TileSlotStore
 import se.trackky.ui.diagnostics.DiagnosticsRoute
 import se.trackky.ui.history.HistoryRoute
 import se.trackky.ui.main.MainRoute
+import se.trackky.ui.settings.DisplaySettingsRoute
 import se.trackky.ui.settings.SettingsRoute
 import se.trackky.ui.settings.SettingsTab
 import se.trackky.ui.settings.SettingsTabs
@@ -102,6 +113,7 @@ fun TrackkyNavHost(
     container.sync,
     container.clock,
     container.lockScreenServices,
+    container.displayServices,
 )
 
 @Composable
@@ -116,6 +128,44 @@ fun TrackkyNavHost(
     clock: Clock = SystemClock,
     lockScreen: LockScreenServices =
         remember { LockScreenServices(InMemoryLockScreenStore(), FakeNotificationPermission()) },
+    display: DisplayServices = remember { DisplayServices(InMemoryTimeFormatStore(), { false }) },
+) {
+    val timeFormat by display.timeFormats.format.collectAsState()
+    // Bumped when the app comes back, so a change of Android's 24-hour switch shows without a restart.
+    var resumes by remember { mutableIntStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumes++ }
+    val timeFormatter =
+        remember(timeFormat, resumes, display, clock) { TimeFormatter({ timeFormat }, display.phoneIs24, clock) }
+    CompositionLocalProvider(LocalTimeFormatter provides timeFormatter) {
+        TrackkyNavGraph(
+            data,
+            tileSlots,
+            onTilesChanged,
+            openRoute,
+            onRouteHandled,
+            diagnostics,
+            sync,
+            clock,
+            lockScreen,
+            display,
+            timeFormatter,
+        )
+    }
+}
+
+@Composable
+private fun TrackkyNavGraph(
+    data: TrackkyData,
+    tileSlots: TileSlotStore,
+    onTilesChanged: () -> Unit,
+    openRoute: String?,
+    onRouteHandled: () -> Unit,
+    diagnostics: DiagnosticsSource,
+    sync: SyncServices?,
+    clock: Clock,
+    lockScreen: LockScreenServices,
+    display: DisplayServices,
+    timeFormatter: TimeFormatter,
 ) {
     val nav = rememberNavController()
     LaunchedEffect(openRoute) {
@@ -176,9 +226,13 @@ fun TrackkyNavHost(
                             LockScreenSettingsRoute(data, lockScreen)
                         }
 
+                        SettingsTab.DISPLAY -> {
+                            DisplaySettingsRoute(display)
+                        }
+
                         SettingsTab.SYNC -> {
                             if (sync != null) {
-                                SettingsRoute(sync)
+                                SettingsRoute(sync, timeFormatter)
                             } else {
                                 Text(stringResource(R.string.settings_sync_unavailable), Modifier.padding(16.dp))
                             }
