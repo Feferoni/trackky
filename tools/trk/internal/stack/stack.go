@@ -1,6 +1,6 @@
 // Package stack runs `docker compose` for trackky's compose project on this machine.
 // Two layouts exist: the repo checkout (compose files under deploy/, settings in the root .env)
-// and the Pi's install directory ($PI_DIR: docker-compose.yml, .env and release.env side by side).
+// and the Pi's install directory ($PI_REPO/deploy: docker-compose.yml, .env and release.env side by side).
 package stack
 
 import (

@@ -13,12 +13,12 @@ data. Everything runs on the home LAN via docker-compose (`deploy/`) behind Cadd
 - `deploy/` docker-compose (`docker-compose.yml` runtime, `docker-compose.build.yml` local builds), Caddyfile,
   Grafana image (dashboards and provisioning baked in), systemd units
 - `.env` (git-ignored, mode 600) secrets and deploy settings for the local stack; `.env.example` documents
-  every key. On the Pi it is `$PI_DIR/.env`. mise never loads it.
+  every key. On the Pi it is `$PI_REPO/deploy/.env` (the stack runs from the checkout's `deploy/`; setup never moves or regenerates it). mise never loads it.
 - `contract/` shared JSON fixtures for the sync API, checked by Go AND Kotlin tests
 - `docs/api.md` the sync API spec; `docs/tasks/` task files; `docs/pi-setup.md` the Pi runbook;
   `e2e/` Go end-to-end tests (build tag `e2e`, `mise run docker:test`); `scripts/` the pre-push hook
 - `mise.toml` pinned tools (go, java 21, shellcheck, staticcheck, govulncheck), non-secret settings
-  (`ANDROID_HOME`, `PI_DIR`, `PI_REPO`, `PI_SSH`) and all tasks; personal overrides in git-ignored `mise.local.toml`
+  (`ANDROID_HOME`, `PI_REPO` = the Pi's checkout, `PI_SSH`) and all tasks; personal overrides in git-ignored `mise.local.toml`
 
 ## Running things
 

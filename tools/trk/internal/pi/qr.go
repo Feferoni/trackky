@@ -23,7 +23,7 @@ func (c *Config) SetupLink(ctx context.Context, envPath string) (string, error) 
 }
 
 // SetupLinkToken builds the phone setup link and also returns the API token (for masking it in later commands).
-// With envPath == "" the host, port and token come from the Pi's $PI_DIR/.env over ssh (the Pi is the source of
+// With envPath == "" the host, port and token come from the Pi's $PI_REPO/deploy/.env over ssh (the Pi is the source of
 // truth); with a path they come from that local file, and nothing checks them against the Pi's. The root CA
 // fingerprint always comes from the Pi like `pi ca`. The result contains the token; the caller decides where it goes.
 func (c *Config) SetupLinkToken(ctx context.Context, envPath string) (link, token string, err error) {
@@ -33,7 +33,7 @@ func (c *Config) SetupLinkToken(ctx context.Context, envPath string) (link, toke
 		if err := c.validate(); err != nil {
 			return "", "", err
 		}
-		src = c.SSH + ":" + c.Dir + "/.env"
+		src = c.SSH + ":" + c.stackDir() + "/.env"
 		m, err = c.piEnv(ctx, src)
 	} else {
 		m, err = envfile.ParseFile(envPath)
@@ -76,7 +76,7 @@ func (c *Config) SetupLinkToken(ctx context.Context, envPath string) (link, toke
 
 // piEnv reads the setup keys from the Pi's .env over ssh. Nothing else in the file is printed or kept.
 func (c *Config) piEnv(ctx context.Context, src string) (map[string]string, error) {
-	res, err := c.ssh(ctx, fmt.Sprintf("grep -E '^(%s)=' %s/.env", strings.Join(setupKeys, "|"), c.Dir), nil)
+	res, err := c.ssh(ctx, fmt.Sprintf("grep -E '^(%s)=' %s/.env", strings.Join(setupKeys, "|"), c.stackDir()), nil)
 	if err != nil {
 		var ee *runner.ExitError
 		if errors.As(err, &ee) && ee.Code == 1 && strings.TrimSpace(res.Stdout) == "" {

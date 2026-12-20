@@ -3,8 +3,8 @@ Description=trackky database backup
 
 [Service]
 Type=oneshot
-# User unit installed by `mise run pi:setup`; @PI_DIR@ is replaced with the install directory.
+# User unit installed by `mise run pi:setup`; @STACK_DIR@ is replaced with the Pi checkout's deploy directory.
 # It runs the trk binary that `mise run pi:deploy` ships there.
-WorkingDirectory=@PI_DIR@
-ExecStart=@PI_DIR@/trk backup --dir @PI_DIR@
+WorkingDirectory=@STACK_DIR@
+ExecStart=@STACK_DIR@/trk backup --dir @STACK_DIR@
 NoNewPrivileges=true

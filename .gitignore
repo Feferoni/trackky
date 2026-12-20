@@ -18,6 +18,10 @@ local.properties
 captures/
 .cxx/
 
+# Files `pi:deploy` writes into the Pi checkout's deploy/ (never tracked)
+/deploy/release.env
+/deploy/trk
+
 # Secrets and runtime data
 .env
 *.db

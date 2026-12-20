@@ -35,7 +35,7 @@ func newEnv(t *testing.T) *env {
 		_ = os.MkdirAll(filepath.Dir(full), 0o755)
 		content := "x"
 		if strings.HasSuffix(p, ".service") {
-			content = "[Service]\nExecStart=@PI_DIR@/trk backup --dir @PI_DIR@\n"
+			content = "[Service]\nExecStart=@STACK_DIR@/trk backup --dir @STACK_DIR@\n"
 		}
 		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
 			t.Fatal(err)
@@ -52,7 +52,7 @@ func newEnv(t *testing.T) *env {
 	out := &bytes.Buffer{}
 	clk := &clock{t: time.Unix(1_700_000_000, 0)}
 	cfg := &Config{
-		Repo: repo, SSH: "feferoni@192.168.1.250", Dir: "~/trackky", LegacyRepo: "~/git/trackky",
+		Repo: repo, SSH: "feferoni@192.168.1.250", PiRepo: "~/git/trackky",
 		R: fake, UI: &ui.UI{Out: out, Now: clk.Now}, Out: out,
 		Sleep: clk.Sleep, Now: clk.Now, Wait: 20 * time.Second, Rand: bytes.NewReader(bytes.Repeat([]byte{7}, 200)),
 	}
@@ -71,7 +71,7 @@ func (e *env) sshCalls() []string {
 
 func TestDeployHappyPath(t *testing.T) {
 	e := newEnv(t)
-	e.fake.On("ssh -o BatchMode=yes -o ConnectTimeout=10 feferoni@192.168.1.250 cat ~/trackky/release.env", runner.Result{Stdout: "TRACKKY_TAG=old1111\n"})
+	e.fake.On("ssh -o BatchMode=yes -o ConnectTimeout=10 feferoni@192.168.1.250 cat ~/git/trackky/deploy/release.env", runner.Result{Stdout: "TRACKKY_TAG=old1111\n"})
 	if err := e.cfg.Deploy(context.Background(), DeployOpts{}); err != nil {
 		t.Fatalf("deploy: %v\n%s", err, e.out)
 	}
@@ -79,14 +79,14 @@ func TestDeployHappyPath(t *testing.T) {
 		"git -C " + e.repo + " status --porcelain",
 		"mise run server:test",
 		"mise run tools:test",
-		"test -f ~/trackky/.env",
+		"test -f ~/git/trackky/deploy/.env",
 		"-t trackky-server:abc1234",
 		"-t trackky-grafana:abc1234",
 		"docker save trackky-server:abc1234 | zstd -T0 -q | ssh",
 		"docker save trackky-grafana:abc1234 | zstd -T0 -q | ssh",
 		"go build",
 		"rsync -a --exclude=.env --exclude=release.env",
-		"cat > ~/trackky/release.env.tmp",
+		"cat > ~/git/trackky/deploy/release.env.tmp",
 		"up -d --remove-orphans",
 		"ps -q trackky-server",
 		"port caddy 8443",
@@ -102,7 +102,7 @@ func TestDeployHappyPath(t *testing.T) {
 		}
 		last = i
 	}
-	rel, _ := e.fake.Find("cat > ~/trackky/release.env.tmp")
+	rel, _ := e.fake.Find("cat > ~/git/trackky/deploy/release.env.tmp")
 	if rel.Stdin != "TRACKKY_TAG=abc1234\nPREVIOUS_TAG=old1111\n" {
 		t.Errorf("release.env = %q", rel.Stdin)
 	}
@@ -112,7 +112,7 @@ func TestDeployHappyPath(t *testing.T) {
 		}
 	}
 	rs, _ := e.fake.Find("rsync")
-	if !strings.Contains(rs.Text, "feferoni@192.168.1.250:~/trackky/") {
+	if !strings.Contains(rs.Text, "feferoni@192.168.1.250:~/git/trackky/deploy/") {
 		t.Errorf("rsync target: %s", rs.Text)
 	}
 	text := e.out.String()
@@ -144,7 +144,7 @@ func TestDeployDirtyFlagTagsDirty(t *testing.T) {
 	if !e.fake.Has("-t trackky-server:abc1234-dirty") {
 		t.Error("image tag lacks -dirty")
 	}
-	rel, _ := e.fake.Find("cat > ~/trackky/release.env.tmp")
+	rel, _ := e.fake.Find("cat > ~/git/trackky/deploy/release.env.tmp")
 	if !strings.HasPrefix(rel.Stdin, "TRACKKY_TAG=abc1234-dirty") {
 		t.Errorf("release.env = %q", rel.Stdin)
 	}
@@ -228,7 +228,7 @@ func TestDeployBuildFailure(t *testing.T) {
 
 func TestDeployNotSetUp(t *testing.T) {
 	e := newEnv(t)
-	e.fake.Fail("test -f ~/trackky/.env", 1, "")
+	e.fake.Fail("test -f ~/git/trackky/deploy/.env", 1, "")
 	err := e.cfg.Deploy(context.Background(), DeployOpts{SkipTests: true})
 	if err == nil || !strings.Contains(err.Error(), "pi:setup") {
 		t.Fatalf("err = %v", err)
@@ -240,7 +240,7 @@ func TestDeployNotSetUp(t *testing.T) {
 
 func TestDeploySSHUnreachable(t *testing.T) {
 	e := newEnv(t)
-	e.fake.Fail("test -f ~/trackky/.env", 255, "ssh: Connection timed out")
+	e.fake.Fail("test -f ~/git/trackky/deploy/.env", 255, "ssh: Connection timed out")
 	err := e.cfg.Deploy(context.Background(), DeployOpts{SkipTests: true})
 	if err == nil || !strings.Contains(err.Error(), "cannot reach the Pi") {
 		t.Fatalf("err = %v", err)
@@ -288,9 +288,9 @@ func TestValidateConfig(t *testing.T) {
 		wantErr string
 	}{
 		{"no ssh", func(c *Config) { c.SSH = "" }, "PI_SSH is not set"},
-		{"no dir", func(c *Config) { c.Dir = "" }, "PI_DIR"},
+		{"no repo", func(c *Config) { c.PiRepo = "" }, "PI_REPO"},
 		{"odd ssh", func(c *Config) { c.SSH = "user@host;rm -rf" }, "unexpected characters"},
-		{"odd dir", func(c *Config) { c.Dir = "~/x y" }, "unexpected characters"},
+		{"odd repo", func(c *Config) { c.PiRepo = "~/x y" }, "unexpected characters"},
 		{"option injection", func(c *Config) { c.SSH = "-oProxyCommand=x" }, "must not start"},
 	}
 	for _, tt := range tests {
@@ -333,11 +333,11 @@ func TestNextRelease(t *testing.T) {
 
 func TestRollback(t *testing.T) {
 	e := newEnv(t)
-	e.fake.On("cat ~/trackky/release.env", runner.Result{Stdout: "TRACKKY_TAG=bad2222\nPREVIOUS_TAG=good111\n"})
+	e.fake.On("cat ~/git/trackky/deploy/release.env", runner.Result{Stdout: "TRACKKY_TAG=bad2222\nPREVIOUS_TAG=good111\n"})
 	if err := e.cfg.Rollback(context.Background()); err != nil {
 		t.Fatalf("%v\n%s", err, e.out)
 	}
-	rel, ok := e.fake.Find("cat > ~/trackky/release.env.tmp")
+	rel, ok := e.fake.Find("cat > ~/git/trackky/deploy/release.env.tmp")
 	if !ok || rel.Stdin != "TRACKKY_TAG=good111\nPREVIOUS_TAG=bad2222\n" {
 		t.Errorf("release.env write: %+v", rel)
 	}
@@ -351,7 +351,7 @@ func TestRollback(t *testing.T) {
 
 func TestRollbackWithoutPrevious(t *testing.T) {
 	e := newEnv(t)
-	e.fake.On("cat ~/trackky/release.env", runner.Result{Stdout: "TRACKKY_TAG=a1\n"})
+	e.fake.On("cat ~/git/trackky/deploy/release.env", runner.Result{Stdout: "TRACKKY_TAG=a1\n"})
 	err := e.cfg.Rollback(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "no previous release") {
 		t.Fatalf("err = %v", err)
@@ -363,7 +363,7 @@ func TestRollbackWithoutPrevious(t *testing.T) {
 
 func TestRollbackImageGone(t *testing.T) {
 	e := newEnv(t)
-	e.fake.On("cat ~/trackky/release.env", runner.Result{Stdout: "TRACKKY_TAG=b\nPREVIOUS_TAG=a\n"})
+	e.fake.On("cat ~/git/trackky/deploy/release.env", runner.Result{Stdout: "TRACKKY_TAG=b\nPREVIOUS_TAG=a\n"})
 	e.fake.Fail("docker image inspect --format '{{.Id}}' trackky-server:a", 1, "no such image")
 	err := e.cfg.Rollback(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "not on the Pi") {
@@ -376,7 +376,7 @@ func TestRollbackImageGone(t *testing.T) {
 
 func TestRollbackRejectsOddTag(t *testing.T) {
 	e := newEnv(t)
-	e.fake.On("cat ~/trackky/release.env", runner.Result{Stdout: "TRACKKY_TAG=b\nPREVIOUS_TAG=a;rm -rf x\n"})
+	e.fake.On("cat ~/git/trackky/deploy/release.env", runner.Result{Stdout: "TRACKKY_TAG=b\nPREVIOUS_TAG=a;rm -rf x\n"})
 	if err := e.cfg.Rollback(context.Background()); err == nil {
 		t.Fatal("odd tag accepted")
 	}
@@ -387,7 +387,7 @@ func TestRollbackRejectsOddTag(t *testing.T) {
 
 func TestStatus(t *testing.T) {
 	e := newEnv(t)
-	e.fake.On("cat ~/trackky/release.env", runner.Result{Stdout: "TRACKKY_TAG=b\nPREVIOUS_TAG=a\n"})
+	e.fake.On("cat ~/git/trackky/deploy/release.env", runner.Result{Stdout: "TRACKKY_TAG=b\nPREVIOUS_TAG=a\n"})
 	if err := e.cfg.Status(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -396,7 +396,7 @@ func TestStatus(t *testing.T) {
 			t.Errorf("output lacks %q:\n%s", want, e.out)
 		}
 	}
-	if !e.fake.Has("cd ~/trackky && docker compose --env-file .env --env-file release.env -f docker-compose.yml ps") {
+	if !e.fake.Has("cd ~/git/trackky/deploy && docker compose --env-file .env --env-file release.env -f docker-compose.yml ps") {
 		t.Error("status did not run compose ps in the install dir")
 	}
 }
@@ -418,7 +418,7 @@ func TestStatusReportsHealthForBothHosts(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			e := newEnv(t)
-			e.fake.On("cat ~/trackky/release.env", runner.Result{Stdout: "TRACKKY_TAG=b\n"})
+			e.fake.On("cat ~/git/trackky/deploy/release.env", runner.Result{Stdout: "TRACKKY_TAG=b\n"})
 			// Rules are matched first-to-last: the remote probe is the only script naming TRACKKY_REMOTE_HOST.
 			rules := []*runner.Rule{{Match: "s/^TRACKKY_REMOTE_HOST=//p", Result: runner.Result{Stdout: tt.remote}}}
 			if tt.homeOverride != "" {
@@ -439,7 +439,7 @@ func TestStatusReportsHealthForBothHosts(t *testing.T) {
 
 func TestStatusProbeSSHFailureIsReported(t *testing.T) {
 	e := newEnv(t)
-	e.fake.On("cat ~/trackky/release.env", runner.Result{Stdout: "TRACKKY_TAG=b\n"})
+	e.fake.On("cat ~/git/trackky/deploy/release.env", runner.Result{Stdout: "TRACKKY_TAG=b\n"})
 	e.fake.Rules = append([]*runner.Rule{{Match: "port caddy 8443", Result: runner.Result{ExitCode: 255}}}, e.fake.Rules...)
 	if err := e.cfg.Status(context.Background()); err != nil {
 		t.Fatal(err)
@@ -474,24 +474,24 @@ func TestLogs(t *testing.T) {
 // ---- setup
 
 func setupFake(e *env) {
-	e.fake.On("ssh -o BatchMode=yes -o ConnectTimeout=10 feferoni@192.168.1.250 cd ~/trackky && pwd", runner.Result{Stdout: "/home/feferoni/trackky\n"})
+	e.fake.On("ssh -o BatchMode=yes -o ConnectTimeout=10 feferoni@192.168.1.250 cd ~/git/trackky/deploy && pwd", runner.Result{Stdout: "/home/feferoni/git/trackky/deploy\n"})
 	e.fake.On("awk", runner.Result{Stdout: "TRACKKY_HOST\nAPI_TOKEN\nGRAFANA_ADMIN_PASSWORD\nHTTPS_PORT\nVERSION\n"})
 	e.fake.Fail("systemctl is-enabled", 1, "")
 }
 
-func TestSetupMigratesLegacyEnv(t *testing.T) {
+const stack = "~/git/trackky/deploy"
+
+func TestSetupKeepsExistingEnvUntouched(t *testing.T) {
 	e := newEnv(t)
 	setupFake(e)
 	e.fake.Fail("test -f ~/trackky/.env", 1, "")
 	if err := e.cfg.Setup(context.Background()); err != nil {
 		t.Fatalf("%v\n%s", err, e.out)
 	}
-	mv, ok := e.fake.Find("mv -n ~/git/trackky/deploy/.env ~/trackky/.env")
-	if !ok || !strings.Contains(mv.Text, "chmod 600 ~/trackky/.env") {
-		t.Errorf("legacy .env not moved with mode 600: %v", e.sshCalls())
-	}
-	if e.fake.Has("set -C") {
-		t.Error("generated a new .env although one could be migrated")
+	for _, bad := range []string{"mv ", "cp ", "set -C", "cat > " + stack + "/.env", "rm "} {
+		if e.fake.Has(bad) {
+			t.Errorf("setup ran %q: %v", bad, e.sshCalls())
+		}
 	}
 	text := e.out.String()
 	if !strings.Contains(text, "keys set: TRACKKY_HOST, API_TOKEN, GRAFANA_ADMIN_PASSWORD, HTTPS_PORT") {
@@ -511,12 +511,12 @@ func TestSetupMigratesLegacyEnv(t *testing.T) {
 func TestSetupNeverPrintsOrSendsSecretsInArgs(t *testing.T) {
 	e := newEnv(t)
 	setupFake(e)
-	e.fake.Fail("test -f ~/trackky/.env", 1, "")
+	e.cfg.GenerateEnv = true
 	e.fake.Fail("test -f ~/git/trackky/deploy/.env", 1, "")
 	if err := e.cfg.Setup(context.Background()); err != nil {
 		t.Fatalf("%v\n%s", err, e.out)
 	}
-	gen, ok := e.fake.Find("set -C && cat > ~/trackky/.env")
+	gen, ok := e.fake.Find("set -C && cat > ~/git/trackky/deploy/.env")
 	if !ok {
 		t.Fatalf("no generated .env write: %v", e.sshCalls())
 	}
@@ -611,21 +611,150 @@ func TestSetupSSHUnreachable(t *testing.T) {
 	}
 }
 
-func TestSetupCreatesDirWithMode0700(t *testing.T) {
+func TestSetupCreatesReleaseEnvButNoDirectory(t *testing.T) {
 	e := newEnv(t)
 	setupFake(e)
 	if err := e.cfg.Setup(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if !e.fake.Has("umask 077 && mkdir -p ~/trackky && chmod 700 ~/trackky") {
-		t.Errorf("dir not created 0700: %v", e.sshCalls())
+	if e.fake.Has("mkdir -p ~/git") || e.fake.Has("chmod 700") {
+		t.Errorf("setup created or chmod-ed the checkout: %v", e.sshCalls())
 	}
-	if !e.fake.Has("test -f ~/trackky/release.env || : > ~/trackky/release.env") {
+	if !e.fake.Has("test -f ~/git/trackky/deploy/release.env || : > ~/git/trackky/deploy/release.env") {
 		t.Error("release.env not created")
 	}
 }
 
-func TestSetupInstallsBackupTimerPointingAtPiDir(t *testing.T) {
+func TestSetupStopsWhenCheckoutIsMissing(t *testing.T) {
+	e := newEnv(t)
+	setupFake(e)
+	e.fake.Fail("test -d "+stack, 1, "")
+	err := e.cfg.Setup(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "clone the repo to ~/git/trackky on the Pi first") {
+		t.Fatalf("err = %v", err)
+	}
+	if e.fake.Has("set -C") {
+		t.Error("generated an .env")
+	}
+}
+
+func TestSetupMissingEnvIsAnErrorWithTheTwoChoices(t *testing.T) {
+	e := newEnv(t)
+	setupFake(e)
+	e.fake.Fail("test -f "+stack+"/.env", 1, "")
+	err := e.cfg.Setup(context.Background())
+	if err == nil {
+		t.Fatal("no error")
+	}
+	for _, want := range []string{stack + "/.env", "trk pi setup --generate-env", "by hand", "new API token"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error lacks %q: %v", want, err)
+		}
+	}
+	if e.fake.Has("set -C") || e.fake.Has("cat > "+stack+"/.env") {
+		t.Errorf("wrote an .env anyway: %v", e.sshCalls())
+	}
+}
+
+func TestSetupGenerateEnvNeverOverwrites(t *testing.T) {
+	e := newEnv(t)
+	setupFake(e)
+	e.cfg.GenerateEnv = true
+	e.fake.Fail("test -f "+stack+"/.env", 1, "")
+	if err := e.cfg.Setup(context.Background()); err != nil {
+		t.Fatalf("%v\n%s", err, e.out)
+	}
+	gen, ok := e.fake.Find("umask 077 && set -C && cat > " + stack + "/.env")
+	if !ok || gen.Stdin == "" {
+		t.Fatalf("no noclobber write: %v", e.sshCalls())
+	}
+	if !strings.Contains(e.out.String(), "new API token") {
+		t.Errorf("no warning about the phone:\n%s", e.out)
+	}
+	// With the file present, --generate-env changes nothing.
+	e2 := newEnv(t)
+	setupFake(e2)
+	e2.cfg.GenerateEnv = true
+	if err := e2.cfg.Setup(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if e2.fake.Has("set -C") {
+		t.Error("--generate-env wrote over an existing .env")
+	}
+}
+
+func TestOldLayoutWarnedOnceByNameAndNeverTouched(t *testing.T) {
+	e := newEnv(t)
+	setupFake(e)
+	if err := e.cfg.Setup(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	out := e.out.String()
+	if strings.Count(out, "old settings file ~/trackky/.env") != 1 || !strings.Contains(out, "uses "+stack+"/.env") {
+		t.Errorf("warning wrong:\n%s", out)
+	}
+	for _, l := range e.sshCalls() {
+		if strings.Contains(l, "~/trackky/") && !strings.Contains(l, "test -f ~/trackky/.env") {
+			t.Errorf("touched the old layout: %s", l)
+		}
+	}
+	e = newEnv(t)
+	setupFake(e)
+	e.fake.Fail("test -f ~/trackky/.env", 1, "")
+	if err := e.cfg.Setup(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(e.out.String(), "old settings file") {
+		t.Error("warned although there is no old file")
+	}
+}
+
+func TestDeployWarnsAboutOldLayoutAndNotesCheckoutDiffers(t *testing.T) {
+	e := newEnv(t)
+	e.fake.On("status --porcelain --untracked-files=no deploy/", runner.Result{Stdout: " M deploy/docker-compose.yml\n"})
+	if err := e.cfg.Deploy(context.Background(), DeployOpts{Dirty: true, SkipTests: true}); err != nil {
+		t.Fatalf("%v\n%s", err, e.out)
+	}
+	out := e.out.String()
+	if strings.Count(out, "old settings file") != 1 {
+		t.Errorf("old-layout warning count:\n%s", out)
+	}
+	if !strings.Contains(out, "the Pi's checkout differs from the deployed files; `git pull` on the Pi to match") {
+		t.Errorf("no checkout-differs line:\n%s", out)
+	}
+	if !e.fake.Has("git -C ~/git/trackky status --porcelain") {
+		t.Errorf("status not asked in the checkout: %v", e.sshCalls())
+	}
+}
+
+func TestDeployQuietWhenCheckoutMatches(t *testing.T) {
+	e := newEnv(t)
+	e.fake.Fail("test -f ~/trackky/.env", 1, "")
+	if err := e.cfg.Deploy(context.Background(), DeployOpts{Dirty: true, SkipTests: true}); err != nil {
+		t.Fatalf("%v\n%s", err, e.out)
+	}
+	if strings.Contains(e.out.String(), "differs") || strings.Contains(e.out.String(), "old settings file") {
+		t.Errorf("unexpected note:\n%s", e.out)
+	}
+}
+
+func TestEveryRemoteCommandUsesTheDeployFolder(t *testing.T) {
+	e := newEnv(t)
+	if err := e.cfg.Deploy(context.Background(), DeployOpts{Dirty: true, SkipTests: true}); err != nil {
+		t.Fatal(err)
+	}
+	rs, _ := e.fake.Find("rsync")
+	if !strings.Contains(rs.Text, "feferoni@192.168.1.250:"+stack+"/") {
+		t.Errorf("rsync target: %s", rs.Text)
+	}
+	for _, l := range e.sshCalls() {
+		if strings.Contains(l, "~/trackky") && !strings.Contains(l, "test -f ~/trackky/.env") {
+			t.Errorf("command outside the deploy folder: %s", l)
+		}
+	}
+}
+
+func TestSetupInstallsBackupTimerPointingAtTheDeployFolder(t *testing.T) {
 	e := newEnv(t)
 	setupFake(e)
 	if err := e.cfg.Setup(context.Background()); err != nil {
@@ -635,7 +764,7 @@ func TestSetupInstallsBackupTimerPointingAtPiDir(t *testing.T) {
 	if !ok {
 		t.Fatalf("service unit not written: %v", e.sshCalls())
 	}
-	if !strings.Contains(svc.Stdin, "ExecStart=/home/feferoni/trackky/trk backup --dir /home/feferoni/trackky") || strings.Contains(svc.Stdin, "@PI_DIR@") {
+	if !strings.Contains(svc.Stdin, "ExecStart=/home/feferoni/git/trackky/deploy/trk backup --dir /home/feferoni/git/trackky/deploy") || strings.Contains(svc.Stdin, "@STACK_DIR@") {
 		t.Errorf("unit not rendered:\n%s", svc.Stdin)
 	}
 	if !e.fake.Has(`export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"; systemctl --user daemon-reload && systemctl --user enable --now trackky-backup.timer`) {
@@ -674,12 +803,12 @@ func TestSetupWarnsAboutOldSystemTimer(t *testing.T) {
 }
 
 func TestRenderUnit(t *testing.T) {
-	got, err := RenderUnit("A=@PI_DIR@ B=@PI_DIR@/x", "/home/pi/trackky")
-	if err != nil || got != "A=/home/pi/trackky B=/home/pi/trackky/x" {
+	got, err := RenderUnit("A=@STACK_DIR@ B=@STACK_DIR@/x", "/home/pi/git/trackky/deploy")
+	if err != nil || got != "A=/home/pi/git/trackky/deploy B=/home/pi/git/trackky/deploy/x" {
 		t.Errorf("got %q, %v", got, err)
 	}
 	for _, bad := range []string{"", "relative/dir", "/home/a b", "/home/a;x", "/home/$HOME"} {
-		if _, err := RenderUnit("@PI_DIR@", bad); err == nil {
+		if _, err := RenderUnit("@STACK_DIR@", bad); err == nil {
 			t.Errorf("dir %q accepted", bad)
 		}
 	}

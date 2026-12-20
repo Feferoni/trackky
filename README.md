@@ -23,8 +23,7 @@ over ssh and the phone over adb.
 |---|---|---|
 | **PC** | the git checkout, e.g. `/home/<you>/git/trackky` | The source code, the build tools (mise), ssh access to the Pi. Every `mise run …` below is run from here. |
 | **PC** | `/home/<you>/.config/trackky/` | The release signing key |
-| **Pi** | `/home/<pi-user>/trackky/` (`PI_DIR` in `mise.toml`) | The running stack: `.env`, `release.env`, `docker-compose.yml`, `Caddyfile`, `trk`. Docker runs it from here. The database is in a Docker volume. **The real secrets are here.** |
-| **Pi** | `/home/<pi-user>/git/trackky/` (`PI_REPO`), if you cloned the repo there earlier | Only the old checkout. Nothing uses it; `pi:setup` reads it once to move an old `deploy/.env` into `PI_DIR`. The Pi never builds. |
+| **Pi** | `/home/<pi-user>/git/trackky/` (`PI_REPO` in `mise.toml`, the one Pi setting) | A git clone of this repo. The stack runs from its `deploy/` folder: `.env`, `release.env`, `docker-compose.yml`, `Caddyfile`, `trk`. The database is in a Docker volume. **The real secrets are in `deploy/.env`.** The Pi never builds. |
 | **Phone** | the app | The address, the token (encrypted) and the pinned CA |
 
 ### Settings files
@@ -32,7 +31,7 @@ over ssh and the phone over adb.
 | File | Machine | Needed for | Who writes it | Secrets? |
 |---|---|---|---|---|
 | `mise.local.toml` | PC, `<checkout>/mise.local.toml` | everything that talks to the Pi | **you**, once: copy `mise.local.toml.example` and set `PI_SSH` | no |
-| `.env` | Pi, `/home/<pi-user>/trackky/.env` (hidden: `ls -a`) | the stack on the Pi | `mise run pi:setup` generates it; **you** edit it for optional keys | **yes** (mode 600) |
+| `.env` | Pi, `/home/<pi-user>/git/trackky/deploy/.env` (hidden: `ls -a`) | the stack on the Pi | **you** create it, or run `mise run pi:setup -- --generate-env` once; setup never moves or overwrites it; **you** edit it for optional keys | **yes** (mode 600) |
 | `.env` | PC, `<checkout>/.env` | only a local test stack (`docker:up`) | `mise run env:gen` | yes, but a separate test token |
 | `release.properties` + `trackky-release.jks` | PC, `/home/<you>/.config/trackky/` | signing the release app | `mise run android:keystore`, once; **back both up** | **yes** |
 
@@ -40,13 +39,13 @@ The Pi's `.env` is the source of truth for the server. `pi:qr` and `android:setu
 so the PC never needs a copy. Never run `env:gen` to "fix" a Pi problem: it makes a new token that the phone and
 Pi don't know.
 
-### Keys in the Pi's `/home/<pi-user>/trackky/.env`
+### Keys in the Pi's `/home/<pi-user>/git/trackky/deploy/.env`
 
 | Key | Required | What to put there |
 |---|---|---|
 | `TRACKKY_HOST` | yes | The Pi's LAN IP, e.g. `192.168.1.250` (give it a DHCP reservation). Generated from `PI_SSH`. |
 | `API_TOKEN` | yes | Generated. The app gets it from the QR code. |
-| `GRAFANA_ADMIN_PASSWORD` | yes | Generated. Grafana login is `admin` with this password. Read it with `ssh <pi> grep GRAFANA /home/<pi-user>/trackky/.env`. |
+| `GRAFANA_ADMIN_PASSWORD` | yes | Generated. Grafana login is `admin` with this password. Read it with `ssh <pi> grep GRAFANA /home/<pi-user>/git/trackky/deploy/.env`. |
 | `HTTPS_PORT` | no (443) | The port the phone and browser use, e.g. `1337`. |
 | `TRACKKY_HTTPS_SUFFIX` | no | Set to `:1337` when `HTTPS_PORT` isn't 443, so the http redirect lands on the right port. |
 | `HTTP_PORT` | no (80) | The port of the http→https redirect. |
@@ -66,8 +65,9 @@ After editing it, run `mise run pi:deploy` from the PC so the stack picks the ch
 | 2 | PC | `mise trust && mise install` | Installs the pinned Go, Java and linters. |
 | 3 | PC | `mise run dev:doctor` | Checks Docker, the Android SDK, ssh to the Pi, and zstd and rsync. |
 | 4 | Pi | `sudo loginctl enable-linger $USER` | Lets the nightly backup timer run without a login. If it fails, run `sudo touch /var/lib/systemd/linger/$USER`. |
-| 5 | PC | `mise run pi:setup` | Creates `/home/<pi-user>/trackky/` and generates its `.env`, then installs the backup timer. |
-| 6 | Pi | `$EDITOR /home/<pi-user>/trackky/.env` | Optional keys only: `HTTPS_PORT`, `TRACKKY_HTTPS_SUFFIX`, `TRACKKY_REMOTE_HOST`. |
+| 4b | Pi | `git clone <repo-url> ~/git/trackky` | The checkout `PI_REPO` points at (default `~/git/trackky`). The stack runs from its `deploy/` folder. |
+| 5 | PC | `mise run pi:setup -- --generate-env` | Checks the Pi, **creates** `/home/<pi-user>/git/trackky/deploy/.env` with fresh secrets if it is missing, then installs the backup timer. Without `--generate-env` it stops when `.env` is missing; it never moves, copies or overwrites an existing one. Skip the flag if you already have an `.env` there. |
+| 6 | Pi | `$EDITOR /home/<pi-user>/git/trackky/deploy/.env` | Optional keys only: `HTTPS_PORT`, `TRACKKY_HTTPS_SUFFIX`, `TRACKKY_REMOTE_HOST`. |
 | 7 | PC | `mise run pi:deploy` | Builds the arm64 images here, ships them, starts them and checks health. |
 | 8 | PC | `mise run pi:status` | Shows the release and container state, and a health line for each address. |
 | 9 | PC | `mise run android:keystore` | Creates the release signing key, once. Back up `/home/<you>/.config/trackky/` somewhere safe. |

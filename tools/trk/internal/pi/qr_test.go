@@ -163,7 +163,7 @@ func TestQRDoesNotWriteFiles(t *testing.T) {
 	}
 }
 
-const piGrep = "grep -E '^(TRACKKY_HOST|API_TOKEN|HTTPS_PORT|TRACKKY_REMOTE_HOST)=' ~/trackky/.env"
+const piGrep = "grep -E '^(TRACKKY_HOST|API_TOKEN|HTTPS_PORT|TRACKKY_REMOTE_HOST)=' ~/git/trackky/deploy/.env"
 
 func TestSetupLinkFromThePi(t *testing.T) {
 	e := newEnv(t)
@@ -186,7 +186,7 @@ func TestSetupLinkFromThePiErrors(t *testing.T) {
 		stdout string
 		want   []string
 	}{
-		"missing token": {stdout: "TRACKKY_HOST=pi.lan\n", want: []string{"API_TOKEN", "~/trackky/.env", "pi:setup"}},
+		"missing token": {stdout: "TRACKKY_HOST=pi.lan\n", want: []string{"API_TOKEN", "~/git/trackky/deploy/.env", "pi:setup"}},
 		"no keys":       {fail: true, want: []string{"TRACKKY_HOST", "API_TOKEN", "pi:setup"}},
 	} {
 		t.Run(name, func(t *testing.T) {

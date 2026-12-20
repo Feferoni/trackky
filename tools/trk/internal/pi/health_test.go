@@ -63,7 +63,7 @@ func TestCaddyScriptUsesSiteHost(t *testing.T) {
 		t.Fatal("no caddy call")
 	}
 	script := call.Text
-	for _, want := range []string{`--resolve "$host:$p:127.0.0.1"`, `https://$host:$p/api/health`, "TRACKKY_HOST", "~/trackky/.env"} {
+	for _, want := range []string{`--resolve "$host:$p:127.0.0.1"`, `https://$host:$p/api/health`, "TRACKKY_HOST", "~/git/trackky/deploy/.env"} {
 		if !strings.Contains(script, want) {
 			t.Errorf("script lacks %q:\n%s", want, script)
 		}

@@ -101,24 +101,57 @@ func TestPiNeedsPISSH(t *testing.T) {
 	}
 }
 
-func TestPiStatusUsesPIDirFromEnv(t *testing.T) {
+func TestPiStatusUsesPIRepoDeployFolder(t *testing.T) {
 	c := newCLI(t)
 	c.vars["PI_SSH"] = "u@pi"
-	c.vars["PI_DIR"] = "~/other"
+	c.vars["PI_REPO"] = "~/other"
 	if got := c.run("pi", "status"); got != ExitOK {
 		t.Fatalf("exit %d: %s", got, c.errb)
 	}
-	if !c.fake.Has("u@pi cd ~/other && docker compose") {
+	if !c.fake.Has("u@pi cd ~/other/deploy && docker compose") {
 		t.Errorf("calls: %v", c.fake.Lines())
 	}
 }
 
-func TestPiDefaultsDirToHomeTrackky(t *testing.T) {
+func TestPiDefaultsRepoToHomeGitTrackky(t *testing.T) {
 	c := newCLI(t)
 	c.vars["PI_SSH"] = "u@pi"
 	c.run("pi", "logs", "caddy")
-	if !c.fake.Has("cd ~/trackky && docker compose") || !c.fake.Has("logs --no-color --tail 100 caddy") {
+	if !c.fake.Has("cd ~/git/trackky/deploy && docker compose") || !c.fake.Has("logs --no-color --tail 100 caddy") {
 		t.Errorf("calls: %v", c.fake.Lines())
+	}
+}
+
+func TestPiDirIsAnError(t *testing.T) {
+	c := newCLI(t)
+	c.vars["PI_SSH"] = "u@pi"
+	c.vars["PI_DIR"] = "~/trackky"
+	for _, sub := range [][]string{{"pi", "status"}, {"pi", "setup"}, {"pi", "deploy"}} {
+		if got := c.run(sub...); got != ExitFailure {
+			t.Errorf("%v: exit %d", sub, got)
+		}
+	}
+	if !strings.Contains(c.errb.String(), "set PI_REPO") || !strings.Contains(c.errb.String(), "remove PI_DIR") {
+		t.Errorf("stderr %q", c.errb)
+	}
+	if len(c.fake.Calls) != 0 {
+		t.Errorf("contacted something: %v", c.fake.Lines())
+	}
+}
+
+func TestPiSetupGenerateEnvFlag(t *testing.T) {
+	c := newCLI(t)
+	c.vars["PI_SSH"] = "u@pi"
+	c.fake.Fail("test -f ~/git/trackky/deploy/.env", 1, "")
+	if got := c.run("pi", "setup"); got == ExitOK {
+		t.Error("setup without --generate-env created or accepted a missing .env")
+	}
+	if c.fake.Has("set -C") {
+		t.Error("generated without the flag")
+	}
+	c.run("pi", "setup", "--generate-env")
+	if !c.fake.Has("set -C && cat > ~/git/trackky/deploy/.env") {
+		t.Errorf("flag did not generate: %v", c.fake.Lines())
 	}
 }
 
@@ -567,7 +600,7 @@ func TestPiCAReadsTheRootOverSSH(t *testing.T) {
 	c := newCLI(t)
 	c.vars["PI_SSH"] = "u@pi"
 	c.run("pi", "ca")
-	if !c.fake.Has("u@pi cd ~/trackky && docker compose") || !c.fake.Has("exec -T caddy cat /data/caddy/pki/authorities/local/root.crt") {
+	if !c.fake.Has("u@pi cd ~/git/trackky/deploy && docker compose") || !c.fake.Has("exec -T caddy cat /data/caddy/pki/authorities/local/root.crt") {
 		t.Errorf("calls: %v", c.fake.Lines())
 	}
 }
@@ -590,7 +623,7 @@ func setupFixture(t *testing.T, c *cliEnv) {
 		t.Fatal(err)
 	}
 	c.fake.On("exec -T caddy cat", runner.Result{Stdout: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))})
-	c.fake.On("grep -E '^(TRACKKY_HOST|API_TOKEN|HTTPS_PORT|TRACKKY_REMOTE_HOST)=' ~/trackky/.env",
+	c.fake.On("grep -E '^(TRACKKY_HOST|API_TOKEN|HTTPS_PORT|TRACKKY_REMOTE_HOST)=' ~/git/trackky/deploy/.env",
 		runner.Result{Stdout: "TRACKKY_HOST=192.168.1.50\nAPI_TOKEN=" + cliToken + "\nHTTPS_PORT=8443\n"})
 }
 

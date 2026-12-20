@@ -2,5 +2,5 @@
 # No secrets here: ssh uses your key.
 [env]
 PI_SSH = "user@192.168.1.250"
-# PI_DIR = "~/trackky"
+# PI_REPO = "~/git/trackky"   # the Pi's git checkout; the stack runs from PI_REPO/deploy
 # ANDROID_HOME = "/path/to/Android/Sdk"

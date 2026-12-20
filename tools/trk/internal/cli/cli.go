@@ -51,7 +51,7 @@ Where it acts, what it does:
   pi status | pi logs [service]       what runs on the Pi / its last 100 log lines
   pi ca                               SHA-256 fingerprint and expiry of Caddy's root CA (compare with the phone)
   pi qr [--show-link]                 QR code that sets the phone up (address, token, CA from the Pi's .env); the link only with --show-link
-  pi setup [--host H]                 first-time Pi setup (idempotent): checks, directory, .env, backup timer
+  pi setup [--generate-env] [--host H] first-time Pi setup (idempotent): checks, .env (kept; created only with --generate-env), backup timer
   env gen [--force] [--out F]         write .env with fresh secrets (never printed)
   backup | restore [--yes] <file>     database backup / restore in the compose stack (runs on the Pi too)
   docker build | build-pi | up | down | logs [service]
@@ -61,7 +61,7 @@ Where it acts, what it does:
   android setup                       send the setup link to the phone over adb (same data as pi qr)
   dev doctor [--offline] | dev deps   check this machine / report outdated dependencies
 
-Settings come from the environment (mise sets them): PI_SSH, PI_DIR, PI_REPO, ANDROID_HOME.
+Settings come from the environment (mise sets them): PI_SSH, PI_REPO (the Pi's git checkout; the stack runs from PI_REPO/deploy), ANDROID_HOME.
 --verbose prints every external command.
 Exit codes: 0 ok, 1 failure, 2 usage.
 `
@@ -215,18 +215,17 @@ func (e *Env) ui() *ui.UI {
 
 // ---- pi
 
-func (e *Env) piConfig(host string) (*pi.Config, error) {
+func (e *Env) piConfig(host string, generateEnv bool) (*pi.Config, error) {
 	root, err := e.repoRoot()
 	if err != nil {
 		return nil, err
 	}
-	dir := e.Getenv("PI_DIR")
-	if dir == "" {
-		dir = "~/trackky"
+	if e.Getenv("PI_DIR") != "" {
+		return nil, errors.New("PI_DIR is no longer used: set PI_REPO (the Pi's git checkout; the stack runs from PI_REPO/deploy) and remove PI_DIR from mise.toml, mise.local.toml and your environment")
 	}
-	legacy := e.Getenv("PI_REPO")
-	if legacy == "" {
-		legacy = "~/git/trackky"
+	piRepo := e.Getenv("PI_REPO")
+	if piRepo == "" {
+		piRepo = "~/git/trackky"
 	}
 	wait := 120 * time.Second
 	if v := e.Getenv("TRK_WAIT_SECONDS"); v != "" {
@@ -237,7 +236,7 @@ func (e *Env) piConfig(host string) (*pi.Config, error) {
 		wait = time.Duration(n) * time.Second
 	}
 	return &pi.Config{
-		Repo: root, SSH: e.Getenv("PI_SSH"), Dir: dir, LegacyRepo: legacy, Host: host, Wait: wait,
+		Repo: root, SSH: e.Getenv("PI_SSH"), PiRepo: piRepo, Host: host, GenerateEnv: generateEnv, Wait: wait,
 		R: e.Runner, UI: e.ui(), Out: e.Stdout, Sleep: e.Sleep, Now: e.Now, Rand: e.Rand,
 	}, nil
 }
@@ -253,6 +252,7 @@ func runPi(ctx context.Context, args []string, env *Env) error {
 		host             string
 		showLink         bool
 		envFile          string
+		generateEnv      bool
 	)
 	switch sub {
 	case "deploy":
@@ -260,6 +260,7 @@ func runPi(ctx context.Context, args []string, env *Env) error {
 		fs.BoolVar(&skipTests, "skip-tests", false, "do not run the unit tests first")
 	case "setup":
 		fs.StringVar(&host, "host", "", "TRACKKY_HOST for a newly generated .env (default: host part of PI_SSH)")
+		fs.BoolVar(&generateEnv, "generate-env", false, "create PI_REPO/deploy/.env with fresh secrets when it is missing (never overwrites)")
 	case "qr":
 		fs.BoolVar(&showLink, "show-link", false, "also print the setup link (it contains the API token)")
 		fs.StringVar(&envFile, "env-file", "", "read TRACKKY_HOST, HTTPS_PORT and API_TOKEN from this local file instead of the Pi's .env (its token is not checked against the Pi)")
@@ -278,7 +279,7 @@ func runPi(ctx context.Context, args []string, env *Env) error {
 	} else if err := noArgs(pos, "pi "+sub); err != nil {
 		return err
 	}
-	cfg, err := env.piConfig(host)
+	cfg, err := env.piConfig(host, generateEnv)
 	if err != nil {
 		return err
 	}
@@ -609,7 +610,7 @@ func androidSetup(ctx context.Context, env *Env, p *android.Phone, envFile strin
 	if err := p.Connect(ctx); err != nil {
 		return err
 	}
-	cfg, err := env.piConfig("")
+	cfg, err := env.piConfig("", false)
 	if err != nil {
 		return err
 	}

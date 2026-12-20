@@ -28,12 +28,12 @@ const RollbackCommand = "mise run pi:rollback"
 
 // Config is everything the Pi commands need.
 type Config struct {
-	Repo       string // repo checkout on this machine
-	SSH        string // user@host of the Pi
-	Dir        string // install directory on the Pi (~ is expanded by the Pi's shell)
-	LegacyRepo string // old checkout on the Pi whose deploy/.env setup migrates
-	Host       string // TRACKKY_HOST for a newly generated .env (default: the host part of SSH)
-	Wait       time.Duration
+	Repo        string // repo checkout on this machine
+	SSH         string // user@host of the Pi
+	PiRepo      string // git checkout on the Pi (PI_REPO; ~ is expanded by the Pi's shell); the stack runs from PiRepo/deploy
+	Host        string // TRACKKY_HOST for a newly generated .env (default: the host part of SSH)
+	GenerateEnv bool   // setup: create the Pi's .env with fresh secrets when it is missing
+	Wait        time.Duration
 
 	R     runner.Runner
 	UI    *ui.UI
@@ -41,6 +41,8 @@ type Config struct {
 	Sleep func(time.Duration)
 	Now   func() time.Time
 	Rand  io.Reader
+
+	legacyWarned bool
 }
 
 var pathRe = regexp.MustCompile(`^[A-Za-z0-9@._:/~-]+$`)
@@ -50,13 +52,13 @@ func (c *Config) validate() error {
 	if c.SSH == "" {
 		return errors.New("PI_SSH is not set (set it in mise.local.toml, see mise.local.toml.example)")
 	}
-	if c.Dir == "" {
-		return errors.New("PI_DIR is not set (see mise.toml)")
+	if c.PiRepo == "" {
+		return errors.New("PI_REPO is not set (see mise.toml)")
 	}
 	if strings.HasPrefix(c.SSH, "-") {
 		return errors.New("PI_SSH must not start with '-'")
 	}
-	for name, v := range map[string]string{"PI_SSH": c.SSH, "PI_DIR": c.Dir, "PI_REPO": c.LegacyRepo} {
+	for name, v := range map[string]string{"PI_SSH": c.SSH, "PI_REPO": c.PiRepo} {
 		if v != "" && !pathRe.MatchString(v) {
 			return fmt.Errorf("%s contains unexpected characters", name)
 		}
@@ -72,8 +74,15 @@ func sshArgs(target, script string) []string {
 	return []string{"-o", "BatchMode=yes", "-o", "ConnectTimeout=10", target, script}
 }
 
+// stackDir is where the stack runs on the Pi: the deploy folder of the checkout. .env, release.env,
+// docker-compose.yml and the Caddyfile live here and nowhere else.
+func (c *Config) stackDir() string { return c.PiRepo + "/deploy" }
+
+// legacyEnv is where tasks 027a to 033 kept the settings. It is only ever looked at, never touched.
+const legacyEnv = "~/trackky/.env"
+
 func (c *Config) compose(args string) string {
-	return fmt.Sprintf("cd %s && docker compose --env-file .env --env-file release.env -f docker-compose.yml %s", c.Dir, args)
+	return fmt.Sprintf("cd %s && docker compose --env-file .env --env-file release.env -f docker-compose.yml %s", c.stackDir(), args)
 }
 
 func (c *Config) now() time.Time {
@@ -121,12 +130,12 @@ func NextRelease(current, newTag string) string {
 }
 
 func (c *Config) readRelease(ctx context.Context) (string, error) {
-	res, err := c.ssh(ctx, fmt.Sprintf("cat %s/release.env 2>/dev/null || true", c.Dir), nil)
+	res, err := c.ssh(ctx, fmt.Sprintf("cat %s/release.env 2>/dev/null || true", c.stackDir()), nil)
 	return res.Stdout, err
 }
 
 func (c *Config) writeRelease(ctx context.Context, content string) error {
-	_, err := c.ssh(ctx, fmt.Sprintf("cat > %[1]s/release.env.tmp && mv %[1]s/release.env.tmp %[1]s/release.env", c.Dir), strings.NewReader(content))
+	_, err := c.ssh(ctx, fmt.Sprintf("cat > %[1]s/release.env.tmp && mv %[1]s/release.env.tmp %[1]s/release.env", c.stackDir()), strings.NewReader(content))
 	return err
 }
 
@@ -168,13 +177,15 @@ func (c *Config) Deploy(ctx context.Context, o DeployOpts) error {
 		}
 	}
 	if err := c.UI.Step("check the Pi is set up", func() error {
-		if _, err := c.ssh(ctx, fmt.Sprintf("test -f %s/.env", c.Dir), nil); err != nil {
+		if _, err := c.ssh(ctx, fmt.Sprintf("test -f %s/.env", c.stackDir()), nil); err != nil {
 			var ee *runner.ExitError
 			if errors.As(err, &ee) && ee.Code == 1 {
-				return fmt.Errorf("%s/.env does not exist on the Pi: run `mise run pi:setup` first", c.Dir)
+				c.warnLegacyEnv(ctx)
+				return fmt.Errorf("%s/.env does not exist on the Pi: run `mise run pi:setup` first", c.stackDir())
 			}
 			return fmt.Errorf("cannot reach the Pi over ssh (%s): %w", c.SSH, err)
 		}
+		c.warnLegacyEnv(ctx)
 		return nil
 	}); err != nil {
 		return err
@@ -190,7 +201,7 @@ func (c *Config) Deploy(ctx context.Context, o DeployOpts) error {
 			return err
 		}
 	}
-	if err := c.UI.Step("ship the deploy bundle to "+c.Dir, func() error { return c.shipBundle(ctx) }); err != nil {
+	if err := c.UI.Step("ship the deploy bundle to "+c.stackDir(), func() error { return c.shipBundle(ctx) }); err != nil {
 		return err
 	}
 	if err := c.UI.Step("set release "+info.Tag, func() error {
@@ -202,7 +213,35 @@ func (c *Config) Deploy(ctx context.Context, o DeployOpts) error {
 	}); err != nil {
 		return err
 	}
-	return c.startAndVerify(ctx, info.Tag)
+	if err := c.startAndVerify(ctx, info.Tag); err != nil {
+		return err
+	}
+	c.noteCheckoutDiffers(ctx)
+	return nil
+}
+
+// noteCheckoutDiffers prints one info line when the deploy overwrote tracked files of the Pi's
+// checkout. Not an error: the files are the ones this PC just built from.
+func (c *Config) noteCheckoutDiffers(ctx context.Context) {
+	res, err := c.ssh(ctx, fmt.Sprintf("git -C %s status --porcelain --untracked-files=no deploy/", c.PiRepo), nil)
+	if err != nil || strings.TrimSpace(res.Stdout) == "" {
+		return
+	}
+	c.UI.Infof("the Pi's checkout differs from the deployed files; `git pull` on the Pi to match")
+}
+
+// warnLegacyEnv warns once per run when the old layout's ~/trackky/.env is still on the Pi. It names
+// both files and never touches the old one.
+func (c *Config) warnLegacyEnv(ctx context.Context) {
+	if c.legacyWarned {
+		return
+	}
+	if _, err := c.ssh(ctx, "test -f "+legacyEnv, nil); err != nil {
+		return
+	}
+	c.legacyWarned = true
+	c.UI.Warnf("old settings file %s found on the Pi; it is NOT used and not touched. The stack uses %s/.env", legacyEnv, c.stackDir())
+	c.UI.Warnf("if the old one holds your real settings, copy it over by hand: cp -n %s %s/.env", legacyEnv, c.stackDir())
 }
 
 func (c *Config) runTask(ctx context.Context, task string) error {
@@ -280,7 +319,7 @@ func (c *Config) shipBundle(ctx context.Context) error {
 	_, err = c.R.Run(ctx, runner.Cmd{Name: "rsync", Args: []string{
 		"-a", "--exclude=.env", "--exclude=release.env",
 		"-e", "ssh -o BatchMode=yes -o ConnectTimeout=10",
-		stage + "/", c.SSH + ":" + c.Dir + "/",
+		stage + "/", c.SSH + ":" + c.stackDir() + "/",
 	}})
 	return err
 }
@@ -358,7 +397,7 @@ func (c *Config) waitHealthy(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("caddy is not serving /api/health on the Pi (last: %s)", last)
 	}
 	if noHost {
-		return "", errors.New("TRACKKY_HOST is not set in " + c.Dir + "/.env on the Pi")
+		return "", errors.New("TRACKKY_HOST is not set in " + c.stackDir() + "/.env on the Pi")
 	}
 	return health, nil
 }
@@ -373,7 +412,7 @@ const userSystemctl = xdgRuntimeDir + "systemctl --user daemon-reload && systemc
 // loopback. key is the .env key holding the host. Output: "nohost" (key unset), or "rc=<curl exit>",
 // "http=<code>" and then the body. Only that one key is read from the Pi's .env.
 func (c *Config) caddyScript(key string) string {
-	return `host=$(sed -n 's/^` + key + `=//p' ` + c.Dir + `/.env | head -n 1 | tr -d '"\r '); ` +
+	return `host=$(sed -n 's/^` + key + `=//p' ` + c.stackDir() + `/.env | head -n 1 | tr -d '"\r '); ` +
 		`if [ -z "$host" ]; then echo nohost; exit 0; fi; ` +
 		c.compose("port caddy 8443") + ` | sed 's/.*://' | { read -r p; p=${p:-443}; t=$(mktemp); ` +
 		`code=$(curl -sk --max-time 3 -o "$t" -w '%{http_code}' --resolve "$host:$p:127.0.0.1" "https://$host:$p/api/health"); rc=$?; ` +
@@ -507,7 +546,7 @@ func (c *Config) Status(ctx context.Context) error {
 		case r.noHost && h.key == "TRACKKY_REMOTE_HOST":
 			fmt.Fprintln(c.Out, "health (remote): not configured (TRACKKY_REMOTE_HOST unset)")
 		case r.noHost:
-			fmt.Fprintf(c.Out, "health (%s): %s is not set in %s/.env on the Pi\n", h.label, h.key, c.Dir)
+			fmt.Fprintf(c.Out, "health (%s): %s is not set in %s/.env on the Pi\n", h.label, h.key, c.stackDir())
 		case r.ok:
 			fmt.Fprintf(c.Out, "health (%s): ok %s\n", h.label, r.body)
 		default:
@@ -547,17 +586,20 @@ func (c *Config) Setup(ctx context.Context) error {
 	if err := c.UI.Step("check the Pi has the tools deploys need", func() error { return c.checkTools(ctx) }); err != nil {
 		return err
 	}
-	if err := c.UI.Step("create "+c.Dir, func() error {
-		_, err := c.ssh(ctx, fmt.Sprintf("umask 077 && mkdir -p %[1]s && chmod 700 %[1]s", c.Dir), nil)
-		return err
+	if err := c.UI.Step("check "+c.stackDir()+" exists", func() error {
+		if _, err := c.ssh(ctx, fmt.Sprintf("test -d %s", c.stackDir()), nil); err != nil {
+			return fmt.Errorf("%s does not exist on the Pi: clone the repo to %s on the Pi first", c.stackDir(), c.PiRepo)
+		}
+		c.warnLegacyEnv(ctx)
+		return nil
 	}); err != nil {
 		return err
 	}
-	if err := c.UI.Step("settings file "+c.Dir+"/.env", func() error { return c.ensureEnv(ctx) }); err != nil {
+	if err := c.UI.Step("settings file "+c.stackDir()+"/.env", func() error { return c.ensureEnv(ctx) }); err != nil {
 		return err
 	}
 	if err := c.UI.Step("release.env", func() error {
-		_, err := c.ssh(ctx, fmt.Sprintf("test -f %[1]s/release.env || : > %[1]s/release.env", c.Dir), nil)
+		_, err := c.ssh(ctx, fmt.Sprintf("test -f %[1]s/release.env || : > %[1]s/release.env", c.stackDir()), nil)
 		return err
 	}); err != nil {
 		return err
@@ -634,18 +676,17 @@ func (c *Config) envKeys(ctx context.Context, path string) (envfile.Report, erro
 }
 
 func (c *Config) ensureEnv(ctx context.Context) error {
-	envPath := c.Dir + "/.env"
+	envPath := c.stackDir() + "/.env"
 	_, err := c.ssh(ctx, "test -f "+envPath, nil)
 	switch {
 	case err == nil:
 		c.UI.Infof("%s exists, keeping it", envPath)
-	case c.LegacyRepo != "" && c.hasLegacyEnv(ctx):
-		legacy := c.LegacyRepo + "/deploy/.env"
-		if _, err := c.ssh(ctx, fmt.Sprintf("mv -n %s %s && chmod 600 %s", legacy, envPath, envPath), nil); err != nil {
-			return fmt.Errorf("moving %s: %w", legacy, err)
-		}
-		c.UI.Infof("moved %s to %s (mode 600); the Docker volumes, and so the database, are kept", legacy, envPath)
+	case !c.GenerateEnv:
+		return fmt.Errorf("%[1]s does not exist, and setup does not create settings silently.\n"+
+			"  Either run: trk pi setup --generate-env   (fresh secrets; a phone that is already set up will need the new API token)\n"+
+			"  or create %[1]s by hand (see .env.example in the repo)", envPath)
 	default:
+		c.UI.Warnf("generating fresh secrets: a phone that is already set up will need the new API token")
 		host := c.Host
 		if host == "" {
 			host = hostOf(c.SSH)
@@ -674,11 +715,6 @@ func (c *Config) ensureEnv(ctx context.Context) error {
 	return nil
 }
 
-func (c *Config) hasLegacyEnv(ctx context.Context) bool {
-	_, err := c.ssh(ctx, fmt.Sprintf("test -f %s/deploy/.env", c.LegacyRepo), nil)
-	return err == nil
-}
-
 func hostOf(sshTarget string) string {
 	if _, h, ok := strings.Cut(sshTarget, "@"); ok {
 		return h
@@ -690,18 +726,18 @@ func hostOf(sshTarget string) string {
 
 var absRe = regexp.MustCompile(`^/[A-Za-z0-9._/-]+$`)
 
-// RenderUnit fills the @PI_DIR@ placeholder of a systemd unit template.
+// RenderUnit fills the @STACK_DIR@ placeholder of a systemd unit template.
 func RenderUnit(template, absDir string) (string, error) {
 	if !absRe.MatchString(absDir) {
-		return "", fmt.Errorf("install directory %q has characters a systemd unit cannot take", absDir)
+		return "", fmt.Errorf("stack directory %q has characters a systemd unit cannot take", absDir)
 	}
-	return strings.ReplaceAll(template, "@PI_DIR@", absDir), nil
+	return strings.ReplaceAll(template, "@STACK_DIR@", absDir), nil
 }
 
 var unitFiles = []string{"trackky-backup.service", "trackky-backup.timer"}
 
 func (c *Config) installTimer(ctx context.Context) error {
-	res, err := c.ssh(ctx, fmt.Sprintf("cd %s && pwd", c.Dir), nil)
+	res, err := c.ssh(ctx, fmt.Sprintf("cd %s && pwd", c.stackDir()), nil)
 	if err != nil {
 		return err
 	}

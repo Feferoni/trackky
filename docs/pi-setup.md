@@ -34,7 +34,7 @@ docker compose version                              # compose v2 plugin must be 
 The app connects to the Pi's IP, and the certificate is issued for it, so it must not change.
 In the router's DHCP settings reserve the Pi's current address for its MAC (`ip -br link`,
 `ip -4 addr`). Reboot the Pi and check the address is unchanged. If it ever changes, set the
-new `TRACKKY_HOST` in `~/trackky/.env` on the Pi, run `mise run pi:deploy`, and re-pin the certificate in the app.
+new `TRACKKY_HOST` in `~/git/trackky/deploy/.env` on the Pi, run `mise run pi:deploy`, and re-pin the certificate in the app.
 
 ## 4. Firewall (ufw)
 
@@ -53,7 +53,7 @@ sudo ufw enable
 sudo ufw status verbose
 ```
 
-To also restrict the published ports, set `BIND_ADDR` in `~/trackky/.env` to the Pi's LAN IP.
+To also restrict the published ports, set `BIND_ADDR` in `~/git/trackky/deploy/.env` to the Pi's LAN IP.
 
 ## 5. First-time setup and deploy (from the PC)
 
@@ -69,16 +69,19 @@ mise run pi:deploy
 
 1. checks over ssh that the Pi has docker, docker compose, zstd, rsync and curl. If something is
    missing it prints the `sudo apt install -y ...` command and stops; it never runs sudo itself;
-2. creates `$PI_DIR` (default `~/trackky`, mode 0700);
-3. settings file `$PI_DIR/.env`: keeps it if it exists; else **moves** an old
-   `~/git/trackky/deploy/.env` there (mode 600; the Docker volumes, so the database, are kept
-   because the compose project name stays `trackky`); else generates a new one with a random
-   32-byte `API_TOKEN` and Grafana password. It prints only key names, never values, and flags
+2. checks that `$PI_REPO/deploy` exists (`PI_REPO`, default `~/git/trackky`, is the one Pi setting: a git clone
+   of this repo on the Pi; the stack always runs from its `deploy/` folder). If not it stops: clone the repo there first;
+3. settings file `$PI_REPO/deploy/.env`: **an existing one is kept and never moved, copied or rewritten.** If it is
+   missing, setup stops and shows the path and two choices: `mise run pi:setup -- --generate-env` (fresh random
+   32-byte `API_TOKEN` and Grafana password, written without overwriting; a phone that is already set up needs the
+   new token) or create the file by hand. It prints only key names, never values, and flags
    keys trackky does not use any more (ignored). Read the token for the app with
-   `ssh user@<pi-ip> grep ^API_TOKEN= ~/trackky/.env`; the Grafana login is `admin` plus
-   `GRAFANA_ADMIN_PASSWORD`;
+   `ssh user@<pi-ip> grep ^API_TOKEN= ~/git/trackky/deploy/.env`; the Grafana login is `admin` plus
+   `GRAFANA_ADMIN_PASSWORD`. If the old layout's `~/trackky/.env` still exists, setup and deploy warn about it,
+   name both files and say which is used; the old one is never touched (copy it over by hand if it holds your
+   settings);
 4. creates an empty `release.env` (the deployed image tag lives there);
-5. installs the nightly backup timer as a systemd *user* unit that runs `$PI_DIR/trk backup`.
+5. installs the nightly backup timer as a systemd *user* unit that runs `$PI_REPO/deploy/trk backup`.
    If `systemctl --user` or `loginctl enable-linger` is refused it warns and prints the command.
    An old system-wide `trackky-backup.timer` is reported (disable it, or backups run twice).
 
@@ -87,15 +90,18 @@ mise run pi:deploy
 1. refuses a dirty working tree unless `--dirty` (the image tag then ends in `-dirty`);
    the tag is the short commit;
 2. runs `mise run server:test` and `mise run tools:test` (unless `--skip-tests`);
-3. checks `$PI_DIR/.env` exists on the Pi (else: run `pi:setup`);
+3. checks `$PI_REPO/deploy/.env` exists on the Pi (else: run `pi:setup`);
 4. builds `trackky-server:<tag>` and `trackky-grafana:<tag>` for `linux/arm64` with
    `docker buildx` (the Grafana image carries the dashboards, so the dashboard always matches
    the server it was deployed with);
 5. for each image: skips it if the Pi already has that image ID, else
    `docker save | zstd | ssh ... 'zstd -d | docker load'`;
 6. cross-compiles `trk` for arm64 and rsyncs the bundle (compose file, Caddyfile, systemd units,
-   `trk`) to `$PI_DIR`; `.env` and `release.env` are never overwritten;
-7. writes `TRACKKY_TAG=<tag>` to `$PI_DIR/release.env`, the previous value kept as `PREVIOUS_TAG`;
+   `trk`) into `$PI_REPO/deploy`; `.env` and `release.env` are never overwritten. The compose file, Caddyfile and
+   units are the tracked files of the checkout; if that leaves them different from the Pi's git state, deploy prints
+   one info line ("the Pi's checkout differs from the deployed files; `git pull` on the Pi to match"), not an error.
+   `deploy/release.env` and `deploy/trk` are git-ignored;
+7. writes `TRACKKY_TAG=<tag>` to `$PI_REPO/deploy/release.env`, the previous value kept as `PREVIOUS_TAG`;
 8. runs `docker compose up -d --remove-orphans` on the Pi (nothing is built or pulled);
 9. waits up to 120 s (`TRK_WAIT_SECONDS`) for the server container to be healthy and for Caddy
    to serve `/api/health`, then prints `compose ps`, the health JSON and the deployed tag.
@@ -119,7 +125,7 @@ Base images are pinned by digest; updating a digest is a reviewed change in
 Caddy uses its own internal CA (`tls internal`), so no browser or phone trusts it by default;
 the app pins the CA's root certificate instead. The easiest way to give the phone the server
 address, the API token and that pin in one step is a **setup link**, from the PC. The Pi is the source of
-truth: `trk` reads `TRACKKY_HOST`, `HTTPS_PORT` and `API_TOKEN` from `$PI_DIR/.env` over ssh (only those three
+truth: `trk` reads `TRACKKY_HOST`, `HTTPS_PORT` and `API_TOKEN` from `$PI_REPO/deploy/.env` over ssh (only those three
 keys plus the optional `TRACKKY_REMOTE_HOST`, nothing is written to disk) and takes the root fingerprint from the Pi too. The PC needs no `.env` for this.
 With `--env-file <path>` (after `--`, e.g. `mise run pi:qr -- --env-file x.env`) a local file is used instead; its
 token is not checked against the Pi's, so a stale file gives a link the server rejects. If the Pi's `.env` lacks
@@ -171,8 +177,8 @@ mise run pi:deploy -- --verbose        # print every external command (never sec
 
 Every sync carries an `X-Request-ID`; the app's Diagnostics screen shows it, the server logs
 it, echoes it in the response and error bodies, and stores it in the `sync_log` table. Find one
-request with `ssh user@<pi-ip> 'cd ~/trackky && docker compose --env-file .env --env-file release.env -f docker-compose.yml logs trackky-server' | grep <id>`.
-Log level: `LOG_LEVEL` in `~/trackky/.env`, then `mise run pi:deploy`.
+request with `ssh user@<pi-ip> 'cd ~/git/trackky/deploy && docker compose --env-file .env --env-file release.env -f docker-compose.yml logs trackky-server' | grep <id>`.
+Log level: `LOG_LEVEL` in `~/git/trackky/deploy/.env`, then `mise run pi:deploy`.
 
 Common problems:
 
@@ -194,22 +200,22 @@ backup at next boot) is installed by `pi:setup`:
 ```sh
 ssh user@<pi-ip>
 systemctl --user list-timers trackky-backup.timer
-~/trackky/trk backup --dir ~/trackky           # run one now; exit != 0 on failure
+~/git/trackky/deploy/trk backup --dir ~/git/trackky/deploy           # run one now; exit != 0 on failure
 journalctl --user -u trackky-backup.service -n 20
 ```
 
 The backups live on the same SD card/SSD as the data, so copy them elsewhere too:
 
 ```sh
-cd ~/trackky && docker compose --env-file .env --env-file release.env -f docker-compose.yml \
+cd ~/git/trackky/deploy && docker compose --env-file .env --env-file release.env -f docker-compose.yml \
   cp trackky-server:/backups ./backups-copy
 ```
 
 **Restore** (replaces the live database; stops the server briefly), on the Pi:
 
 ```sh
-~/trackky/trk restore --dir ~/trackky trackky-20261219T031500Z.db     # a name in the volume, or
-~/trackky/trk restore --dir ~/trackky /path/to/a-backup.db            # a file on the Pi
+~/git/trackky/deploy/trk restore --dir ~/git/trackky/deploy trackky-20261219T031500Z.db     # a name in the volume, or
+~/git/trackky/deploy/trk restore --dir ~/git/trackky/deploy /path/to/a-backup.db            # a file on the Pi
 ```
 
 It asks for confirmation (`--yes` skips it), stops `trackky-server`, copies the backup into the
@@ -243,7 +249,7 @@ only and uses the same token. No ports are forwarded and no Wi-Fi name or locati
    ```
 
 2. Install Tailscale on the phone and sign in to the same tailnet.
-3. On the Pi, add the address to `$PI_DIR/.env` (default `~/trackky/.env`):
+3. On the Pi, add the address to `$PI_REPO/deploy/.env` (default `~/git/trackky/deploy/.env`):
 
    ```sh
    TRACKKY_REMOTE_HOST=100.64.1.2    # or pi.tailnet-name.ts.net; empty or absent = no remote address
