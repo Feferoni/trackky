@@ -14,6 +14,82 @@ visualizes the data. Everything runs via docker-compose behind Caddy (TLS).
 - `docs/` API spec and task files, see [docs/tasks/](docs/tasks/)
 - `e2e/` Go end-to-end tests of the compose stack (build tag `e2e`); `scripts/` the pre-push hook
 
+## Setup: what goes where
+
+Three machines are involved. Almost everything is run **from the PC**, inside the git checkout. `trk` reaches the Pi
+over ssh and the phone over adb.
+
+| Machine | Directory | What lives there |
+|---|---|---|
+| **PC** | the git checkout, e.g. `/home/<you>/git/trackky` | The source code, the build tools (mise), ssh access to the Pi. Every `mise run …` below is run from here. |
+| **PC** | `/home/<you>/.config/trackky/` | The release signing key |
+| **Pi** | `/home/<pi-user>/trackky/` (`PI_DIR` in `mise.toml`) | The running stack: `.env`, `release.env`, `docker-compose.yml`, `Caddyfile`, `trk`. Docker runs it from here. The database is in a Docker volume. **The real secrets are here.** |
+| **Pi** | `/home/<pi-user>/git/trackky/` (`PI_REPO`), if you cloned the repo there earlier | Only the old checkout. Nothing uses it; `pi:setup` reads it once to move an old `deploy/.env` into `PI_DIR`. The Pi never builds. |
+| **Phone** | the app | The address, the token (encrypted) and the pinned CA |
+
+### Settings files
+
+| File | Machine | Needed for | Who writes it | Secrets? |
+|---|---|---|---|---|
+| `mise.local.toml` | PC, `<checkout>/mise.local.toml` | everything that talks to the Pi | **you**, once: copy `mise.local.toml.example` and set `PI_SSH` | no |
+| `.env` | Pi, `/home/<pi-user>/trackky/.env` | the stack on the Pi | `mise run pi:setup` generates it; **you** edit it for optional keys | **yes** (mode 600) |
+| `.env` | PC, `<checkout>/.env` | only a local test stack (`docker:up`) | `mise run env:gen` | yes, but a separate test token |
+| `release.properties` + `trackky-release.jks` | PC, `/home/<you>/.config/trackky/` | signing the release app | `mise run android:keystore`, once; **back both up** | **yes** |
+
+The Pi's `.env` is the source of truth for the server. `pi:qr` and `android:setup` read the token from there over ssh,
+so the PC never needs a copy. Never run `env:gen` to "fix" a Pi problem: it makes a new token that the phone and
+Pi don't know.
+
+### Keys in the Pi's `/home/<pi-user>/trackky/.env`
+
+| Key | Required | What to put there |
+|---|---|---|
+| `TRACKKY_HOST` | yes | The Pi's LAN IP, e.g. `192.168.1.250` (give it a DHCP reservation). Generated from `PI_SSH`. |
+| `API_TOKEN` | yes | Generated. The app gets it from the QR code. |
+| `GRAFANA_ADMIN_PASSWORD` | yes | Generated. Grafana login is `admin` with this password. Read it with `ssh <pi> grep GRAFANA /home/<pi-user>/trackky/.env`. |
+| `HTTPS_PORT` | no (443) | The port the phone and browser use, e.g. `1337`. |
+| `TRACKKY_HTTPS_SUFFIX` | no | Set to `:1337` when `HTTPS_PORT` isn't 443, so the http redirect lands on the right port. |
+| `HTTP_PORT` | no (80) | The port of the http→https redirect. |
+| `TRACKKY_REMOTE_HOST` | no | Remote access over Tailscale: the Pi's **MagicDNS name**, e.g. `raspberrypi.tail1234.ts.net`. Use the name, not the `100.x` IP: TLS needs a name. |
+| `BIND_ADDR` | no (`0.0.0.0`) | Set to the Pi's LAN IP to publish the ports on that interface only. |
+| `LOG_LEVEL` | no (`info`) | `debug`, `info`, `warn` or `error`. |
+| `TOMBSTONE_RETENTION_DAYS` | no (30) | How long deleted trackers and events are kept for sync before cleanup. |
+| `BACKUP_KEEP` | no (14) | How many nightly database backups to keep. |
+
+After editing it, run `mise run pi:deploy` from the PC so the stack picks the change up.
+
+### First-time setup, step by step
+
+| # | Where | Command | What it does |
+|---|---|---|---|
+| 1 | PC | `cp mise.local.toml.example mise.local.toml`, then set `PI_SSH = "user@192.168.1.250"` | Tells `trk` where the Pi is. Use an ssh key, not a password. |
+| 2 | PC | `mise trust && mise install` | Installs the pinned Go, Java and linters. |
+| 3 | PC | `mise run dev:doctor` | Checks Docker, the Android SDK, ssh to the Pi, and zstd and rsync. |
+| 4 | Pi | `sudo loginctl enable-linger $USER` | Lets the nightly backup timer run without a login. If it fails, run `sudo touch /var/lib/systemd/linger/$USER`. |
+| 5 | PC | `mise run pi:setup` | Creates `/home/<pi-user>/trackky/` and generates its `.env`, then installs the backup timer. |
+| 6 | Pi | `nano /home/<pi-user>/trackky/.env` | Optional keys only: `HTTPS_PORT`, `TRACKKY_HTTPS_SUFFIX`, `TRACKKY_REMOTE_HOST`. |
+| 7 | PC | `mise run pi:deploy` | Builds the arm64 images here, ships them, starts them and checks health. |
+| 8 | PC | `mise run pi:status` | Shows the release and container state, and a health line for each address. |
+| 9 | PC | `mise run android:keystore` | Creates the release signing key, once. Back up `/home/<you>/.config/trackky/` somewhere safe. |
+| 10 | PC | `mise run android:connect`, then `mise run android:install:release` | Pairs with the phone over wireless adb and installs the app. |
+| 11 | PC + phone | `mise run pi:qr`, then in the app **Settings → Sync → Scan QR code** | Sets the address, token and CA on the phone. Compare the fingerprint on screen with `mise run pi:ca`, then tap Confirm. |
+| 11b | PC | `mise run android:setup` | Same as step 11 but over adb, with no camera. |
+
+### Everyday commands
+
+| Want to… | Where | Command |
+|---|---|---|
+| ship a new server/Grafana version | PC | `mise run pi:deploy` (then `pi:rollback` if it misbehaves) |
+| see what runs on the Pi | PC | `mise run pi:status`, `mise run pi:logs [service]` |
+| update the app on the phone | PC | `mise run android:install:release` |
+| read the app's log live | PC | `mise run android:logs` |
+| re-pin after the CA changed | PC + phone | `mise run pi:ca` and compare it with Settings → Sync, or re-scan `pi:qr` |
+| run all tests | PC | `mise run test` (unit) or `mise run ci` (adds lint and docker e2e) |
+| open the dashboards | browser | `https://<TRACKKY_HOST>:<HTTPS_PORT>/`, login `admin` |
+
+Details, including backups and restore, Tailscale and troubleshooting, are in [docs/pi-setup.md](docs/pi-setup.md). The
+release app is covered in [docs/android-release.md](docs/android-release.md).
+
 ## Tasks
 
 ```
