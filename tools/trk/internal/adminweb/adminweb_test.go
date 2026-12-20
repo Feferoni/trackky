@@ -892,3 +892,36 @@ func TestPagesLinkIconsAndCSPAllowsManifest(t *testing.T) {
 		t.Error("dashboard lacks the icon links")
 	}
 }
+
+func TestLoginFormOffersPasswordSaving(t *testing.T) {
+	e := newEnv(t, hashFor(t, testPassword))
+	body := e.do("GET", Base+"/login", nil, "", nil).Body.String()
+	for _, want := range []string{
+		`name="username" type="text" autocomplete="username"`,
+		`name="password" type="password" autocomplete="current-password"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("login page lacks %s", want)
+		}
+	}
+	if strings.Contains(body, `autocomplete="off"`) {
+		t.Error("login page still has autocomplete=off")
+	}
+}
+
+func TestLoginIgnoresUsername(t *testing.T) {
+	e := newEnv(t, hashFor(t, testPassword))
+	for _, user := range []string{"admin", "someone-else"} {
+		f := e.loginForm("")
+		f.Set("username", user)
+		if w := e.do("POST", Base+"/login", f, "", nil); w.Code != http.StatusSeeOther {
+			t.Errorf("user %q, right password: %d", user, w.Code)
+		}
+		f = e.loginForm("")
+		f.Set("username", user)
+		f.Set("password", "wrong")
+		if w := e.do("POST", Base+"/login", f, "", nil); w.Code != 401 {
+			t.Errorf("user %q, wrong password: %d", user, w.Code)
+		}
+	}
+}

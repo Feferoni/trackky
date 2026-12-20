@@ -35,8 +35,10 @@ code{word-break:break-all;background:#eee;padding:.1rem .3rem}table{border-colla
 <code>cd ~/git/trackky/deploy &amp;&amp; read -rs P &amp;&amp; printf '%s\n' "$P" | ./trk pi agent admin-password --dir . ; unset P</code>
 and reload this page.</div>
 {{else}}
-<form method="post" action="{{.Base}}/login" autocomplete="off">
+<form method="post" action="{{.Base}}/login">
 <input type="hidden" name="csrf" value="{{.LoginToken}}">
+<label for="username">User</label>
+<input id="username" name="username" type="text" autocomplete="username" value="admin" readonly>
 <label for="password">Admin password</label>
 <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="1024" autofocus>
 <button type="submit">Sign in</button></form>{{end}}
@@ -83,7 +85,9 @@ and reload this page.</div>
 {{else if eq .Action "set_admin_password"}}
 <h2>Set the admin page password</h2>
 <div class="box warn">The page restarts and you sign in again with the new password.</div>
-<form method="post" action="{{.Base}}/do/set_admin_password" autocomplete="off"><input type="hidden" name="csrf" value="{{.CSRF}}">
+<form method="post" action="{{.Base}}/do/set_admin_password"><input type="hidden" name="csrf" value="{{.CSRF}}">
+<label for="username">User</label>
+<input id="username" name="username" type="text" autocomplete="username" value="admin" readonly>
 <label for="cur">Current password</label><input id="cur" name="current" type="password" autocomplete="current-password" required maxlength="1024">
 <label for="p1">New password (16 to 128 visible characters, no spaces, none of $ " ' \ # backtick)</label>
 <input id="p1" name="password" type="password" autocomplete="new-password" required minlength="16" maxlength="128">
