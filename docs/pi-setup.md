@@ -278,12 +278,17 @@ exit code. The Pi section needs ssh to the Pi, the phone section a phone attache
   string in tracked files), `pc.gitignore`, `pc.gradle.verification` (dependency hashes are checked), `pc.keystore`
   (WARN while there is none; then modes 600/700, EC P-256 or RSA of at least 3072 bits, valid for over 5 years).
 - **Pi:** `pc.ssh.key` (key login works), `pi.env.exists`, `pi.env.mode` (600, owned by the ssh user), `pi.env.keys`
-  (required keys, `API_TOKEN` is 64 hex, Grafana password at least 16 characters and not `admin`), `pi.ssh.password`,
+  (required keys, `API_TOKEN` is 64 hex, Grafana password at least 16 characters and not `admin`), `pi.ssh.password`
+  (asks sshd which methods it offers with a probe that sends no password: `BatchMode=yes`, `PreferredAuthentications=none`),
   `pi.ca.root` (valid over 1 year), `pi.ca.served` (`/trackky-ca.crt` is the root), `pi.tls.chain` (leaf verifies for
-  `TRACKKY_HOST` and `TRACKKY_REMOTE_HOST`, not expiring within 7 days), `pi.tls.version` (TLS 1.0/1.1 refused),
+  `TRACKKY_HOST` and `TRACKKY_REMOTE_HOST`; Caddy's leaf certificates last 12 hours and renew themselves, so FAIL only below 1 hour left), `pi.tls.version` (TLS 1.0/1.1 refused),
   `pi.http.redirect`, `pi.api.auth` (no token gives 401; one unauthenticated request only), `pi.containers`
   (non-root, read-only, `no-new-privileges`, caps dropped, only Caddy publishes ports, Grafana's database mount
-  read-only, images pinned by digest), `pi.backup` (timer enabled, linger on, last run under 48 hours ago),
+  read-only, images pinned by digest), `pi.backup` (timer enabled, linger on, last run succeeded and is under 48 hours old; a failure shows the last `trk:`
+  line, and FAIL if the systemd user manager lacks the `docker` group, see below),
   `pi.tailscale.funnel` (off).
+- **Backup troubleshooting:** if timer runs fail with `permission denied while trying to connect to the docker API`,
+  the systemd user manager started before you joined the `docker` group. On the Pi:
+  `sudo systemctl restart user@$(id -u).service   # or reboot`.
 - **Phone:** `phone.release.signer` (the installed release app is signed with the PC's release certificate),
   `phone.release.debuggable`, `phone.debug.installed` (WARN if the debug app is installed too).

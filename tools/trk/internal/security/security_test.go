@@ -3,10 +3,16 @@ package security
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
 	"errors"
+	"math/big"
+	"net"
 	"regexp"
 	"strings"
 	"testing"
@@ -73,13 +79,19 @@ func TestChecksByLevel(t *testing.T) {
 		{"short grafana", func(w *world) { w.keys = strings.Replace(w.keys, "GRAFANA 24 ok", "GRAFANA 8 ok", 1) }, "pi.env.keys", Fail},
 		{"grafana admin", func(w *world) { w.keys = strings.Replace(w.keys, "GRAFANA 24 ok", "GRAFANA 24 isadmin", 1) }, "pi.env.keys", Fail},
 		{"missing token", func(w *world) { w.keys = strings.Replace(w.keys, "TOKEN 64 hex\n", "", 1) }, "pi.env.keys", Fail},
-		{"password login", func(w *world) { w.sshd = "PasswordAuthentication yes\n" }, "pi.ssh.password", Warn},
-		{"password login default", func(w *world) { w.sshd = "Port 22\n" }, "pi.ssh.password", Warn},
-		{"sshd unreadable", func(w *world) { w.sshd = "" }, "pi.ssh.password", Warn},
+		{"probe: publickey only", func(w *world) { w.sshProbe = "Permission denied (publickey).\n" }, "pi.ssh.password", Pass},
+		{"probe: password offered", func(w *world) { w.sshProbe = "u@pi: Permission denied (publickey,password).\n" }, "pi.ssh.password", Warn},
+		{"probe: keyboard-interactive offered", func(w *world) { w.sshProbe = "Permission denied (publickey,keyboard-interactive).\n" }, "pi.ssh.password", Warn},
+		{"probe unparsable, config says no", func(w *world) { w.sshProbe = "banner exchange timeout\n" }, "pi.ssh.password", Pass},
+		{"probe unparsable, config says yes", func(w *world) { w.sshProbe, w.sshd = "x", "PasswordAuthentication yes\n" }, "pi.ssh.password", Warn},
+		{"probe unparsable, config default", func(w *world) { w.sshProbe, w.sshd = "x", "Port 22\n" }, "pi.ssh.password", Warn},
+		{"probe unparsable, config unreadable", func(w *world) { w.sshProbe, w.sshd = "x", "" }, "pi.ssh.password", Warn},
 		{"root expires in 18 months", func(w *world) { w.rootNotAfter = 550 * 24 * time.Hour }, "pi.ca.root", Warn},
 		{"root expires in 6 months", func(w *world) { w.rootNotAfter = 180 * 24 * time.Hour }, "pi.ca.root", Fail},
 		{"served CA differs", func(w *world) { w.servedCA = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n" }, "pi.ca.served", Fail},
-		{"leaf expires in 3 days", func(w *world) { w.leafNotAfter = 3 * 24 * time.Hour }, "pi.tls.chain", Fail},
+		{"leaf with 11 h left", func(w *world) { w.leafNotAfter = 11 * time.Hour }, "pi.tls.chain", Pass},
+		{"leaf with 30 min left", func(w *world) { w.leafNotAfter = 30 * time.Minute }, "pi.tls.chain", Fail},
+		{"leaf expired", func(w *world) { w.leafNotAfter = -time.Minute }, "pi.tls.chain", Fail},
 		{"remote name not on leaf", func(w *world) { w.leafNames = []string{"192.168.1.250"} }, "pi.tls.chain", Fail},
 		{"legacy TLS", func(w *world) { w.legacyTLS = true }, "pi.tls.version", Fail},
 		{"no redirect", func(w *world) { w.redirect = HTTPResponse{Status: 200} }, "pi.http.redirect", Warn},
@@ -111,8 +123,18 @@ func TestChecksByLevel(t *testing.T) {
 		}, "pi.containers", Fail},
 		{"dockerfile not pinned", func(w *world) { w.files["server/Dockerfile"] = "FROM golang:1.27-alpine\n" }, "pi.containers", Fail},
 		{"timer off", func(w *world) { w.backup = strings.Replace(w.backup, "enabled", "disabled", 1) }, "pi.backup", Warn},
+		{"manager lacks docker group", func(w *world) {
+			w.backup = strings.Replace(w.backup, "MGRGROUPS=Groups:\t1000 4 998", "MGRGROUPS=Groups:\t1000 4", 1)
+		}, "pi.backup", Fail},
+		{"user not in docker, manager neither", func(w *world) {
+			w.backup = strings.Replace(strings.Replace(w.backup, "MYGROUPS=1000 4 998", "MYGROUPS=1000 4", 1), "MGRGROUPS=Groups:\t1000 4 998", "MGRGROUPS=Groups:\t1000 4", 1)
+		}, "pi.backup", Pass},
+		{"timer never ran", func(w *world) {
+			w.backup = strings.Replace(w.backup, "ExecMainExitTimestamp=Sun 2026-12-20 03:15:00 UTC", "ExecMainExitTimestamp=", 1)
+		}, "pi.backup", Warn},
 		{"linger off", func(w *world) { w.backup = strings.Replace(w.backup, "Linger=yes", "Linger=no", 1) }, "pi.backup", Warn},
 		{"backup old", func(w *world) { w.backup = strings.Replace(w.backup, "2026-12-20", "2026-12-10", 1) }, "pi.backup", Warn},
+		{"backup failed", func(w *world) { w.backup = strings.Replace(w.backup, "Result=success", "Result=exit-code", 1) }, "pi.backup", Warn},
 		{"funnel on", func(w *world) {
 			w.funnel = "https://pi.tail1234.ts.net (Funnel on)\n|-- / proxy https://127.0.0.1:443\n"
 		}, "pi.tailscale.funnel", Fail},
@@ -314,7 +336,7 @@ func TestPiNotConfigured(t *testing.T) {
 
 func TestSummaryTextAndJSON(t *testing.T) {
 	w := newWorld(t)
-	w.sshd = "PasswordAuthentication yes\n"
+	w.sshProbe = "Permission denied (publickey,password).\n"
 	w.syncStatus = 200
 	_, rs := w.run("")
 	var text bytes.Buffer
@@ -375,4 +397,141 @@ func TestKeystoreFromEnvironment(t *testing.T) {
 	if strings.Contains(call.Cmd.String(), secretKeystore) {
 		t.Error("the keystore password is on keytool's command line")
 	}
+}
+
+func TestTLSChainMessages(t *testing.T) {
+	tests := []struct {
+		name     string
+		mutate   func(*world)
+		level    Level
+		contains string
+	}{
+		{"12 hour leaf, 11 h left", func(w *world) {}, Pass, "valid for 11 h more, renewed by Caddy"},
+		{"30 minutes left", func(w *world) { w.leafNotAfter = 30 * time.Minute }, Fail, "less than 1 hour left"},
+		{"expired", func(w *world) { w.leafNotAfter = -2 * time.Hour }, Fail, "does not verify"},
+		{"wrong root", func(w *world) { w.servedCA = "" }, Fail, "does not verify"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			tt.mutate(w)
+			c, _, n := w.build()
+			if tt.name == "wrong root" {
+				// the Pi serves a leaf that another CA signed
+				other, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+				otherTmpl := &x509.Certificate{SerialNumber: big.NewInt(9), Subject: pkix.Name{CommonName: "Other CA"}, NotBefore: testNow.Add(-time.Hour),
+					NotAfter: testNow.Add(24 * time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+				otherRoot := mkCert(t, otherTmpl, otherTmpl, &other.PublicKey, other)
+				leafKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+				w.leaf = mkCert(t, &x509.Certificate{SerialNumber: big.NewInt(10), Subject: pkix.Name{CommonName: "leaf"}, NotBefore: testNow.Add(-time.Hour),
+					NotAfter: testNow.Add(10 * time.Hour), IPAddresses: []net.IP{net.ParseIP("192.168.1.250")}, DNSNames: []string{w.remoteName},
+					ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}, otherRoot, &leafKey.PublicKey, other)
+			}
+			rs, err := c.Run(context.Background(), Pi)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = n
+			for _, r := range rs {
+				if r.ID == "pi.tls.chain" {
+					if r.Level != tt.level || !strings.Contains(r.Message, tt.contains) {
+						t.Errorf("%s: %s, want %s containing %q", r.Level, r.Message, tt.level, tt.contains)
+					}
+					return
+				}
+			}
+			t.Fatal("no pi.tls.chain result")
+		})
+	}
+}
+
+func TestSSHPasswordProbeNeverSendsAPassword(t *testing.T) {
+	w := newWorld(t)
+	c, f, _ := w.build()
+	c.SSH = "olle@pi.lan"
+	if _, err := c.Run(context.Background(), Pi); err != nil {
+		t.Fatal(err)
+	}
+	call, ok := f.Find("PreferredAuthentications=none")
+	if !ok {
+		t.Fatal("the probe did not run")
+	}
+	args := strings.Join(call.Cmd.Args, " ")
+	for _, want := range []string{"BatchMode=yes", "PreferredAuthentications=none", "ConnectTimeout=5", "olle@pi.lan true"} {
+		if !strings.Contains(args, want) {
+			t.Errorf("probe args %q lack %q", args, want)
+		}
+	}
+	if call.Cmd.Timeout <= 0 {
+		t.Error("the probe has no timeout")
+	}
+}
+
+func TestBackupReason(t *testing.T) {
+	failed := func(w *world, line string) {
+		w.backup = strings.Replace(w.backup, "Result=success", "Result=exit-code", 1)
+		w.backup = strings.Replace(w.backup, "REASON=", "REASON="+line, 1)
+	}
+	t.Run("docker.sock reason is shown", func(t *testing.T) {
+		w := newWorld(t)
+		failed(w, "Dec 20 03:15:01 pi trackky-backup[12]: trk: error: permission denied while trying to connect to the docker API at unix:///var/run/docker.sock")
+		m, _ := w.run(Pi)
+		r := m["pi.backup"]
+		if r.Level != Warn || !strings.Contains(r.Message, "the last backup run failed: trk: error: permission denied while trying to connect to the docker API at unix:///var/run/docker.sock") {
+			t.Errorf("%s: %s", r.Level, r.Message)
+		}
+		if strings.Contains(r.Message, "older than 48") {
+			t.Errorf("failure and age must be separate messages: %s", r.Message)
+		}
+	})
+	t.Run("long reason is cut", func(t *testing.T) {
+		w := newWorld(t)
+		failed(w, "trk: "+strings.Repeat("boom ", 100))
+		m, _ := w.run(Pi)
+		msg := m["pi.backup"].Message
+		reason := msg[strings.Index(msg, "trk:"):]
+		if n := len([]rune(reason)); n > 200 || strings.Contains(reason, "\n") {
+			t.Errorf("reason has %d chars: %q", n, reason)
+		}
+	})
+	t.Run("secrets in the reason are masked", func(t *testing.T) {
+		w := newWorld(t)
+		failed(w, "trk: login with "+strings.Join(allSecrets(), " ")+" password=hunter2 failed")
+		m, rs := w.run(Pi)
+		var text bytes.Buffer
+		WriteText(&text, rs)
+		for _, s := range append(allSecrets(), "hunter2") {
+			if strings.Contains(text.String(), s) {
+				t.Errorf("the report contains a secret (%d chars): %s", len(s), m["pi.backup"].Message)
+			}
+		}
+	})
+	t.Run("failed and old are separate", func(t *testing.T) {
+		w := newWorld(t)
+		failed(w, "trk: boom")
+		w.backup = strings.Replace(w.backup, "2026-12-20", "2026-12-17", 1)
+		m, _ := w.run(Pi)
+		msg := m["pi.backup"].Message
+		if !strings.Contains(msg, "the last backup run failed: trk: boom") || !strings.Contains(msg, "older than 48 hours") {
+			t.Errorf("%s", msg)
+		}
+	})
+	t.Run("never ran", func(t *testing.T) {
+		w := newWorld(t)
+		w.backup = strings.Replace(w.backup, "ExecMainExitTimestamp=Sun 2026-12-20 03:15:00 UTC", "ExecMainExitTimestamp=", 1)
+		m, _ := w.run(Pi)
+		if r := m["pi.backup"]; r.Level != Warn || !strings.Contains(r.Message, "never run") {
+			t.Errorf("%s: %s", r.Level, r.Message)
+		}
+	})
+	t.Run("manager without the docker group", func(t *testing.T) {
+		w := newWorld(t)
+		w.backup = strings.Replace(w.backup, "MGRGROUPS=Groups:\t1000 4 998", "MGRGROUPS=Groups:\t1000 4", 1)
+		m, _ := w.run(Pi)
+		r := m["pi.backup"]
+		if r.Level != Fail || !strings.Contains(r.Message, "the systemd user manager started before you joined the docker group, so timer backups can't reach Docker") ||
+			!strings.Contains(r.Hint, "sudo systemctl restart user@$(id -u).service   # or reboot") {
+			t.Errorf("%s: %s\n%s", r.Level, r.Message, r.Hint)
+		}
+	})
 }

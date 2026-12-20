@@ -78,6 +78,7 @@ type world struct {
 	leafNames    []string // names the leaf is valid for
 
 	stat, keys, sshd, inspect, backup, funnel string
+	sshProbe                                  string // what the no-auth ssh probe prints on stderr
 	sshOK                                     bool
 	redirect                                  HTTPResponse
 	syncStatus, healthStatus                  int
@@ -92,12 +93,15 @@ type world struct {
 	posts       int
 }
 
+const healthyBackup = "enabled\nLinger=yes\nResult=success\nExecMainExitTimestamp=Sun 2026-12-20 03:15:00 UTC\n" +
+	"REASON=\nDOCKERGID=998\nMYGROUPS=1000 4 998\nMGRGROUPS=Groups:\t1000 4 998\n"
+
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	w := &world{
 		t: t, repo: t.TempDir(), home: t.TempDir(), sdk: t.TempDir(),
 		propsMode: 0o600, dirMode: 0o700, jksMode: 0o600, keystoreValidity: 30 * 365 * 24 * time.Hour,
-		rootNotAfter: 8 * 365 * 24 * time.Hour, leafNotAfter: 60 * 24 * time.Hour, remoteName: "pi.tail1234.ts.net",
+		rootNotAfter: 8 * 365 * 24 * time.Hour, leafNotAfter: 11*time.Hour + 30*time.Minute, remoteName: "pi.tail1234.ts.net",
 		sshOK: true, syncStatus: 401, healthStatus: 200, phone: true, installedPath: "package:/data/app/se.trackky-1/base.apk",
 		redirect: HTTPResponse{Status: 308, Location: "https://192.168.1.250/"},
 		files: map[string]string{
@@ -105,11 +109,12 @@ func newWorld(t *testing.T) *world {
 			"server/Dockerfile":         "FROM --platform=$BUILDPLATFORM golang:1@sha256:aa AS build\nFROM scratch\nFROM build\nFROM base@sha256:bb\n",
 			"deploy/grafana/Dockerfile": "FROM grafana/grafana:13@sha256:cc\n",
 		},
-		stat:   "600 olle\nolle\n",
-		keys:   "VALUE TRACKKY_HOST 192.168.1.250\nTOKEN 64 hex\nGRAFANA 24 ok\nVALUE TRACKKY_REMOTE_HOST pi.tail1234.ts.net\nKEY LOG_LEVEL\n",
-		sshd:   "PasswordAuthentication no\n",
-		backup: "enabled\nLinger=yes\nResult=success\nExecMainExitTimestamp=Sun 2026-12-20 03:15:00 UTC\n",
-		funnel: "No serve config\n",
+		stat:     "600 olle\nolle\n",
+		keys:     "VALUE TRACKKY_HOST 192.168.1.250\nTOKEN 64 hex\nGRAFANA 24 ok\nVALUE TRACKKY_REMOTE_HOST pi.tail1234.ts.net\nKEY LOG_LEVEL\n",
+		sshd:     "PasswordAuthentication no\n",
+		backup:   healthyBackup,
+		sshProbe: "u@pi: Permission denied (publickey).\n",
+		funnel:   "No serve config\n",
 	}
 	w.leafNames = []string{"192.168.1.250", w.remoteName}
 	w.inspect = w.healthyInspect()
@@ -220,6 +225,7 @@ func (w *world) build() (*Checker, *runner.Fake, *fakeNet) {
 		f.On("keytool", runner.Result{Stdout: pemOf(w.releaseCert)})
 	}
 	if w.sshOK {
+		f.On("PreferredAuthentications=none", runner.Result{ExitCode: 255, Stderr: w.sshProbe})
 		f.On("u@pi true", runner.Result{})
 		f.On("stat -c", runner.Result{Stdout: w.stat})
 		f.On("awk '/^[A-Za-z_]", runner.Result{Stdout: w.keys})

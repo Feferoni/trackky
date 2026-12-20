@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"trackky/tools/trk/internal/envfile"
+	"trackky/tools/trk/internal/hint"
 	"trackky/tools/trk/internal/pi"
 	"trackky/tools/trk/internal/runner"
 )
@@ -202,9 +204,46 @@ func yesNo(b bool) string {
 
 // ---- sshd
 
+var sshDeniedRe = regexp.MustCompile(`Permission denied \(([^)]*)\)`)
+
+// sshPassword asks sshd which authentication methods it offers. The probe offers none (PreferredAuthentications=none)
+// and never asks for input (BatchMode=yes), so no password is sent: the refusal lists the methods the server accepts.
 func (c *Checker) sshPassword(ctx context.Context) Result {
 	const id = "pi.ssh.password"
 	h := c.piLine("sudoedit /etc/ssh/sshd_config.d/10-trackky.conf   # PasswordAuthentication no")
+	r, err := c.R.Run(ctx, runner.Cmd{Name: "ssh", Args: sshProbeArgs(c.SSH), Timeout: sshTimeout})
+	text := r.Stderr + "\n" + r.Stdout
+	var ee *runner.ExitError
+	if errors.As(err, &ee) {
+		text += "\n" + ee.Stderr
+	}
+	if m := sshDeniedRe.FindStringSubmatch(text); m != nil {
+		var methods []string
+		offersPassword := false
+		for _, v := range strings.Split(m[1], ",") {
+			v = strings.TrimSpace(v)
+			if v == "" {
+				continue
+			}
+			methods = append(methods, v)
+			offersPassword = offersPassword || v == "password" || v == "keyboard-interactive"
+		}
+		if offersPassword {
+			return res(Pi, id, Warn, "sshd allows password login (offered methods: "+strings.Join(methods, ", ")+")", h)
+		}
+		return pass(Pi, id, "sshd refuses password login (offered methods: "+strings.Join(methods, ", ")+")")
+	}
+	return c.sshPasswordFromConfig(ctx, h)
+}
+
+// sshProbeArgs are the arguments of the probe: no key, no password, never interactive.
+func sshProbeArgs(target string) []string {
+	return []string{"-o", "BatchMode=yes", "-o", "PreferredAuthentications=none", "-o", "ConnectTimeout=5", target, "true"}
+}
+
+// sshPasswordFromConfig is the fallback when the probe's answer cannot be parsed.
+func (c *Checker) sshPasswordFromConfig(ctx context.Context, h hint.Line) Result {
+	const id = "pi.ssh.password"
 	// Drop-ins are read first, and the first value of a keyword wins in sshd.
 	out, err := c.piRun(ctx, "cat /etc/ssh/sshd_config.d/*.conf /etc/ssh/sshd_config 2>/dev/null")
 	if err != nil || strings.TrimSpace(out) == "" {
@@ -283,7 +322,7 @@ func (c *Checker) tlsChain(ctx context.Context, e piEnv, root *x509.Certificate)
 		names = append(names, e.remote)
 	}
 	var problems []string
-	soonest := time.Time{}
+	var shortest time.Duration
 	for _, name := range names {
 		st, err := c.Net.Dial(ctx, e.https(), &tls.Config{ServerName: name, InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}) //nolint:gosec // verified below against the root
 		if err != nil || len(st.PeerCertificates) == 0 {
@@ -299,17 +338,21 @@ func (c *Checker) tlsChain(ctx context.Context, e piEnv, root *x509.Certificate)
 			problems = append(problems, "the certificate for "+name+" does not verify against Caddy's root")
 			continue
 		}
-		if leaf.NotAfter.Sub(c.now()) < 7*24*time.Hour {
-			problems = append(problems, "the certificate for "+name+" expires within 7 days")
+		// Caddy's internal leaf certificates last 12 hours and renew themselves at about two thirds of that,
+		// so only a leaf that is nearly out of time means renewal has stopped.
+		left := leaf.NotAfter.Sub(c.now())
+		if left < time.Hour {
+			problems = append(problems, "the certificate for "+name+" has less than 1 hour left, so Caddy's renewal has stopped")
+			continue
 		}
-		if soonest.IsZero() || leaf.NotAfter.Before(soonest) {
-			soonest = leaf.NotAfter
+		if shortest == 0 || left < shortest {
+			shortest = left
 		}
 	}
 	if len(problems) > 0 {
 		return res(Pi, id, Fail, strings.Join(problems, "; "), c.pcLine("mise run pi:status"), c.pcLine("mise run pi:deploy"))
 	}
-	return pass(Pi, id, fmt.Sprintf("the leaf certificate verifies for %s, expires %s", strings.Join(names, " and "), soonest.UTC().Format("2006-01-02")))
+	return pass(Pi, id, fmt.Sprintf("the leaf certificate verifies for %s, valid for %d h more, renewed by Caddy", strings.Join(names, " and "), int(shortest.Hours())))
 }
 
 func (c *Checker) tlsVersion(ctx context.Context, e piEnv) Result {
@@ -521,19 +564,70 @@ func (c *Checker) dockerfilePins() []string {
 
 var backupTimeRe = regexp.MustCompile(`^[A-Za-z]{3} (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) (\S+)$`)
 
+const maxReason = 200
+
+var secretAssignRe = regexp.MustCompile(`(?i)^[^=\s]*(pass|token|secret|key|auth)[^=\s]*=.+$`)
+
+// backupReason cuts the last "trk:" line of the service's status to one line of at most 200 characters and masks
+// anything that looks like a secret: key=value pairs for secret-like keys, and long words with a digit in them.
+func backupReason(line string) string {
+	i := strings.Index(line, "trk:")
+	if i < 0 {
+		return ""
+	}
+	words := strings.Fields(line[i:])
+	for k, w := range words {
+		switch {
+		case secretAssignRe.MatchString(w):
+			words[k] = w[:strings.Index(w, "=")+1] + "***"
+		case len(w) >= 20 && !strings.Contains(w, "/") && strings.ContainsAny(w, "0123456789"):
+			words[k] = "***"
+		}
+	}
+	out := strings.Map(func(r rune) rune {
+		if r < ' ' || r == 0x7f {
+			return -1
+		}
+		return r
+	}, strings.Join(words, " "))
+	if r := []rune(out); len(r) > maxReason {
+		out = string(r[:maxReason-3]) + "..."
+	}
+	return out
+}
+
+// hasGID reports whether the space separated list of gids contains gid.
+func hasGID(list, gid string) bool {
+	for _, g := range strings.Fields(list) {
+		if g == gid {
+			return true
+		}
+	}
+	return false
+}
+
 func (c *Checker) backup(ctx context.Context) Result {
 	const id = "pi.backup"
 	h := c.pcLine("mise run pi:setup")
 	const rt = `export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"; `
+	// The last lines: why the last run failed, and the docker group as the ssh session, and the systemd user manager,
+	// see it (a manager that started before the user joined the group keeps the old groups until it restarts).
 	out, err := c.piRun(ctx, rt+`LC_ALL=C systemctl --user is-enabled trackky-backup.timer; `+
 		`LC_ALL=C loginctl show-user $(id -un) -p Linger; `+
-		`LC_ALL=C systemctl --user show trackky-backup.service -p Result -p ExecMainExitTimestamp`)
+		`LC_ALL=C systemctl --user show trackky-backup.service -p Result -p ExecMainExitTimestamp; `+
+		`echo "REASON=$(LC_ALL=C systemctl --user status trackky-backup.service --no-pager -n 20 2>&1 | grep 'trk:' | tail -n 1)"; `+
+		`echo "DOCKERGID=$(getent group docker | cut -d: -f3)"; `+
+		`echo "MYGROUPS=$(id -G)"; `+
+		`echo "MGRGROUPS=$(grep '^Groups:' /proc/$(systemctl show user@$(id -u).service -p MainPID --value)/status 2>/dev/null)"`)
 	lines := strings.Split(out, "\n")
 	if err != nil && len(lines) < 2 {
 		return res(Pi, id, Warn, "cannot read the backup timer ("+why(err)+")", h)
 	}
 	var problems []string
-	enabled, linger, result, stamp := false, false, "", ""
+	var hints []hint.Line
+	level := Warn
+	enabled, linger, result, stamp, reason := false, false, "", "", ""
+	dockerGID, myGroups, mgrGroups, mgrKnown := "", "", "", false
 	for _, l := range lines {
 		l = strings.TrimSpace(l)
 		switch {
@@ -545,6 +639,14 @@ func (c *Checker) backup(ctx context.Context) Result {
 			result = strings.TrimPrefix(l, "Result=")
 		case strings.HasPrefix(l, "ExecMainExitTimestamp="):
 			stamp = strings.TrimPrefix(l, "ExecMainExitTimestamp=")
+		case strings.HasPrefix(l, "REASON="):
+			reason = backupReason(strings.TrimPrefix(l, "REASON="))
+		case strings.HasPrefix(l, "DOCKERGID="):
+			dockerGID = strings.TrimSpace(strings.TrimPrefix(l, "DOCKERGID="))
+		case strings.HasPrefix(l, "MYGROUPS="):
+			myGroups = strings.TrimPrefix(l, "MYGROUPS=")
+		case strings.HasPrefix(l, "MGRGROUPS=Groups:"):
+			mgrGroups, mgrKnown = strings.TrimPrefix(l, "MGRGROUPS=Groups:"), true
 		}
 	}
 	if !enabled {
@@ -552,21 +654,34 @@ func (c *Checker) backup(ctx context.Context) Result {
 	}
 	if !linger {
 		problems = append(problems, "linger is off, so the timer stops when nobody is logged in")
+		hints = append(hints, c.piLine("loginctl enable-linger $(id -un)"))
+	}
+	if dockerGID != "" && mgrKnown && hasGID(myGroups, dockerGID) && !hasGID(mgrGroups, dockerGID) {
+		level = Fail
+		problems = append(problems, "the systemd user manager started before you joined the docker group, so timer backups can't reach Docker")
+		hints = append([]hint.Line{c.piLine("sudo systemctl restart user@$(id -u).service   # or reboot")}, hints...)
 	}
 	age := "no backup run recorded"
 	if m := backupTimeRe.FindStringSubmatch(stamp); m != nil {
 		if t, perr := time.ParseInLocation("2006-01-02 15:04:05", m[1], time.UTC); perr == nil {
 			d := c.now().Sub(t)
 			age = fmt.Sprintf("last backup run %d h ago", int(d.Hours()))
-			if d > 48*time.Hour || result != "success" {
-				problems = append(problems, "the newest backup is older than 48 hours or its last run failed")
+			if result != "success" {
+				msg := "the last backup run failed"
+				if reason != "" {
+					msg += ": " + reason
+				}
+				problems = append(problems, msg)
+			}
+			if d > 48*time.Hour {
+				problems = append(problems, fmt.Sprintf("the newest backup is older than 48 hours (%d h ago)", int(d.Hours())))
 			}
 		}
 	} else {
 		problems = append(problems, "the backup service has never run")
 	}
 	if len(problems) > 0 {
-		return res(Pi, id, Warn, strings.Join(problems, "; "), h, c.piLine("loginctl enable-linger $(id -un)"))
+		return res(Pi, id, level, strings.Join(problems, "; "), append([]hint.Line{h}, hints...)...)
 	}
 	return pass(Pi, id, "backup timer enabled, linger on, "+age)
 }
