@@ -32,7 +32,7 @@ over ssh and the phone over adb.
 | File | Machine | Needed for | Who writes it | Secrets? |
 |---|---|---|---|---|
 | `mise.local.toml` | PC, `<checkout>/mise.local.toml` | everything that talks to the Pi | **you**, once: copy `mise.local.toml.example` and set `PI_SSH` | no |
-| `.env` | Pi, `/home/<pi-user>/trackky/.env` | the stack on the Pi | `mise run pi:setup` generates it; **you** edit it for optional keys | **yes** (mode 600) |
+| `.env` | Pi, `/home/<pi-user>/trackky/.env` (hidden: `ls -a`) | the stack on the Pi | `mise run pi:setup` generates it; **you** edit it for optional keys | **yes** (mode 600) |
 | `.env` | PC, `<checkout>/.env` | only a local test stack (`docker:up`) | `mise run env:gen` | yes, but a separate test token |
 | `release.properties` + `trackky-release.jks` | PC, `/home/<you>/.config/trackky/` | signing the release app | `mise run android:keystore`, once; **back both up** | **yes** |
 
@@ -67,7 +67,7 @@ After editing it, run `mise run pi:deploy` from the PC so the stack picks the ch
 | 3 | PC | `mise run dev:doctor` | Checks Docker, the Android SDK, ssh to the Pi, and zstd and rsync. |
 | 4 | Pi | `sudo loginctl enable-linger $USER` | Lets the nightly backup timer run without a login. If it fails, run `sudo touch /var/lib/systemd/linger/$USER`. |
 | 5 | PC | `mise run pi:setup` | Creates `/home/<pi-user>/trackky/` and generates its `.env`, then installs the backup timer. |
-| 6 | Pi | `nano /home/<pi-user>/trackky/.env` | Optional keys only: `HTTPS_PORT`, `TRACKKY_HTTPS_SUFFIX`, `TRACKKY_REMOTE_HOST`. |
+| 6 | Pi | `$EDITOR /home/<pi-user>/trackky/.env` | Optional keys only: `HTTPS_PORT`, `TRACKKY_HTTPS_SUFFIX`, `TRACKKY_REMOTE_HOST`. |
 | 7 | PC | `mise run pi:deploy` | Builds the arm64 images here, ships them, starts them and checks health. |
 | 8 | PC | `mise run pi:status` | Shows the release and container state, and a health line for each address. |
 | 9 | PC | `mise run android:keystore` | Creates the release signing key, once. Back up `/home/<you>/.config/trackky/` somewhere safe. |
