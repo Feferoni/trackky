@@ -77,9 +77,7 @@ mise run pi:deploy
    new token) or create the file by hand. It prints only key names, never values, and flags
    keys trackky does not use any more (ignored). Read the token for the app with
    `ssh user@<pi-ip> grep ^API_TOKEN= ~/git/trackky/deploy/.env`; the Grafana login is `admin` plus
-   `GRAFANA_ADMIN_PASSWORD`. If the old layout's `~/trackky/.env` still exists, setup and deploy warn about it,
-   name both files and say which is used; the old one is never touched (copy it over by hand if it holds your
-   settings);
+   `GRAFANA_ADMIN_PASSWORD`;
 4. creates an empty `release.env` (the deployed image tag lives there);
 5. installs the nightly backup timer as a systemd *user* unit that runs `$PI_REPO/deploy/trk backup`.
    If `systemctl --user` or `loginctl enable-linger` is refused it warns and prints the command.

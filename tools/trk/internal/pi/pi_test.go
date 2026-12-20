@@ -484,7 +484,6 @@ const stack = "~/git/trackky/deploy"
 func TestSetupKeepsExistingEnvUntouched(t *testing.T) {
 	e := newEnv(t)
 	setupFake(e)
-	e.fake.Fail("test -f ~/trackky/.env", 1, "")
 	if err := e.cfg.Setup(context.Background()); err != nil {
 		t.Fatalf("%v\n%s", err, e.out)
 	}
@@ -683,42 +682,13 @@ func TestSetupGenerateEnvNeverOverwrites(t *testing.T) {
 	}
 }
 
-func TestOldLayoutWarnedOnceByNameAndNeverTouched(t *testing.T) {
-	e := newEnv(t)
-	setupFake(e)
-	if err := e.cfg.Setup(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	out := e.out.String()
-	if strings.Count(out, "old settings file ~/trackky/.env") != 1 || !strings.Contains(out, "uses "+stack+"/.env") {
-		t.Errorf("warning wrong:\n%s", out)
-	}
-	for _, l := range e.sshCalls() {
-		if strings.Contains(l, "~/trackky/") && !strings.Contains(l, "test -f ~/trackky/.env") {
-			t.Errorf("touched the old layout: %s", l)
-		}
-	}
-	e = newEnv(t)
-	setupFake(e)
-	e.fake.Fail("test -f ~/trackky/.env", 1, "")
-	if err := e.cfg.Setup(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(e.out.String(), "old settings file") {
-		t.Error("warned although there is no old file")
-	}
-}
-
-func TestDeployWarnsAboutOldLayoutAndNotesCheckoutDiffers(t *testing.T) {
+func TestDeployNotesCheckoutDiffers(t *testing.T) {
 	e := newEnv(t)
 	e.fake.On("status --porcelain --untracked-files=no deploy/", runner.Result{Stdout: " M deploy/docker-compose.yml\n"})
 	if err := e.cfg.Deploy(context.Background(), DeployOpts{Dirty: true, SkipTests: true}); err != nil {
 		t.Fatalf("%v\n%s", err, e.out)
 	}
 	out := e.out.String()
-	if strings.Count(out, "old settings file") != 1 {
-		t.Errorf("old-layout warning count:\n%s", out)
-	}
 	if !strings.Contains(out, "the Pi's checkout differs from the deployed files; `git pull` on the Pi to match") {
 		t.Errorf("no checkout-differs line:\n%s", out)
 	}
@@ -729,11 +699,10 @@ func TestDeployWarnsAboutOldLayoutAndNotesCheckoutDiffers(t *testing.T) {
 
 func TestDeployQuietWhenCheckoutMatches(t *testing.T) {
 	e := newEnv(t)
-	e.fake.Fail("test -f ~/trackky/.env", 1, "")
 	if err := e.cfg.Deploy(context.Background(), DeployOpts{Dirty: true, SkipTests: true}); err != nil {
 		t.Fatalf("%v\n%s", err, e.out)
 	}
-	if strings.Contains(e.out.String(), "differs") || strings.Contains(e.out.String(), "old settings file") {
+	if strings.Contains(e.out.String(), "differs") {
 		t.Errorf("unexpected note:\n%s", e.out)
 	}
 }
@@ -748,7 +717,20 @@ func TestEveryRemoteCommandUsesTheDeployFolder(t *testing.T) {
 		t.Errorf("rsync target: %s", rs.Text)
 	}
 	for _, l := range e.sshCalls() {
-		if strings.Contains(l, "~/trackky") && !strings.Contains(l, "test -f ~/trackky/.env") {
+		if strings.Contains(l, "~/"+"trackky/") {
+			t.Errorf("command outside the deploy folder: %s", l)
+		}
+	}
+}
+
+func TestSetupNeverLooksAtTheOldFolder(t *testing.T) {
+	e := newEnv(t)
+	setupFake(e)
+	if err := e.cfg.Setup(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range e.sshCalls() {
+		if strings.Contains(l, "~/"+"trackky/") {
 			t.Errorf("command outside the deploy folder: %s", l)
 		}
 	}

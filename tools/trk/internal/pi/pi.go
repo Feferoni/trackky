@@ -41,8 +41,6 @@ type Config struct {
 	Sleep func(time.Duration)
 	Now   func() time.Time
 	Rand  io.Reader
-
-	legacyWarned bool
 }
 
 var pathRe = regexp.MustCompile(`^[A-Za-z0-9@._:/~-]+$`)
@@ -77,9 +75,6 @@ func sshArgs(target, script string) []string {
 // stackDir is where the stack runs on the Pi: the deploy folder of the checkout. .env, release.env,
 // docker-compose.yml and the Caddyfile live here and nowhere else.
 func (c *Config) stackDir() string { return c.PiRepo + "/deploy" }
-
-// legacyEnv is where tasks 027a to 033 kept the settings. It is only ever looked at, never touched.
-const legacyEnv = "~/trackky/.env"
 
 func (c *Config) compose(args string) string {
 	return fmt.Sprintf("cd %s && docker compose --env-file .env --env-file release.env -f docker-compose.yml %s", c.stackDir(), args)
@@ -180,12 +175,10 @@ func (c *Config) Deploy(ctx context.Context, o DeployOpts) error {
 		if _, err := c.ssh(ctx, fmt.Sprintf("test -f %s/.env", c.stackDir()), nil); err != nil {
 			var ee *runner.ExitError
 			if errors.As(err, &ee) && ee.Code == 1 {
-				c.warnLegacyEnv(ctx)
 				return fmt.Errorf("%s/.env does not exist on the Pi: run `mise run pi:setup` first", c.stackDir())
 			}
 			return fmt.Errorf("cannot reach the Pi over ssh (%s): %w", c.SSH, err)
 		}
-		c.warnLegacyEnv(ctx)
 		return nil
 	}); err != nil {
 		return err
@@ -228,20 +221,6 @@ func (c *Config) noteCheckoutDiffers(ctx context.Context) {
 		return
 	}
 	c.UI.Infof("the Pi's checkout differs from the deployed files; `git pull` on the Pi to match")
-}
-
-// warnLegacyEnv warns once per run when the old layout's ~/trackky/.env is still on the Pi. It names
-// both files and never touches the old one.
-func (c *Config) warnLegacyEnv(ctx context.Context) {
-	if c.legacyWarned {
-		return
-	}
-	if _, err := c.ssh(ctx, "test -f "+legacyEnv, nil); err != nil {
-		return
-	}
-	c.legacyWarned = true
-	c.UI.Warnf("old settings file %s found on the Pi; it is NOT used and not touched. The stack uses %s/.env", legacyEnv, c.stackDir())
-	c.UI.Warnf("if the old one holds your real settings, copy it over by hand: cp -n %s %s/.env", legacyEnv, c.stackDir())
 }
 
 func (c *Config) runTask(ctx context.Context, task string) error {
@@ -590,7 +569,6 @@ func (c *Config) Setup(ctx context.Context) error {
 		if _, err := c.ssh(ctx, fmt.Sprintf("test -d %s", c.stackDir()), nil); err != nil {
 			return fmt.Errorf("%s does not exist on the Pi: clone the repo to %s on the Pi first", c.stackDir(), c.PiRepo)
 		}
-		c.warnLegacyEnv(ctx)
 		return nil
 	}); err != nil {
 		return err

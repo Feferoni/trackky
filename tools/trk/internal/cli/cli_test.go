@@ -125,7 +125,7 @@ func TestPiDefaultsRepoToHomeGitTrackky(t *testing.T) {
 func TestPiDirIsAnError(t *testing.T) {
 	c := newCLI(t)
 	c.vars["PI_SSH"] = "u@pi"
-	c.vars["PI_DIR"] = "~/trackky"
+	c.vars["PI_DIR"] = "~/old-dir"
 	for _, sub := range [][]string{{"pi", "status"}, {"pi", "setup"}, {"pi", "deploy"}} {
 		if got := c.run(sub...); got != ExitFailure {
 			t.Errorf("%v: exit %d", sub, got)
