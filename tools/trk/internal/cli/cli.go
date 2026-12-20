@@ -54,6 +54,7 @@ Where it acts, what it does:
   pi ca                               SHA-256 fingerprint and expiry of Caddy's root CA (compare with the phone)
   pi qr [--show-link]                 QR code that sets the phone up (address, token, CA from the Pi's .env); the link only with --show-link
   pi setup [--generate-env] [--host H] first-time Pi setup (idempotent): checks, .env (kept; created only with --generate-env), backup timer
+  pi agent [--dir D] | pi agent admin-password  the Pi admin helper (runs on the Pi, as a user service); admin-password reads a new admin page password from stdin
   env gen [--force] [--out F]         write .env with fresh secrets (never printed)
   backup | restore [--yes] <file>     database backup / restore in the compose stack (runs on the Pi too)
   docker build | build-pi | up | down | logs [service]
@@ -251,9 +252,12 @@ func (e *Env) piConfig(host string, generateEnv bool) (*pi.Config, error) {
 
 func runPi(ctx context.Context, args []string, env *Env) error {
 	if len(args) == 0 {
-		return usagef("pi: missing command (deploy, rollback, status, logs, ca, qr, setup)")
+		return usagef("pi: missing command (deploy, rollback, status, logs, ca, qr, setup, agent)")
 	}
 	sub, rest := args[0], args[1:]
+	if sub == "agent" { // runs on the Pi itself, no ssh
+		return runAgent(ctx, rest, env)
+	}
 	fs := flag.NewFlagSet("pi "+sub, flag.ContinueOnError)
 	var (
 		dirty, skipTests bool

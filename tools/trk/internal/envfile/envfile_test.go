@@ -215,3 +215,35 @@ func TestRemoteHostIsOptionalAndDocumented(t *testing.T) {
 		t.Errorf("remote host reported missing: %v", rep.Missing)
 	}
 }
+
+func TestSet(t *testing.T) {
+	tests := []struct {
+		name, in string
+		upd      map[string]string
+		want     string
+	}{
+		{"replace keeps comments and order", "# c\nA=1\nB=2\n", map[string]string{"A": "9"}, "# c\nA=9\nB=2\n"},
+		{"append missing", "A=1\n", map[string]string{"B": "2"}, "A=1\nB=2\n"},
+		{"append after missing newline", "A=1", map[string]string{"B": "2"}, "A=1\nB=2\n"},
+		{"empty file", "", map[string]string{"B": "2"}, "B=2\n"},
+		{"export prefix kept", "export A=1\n", map[string]string{"A": "2"}, "export A=2\n"},
+		{"commented key is not replaced", "# A=1\n", map[string]string{"A": "2"}, "# A=1\nA=2\n"},
+		{"empty value", "A=1\n", map[string]string{"A": ""}, "A=\n"},
+		{"several, appended sorted", "A=1\n", map[string]string{"Z": "z", "B": "b"}, "A=1\nB=b\nZ=z\n"},
+		{"only the first duplicate", "A=1\nA=2\n", map[string]string{"A": "3"}, "A=3\nA=2\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := Set(tt.in, tt.upd); got != tt.want {
+				t.Errorf("Set = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAdminPasswordHashKeyIsOptional(t *testing.T) {
+	k, ok := Lookup("ADMIN_PASSWORD_HASH")
+	if !ok || k.Required || k.Default != "" {
+		t.Fatalf("key = %+v, found %v", k, ok)
+	}
+}

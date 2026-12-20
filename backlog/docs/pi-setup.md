@@ -297,3 +297,61 @@ exit code. The Pi section needs ssh to the Pi, the phone section a phone attache
   `sudo systemctl restart user@$(id -u).service   # or reboot`.
 - **Phone:** `phone.release.signer` (the installed release app is signed with the PC's release certificate),
   `phone.release.debuggable`, `phone.debug.installed` (WARN if the debug app is installed too).
+
+## 12. Admin helper (applies the admin page's requests)
+
+The admin web page (next card, TASK-058) runs in a hardened container with no Docker socket and no `.env`. It can only
+drop a small request file into a spool directory. The **admin helper** is the one part that has Docker and `.env`
+power. It runs on the Pi as a **systemd user unit** (`trackky-admin-agent.service`, outside Docker, same user as the
+backup timer) and does only a fixed list of actions. `mise run pi:setup` installs and enables the unit and creates the
+directories; `mise run pi:deploy` ships the arm64 `trk` binary it runs and restarts the unit. The helper polls the
+spool every 2 seconds (not a systemd path unit: the same process also owns the 2-minute revert timer).
+
+```
+trk pi agent --dir ~/git/trackky/deploy        # what the unit runs (JSON logs on stderr: journalctl --user -u trackky-admin-agent)
+trk pi agent admin-password --dir <deploy dir>  # reads a new admin page password from stdin; first password and recovery over ssh
+```
+
+First admin password, or recovery when it is lost (on the Pi; the password is not shown or logged):
+
+```
+cd ~/git/trackky/deploy && read -rs P && printf '%s\n' "$P" | ./trk pi agent admin-password --dir . ; unset P
+```
+
+**Spool layout** (under `$PI_REPO/deploy`, all owned by the helper's user; directories 0700, files 0600):
+
+| Path | Who writes | Content |
+| --- | --- | --- |
+| `admin-spool/requests/<uuid>.json` | the admin page | one request; write `<uuid>.json.tmp`, then rename. Deleted by the helper as soon as it is read |
+| `admin-spool/results/<uuid>.json` | the helper | one result per request, never a secret |
+| `admin-spool/link/setup-link.json` | the helper | setup data for the QR code (**contains the API token**) |
+| `admin-state/pending.json`, `admin-state/seen.log` | the helper | an unconfirmed change; ids already handled (replay protection). Not mounted into the page |
+| `env-backups/.env.<UTC time>.bak` | the helper | a dated copy of `.env` before every change (mode 0600, newest 30 kept) |
+
+The page container must run as the helper's uid (compose `user: "<uid>:<gid>"`, e.g. from `id -u`) so it can write
+`requests/` and read `results/` and `link/`; mount `results/` and `link/` read-only. Nothing else is mounted.
+
+**Request** (at most 16 KiB, strict JSON, unknown fields rejected): `{"id": "<lowercase uuid = file name>", "action": "...", "args": {...}}`.
+**Result**: `{"id", "action", "status", "code", "message", "data"?, "finished_at"}`. `status` is `ok`, `error`, `rejected`,
+`pending_confirm`, `confirmed`, `reverted` or `revert_failed`; `code` is stable (`ok`, `bad_request`, `unknown_action`,
+`too_large`, `unreadable`, `replayed`, `bad_args`, `change_pending`, `nothing_pending`, `expired`, `env_missing`,
+`env_unreadable`, `backup_failed`, `env_write_failed`, `docker_failed`, `grafana_failed`, `publish_failed`, `state_failed`).
+Malformed, unknown, oversized and replayed requests get a result (a replay keeps the first result) and a log line, and
+run nothing.
+
+| `action` | `args` | Does |
+| --- | --- | --- |
+| `status` | none | container states and health, release tag, any pending change |
+| `restart` | `{"service": "caddy" \| "trackky-server" \| "grafana" \| "trackky-admin"}` or none for all | `docker compose restart` |
+| `regen_token` | none | new `API_TOKEN` (32 random bytes), recreates the stack, refreshes the setup link. The phone must scan again; the page reads the new token from `setup-link.json` |
+| `set_grafana_password` | `{"password"}` | `.env` and Grafana's own database (`grafana cli admin reset-admin-password --password-from-stdin`; Grafana ignores the env var after its first start) |
+| `set_admin_password` | `{"password"}` | stores `ADMIN_PASSWORD_HASH` (`pbkdf2-sha256:<iterations>:<salt>:<hash>`, no `$`, so compose does not interpolate it) and recreates the stack |
+| `set_ports` | any of `https_port`, `http_port`, `bind_addr`, `host`, `remote_host` | validated (ports 1-65535 and different, `bind_addr` an IP, hosts host names or IPs), applied, then **reverted after 2 minutes unless confirmed** |
+| `confirm` | none | keeps the pending change |
+| `publish_setup_link` | none | rewrites `setup-link.json` from `.env` and Caddy's root CA |
+
+Passwords are 16 to 128 visible ASCII characters without spaces and without `$ " ' \ # ` `. Every change to `.env`
+first writes a dated backup; if the backup cannot be written, nothing changes. While a ports/hosts change waits for
+confirmation, other changes are refused (a revert would undo them). The pending change is on disk, so a helper restart
+(or reboot) does not lose the timer; a revert whose restart fails is retried every 30 seconds. To undo by hand, copy the
+newest `env-backups/.env.*.bak` over `.env` (keep mode 600) and run `docker compose up -d` in the deploy directory.

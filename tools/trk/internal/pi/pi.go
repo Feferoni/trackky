@@ -244,8 +244,16 @@ func (c *Config) Deploy(ctx context.Context, o DeployOpts) error {
 	if err := c.startAndVerify(ctx, info.Tag); err != nil {
 		return err
 	}
+	c.restartAgent(ctx)
 	c.noteCheckoutDiffers(ctx)
 	return nil
+}
+
+// restartAgent (re)starts the admin helper on the new binary. A problem is a warning: the stack is healthy.
+func (c *Config) restartAgent(ctx context.Context) {
+	if _, err := c.ssh(ctx, restartAgent, nil); err != nil {
+		c.UI.Warnf("could not restart the admin helper (is it installed? run pi:setup): %v", err)
+	}
 }
 
 // noteCheckoutDiffers prints one info line when the deploy overwrote tracked files of the Pi's
@@ -751,7 +759,16 @@ func RenderUnit(template, absDir string) (string, error) {
 	return strings.ReplaceAll(template, "@STACK_DIR@", absDir), nil
 }
 
-var unitFiles = []string{"trackky-backup.service", "trackky-backup.timer"}
+var unitFiles = []string{"trackky-backup.service", "trackky-backup.timer", agentUnit}
+
+// agentUnit is the Pi admin helper's service unit (see internal/agent).
+const agentUnit = "trackky-admin-agent.service"
+
+// agentSystemctl enables the helper at login. It is started by pi:deploy, which ships the binary it runs.
+const agentSystemctl = xdgRuntimeDir + "systemctl --user enable " + agentUnit
+
+// restartAgent restarts the helper so it runs the binary that was just shipped.
+const restartAgent = xdgRuntimeDir + "systemctl --user restart " + agentUnit
 
 func (c *Config) installTimer(ctx context.Context) error {
 	res, err := c.ssh(ctx, fmt.Sprintf("cd %s && pwd", c.stackDir()), nil)
@@ -786,6 +803,15 @@ func (c *Config) installTimer(ctx context.Context) error {
 		c.UI.Warnf("to enable it by hand, run:\n%s", hint.Format(lines...))
 	} else {
 		c.UI.Infof("backup timer installed (user unit, nightly 03:15; runs %s/trk backup)", absDir)
+	}
+	if _, err := c.ssh(ctx, fmt.Sprintf("cd %s && umask 077 && mkdir -p admin-spool/requests admin-spool/results admin-spool/link admin-state env-backups", c.stackDir()), nil); err != nil {
+		return err
+	}
+	if _, err := c.ssh(ctx, agentSystemctl, nil); err != nil {
+		c.UI.Warnf("could not enable the admin helper (no user systemd session over ssh?): %v", err)
+		c.UI.Warnf("to enable it by hand, run:\n%s", hint.Format(c.piLine(agentSystemctl)))
+	} else {
+		c.UI.Infof("admin helper installed (user unit %s; pi:deploy starts it)", agentUnit)
 	}
 	if _, err := c.ssh(ctx, `loginctl enable-linger "$USER"`, nil); err != nil {
 		c.UI.Warnf("could not enable lingering, so the timer only runs while you are logged in. To fix that, run:\n%s", hint.Format(c.piLine("sudo loginctl enable-linger $USER")))

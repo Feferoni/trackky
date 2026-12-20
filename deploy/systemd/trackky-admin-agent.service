@@ -1,0 +1,17 @@
+[Unit]
+Description=trackky Pi admin helper (applies the admin page's requests)
+
+[Service]
+Type=simple
+# User unit installed by `mise run pi:setup`; @STACK_DIR@ is replaced with the Pi checkout's deploy directory.
+# It runs the trk binary that `mise run pi:deploy` ships there (pi:deploy restarts this unit).
+WorkingDirectory=@STACK_DIR@
+ExecStart=@STACK_DIR@/trk pi agent --dir @STACK_DIR@
+Restart=always
+RestartSec=5
+# Everything it writes (.env, backups, spool) is private to this user.
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

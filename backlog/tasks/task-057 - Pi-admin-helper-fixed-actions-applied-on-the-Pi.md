@@ -1,9 +1,13 @@
 ---
 id: TASK-057
 title: 'Pi admin helper: fixed actions applied on the Pi'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-20T15:56:23Z'
+updated_date: '2026-12-20T16:05:41Z'
+field_updated_at:
+  status: '2026-12-20T16:05:41.622Z'
+  content: '2026-12-20T16:05:41.622Z'
 labels:
   - tools
   - deploy
@@ -15,6 +19,13 @@ ordinal: 91000
 workflow_history:
   - at: '2026-12-20T15:56:23Z'
     status: To Do
+  - at: '2026-12-20T15:57:04Z'
+    from: To Do
+    status: In Progress
+  - at: '2026-12-20T16:05:41Z'
+    from: In Progress
+    status: Done
+    checked: {ac: [1, 2, 3, 4, 5, 6, 7, 8], dod: [1, 2]}
 ---
 
 ## Description
@@ -39,18 +50,24 @@ In scope: tools/trk, deploy/systemd (new unit), deploy/docker-compose.yml (only 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 trk has a Pi helper command that processes request files from the spool and writes one result per request
-- [ ] #2 Only the fixed actions exist; unknown, malformed, oversized and replayed requests are rejected with a result and a log line, never executed
-- [ ] #3 Regenerating API_TOKEN, setting the Grafana and admin passwords, and setting ports and hosts each write a dated .env backup first and keep mode 600
-- [ ] #4 Port or host changes revert automatically after 2 minutes unless confirmed, including across a helper restart; tested with an injected clock
-- [ ] #5 The Grafana password change is applied to the running Grafana, not only to .env
-- [ ] #6 No secret appears in logs, results or test output; the setup-link file is readable only by the admin container's uid
-- [ ] #7 A systemd unit runs the helper; pi:setup installs it and pi:deploy ships the arm64 binary; pi-setup.md documents it
-- [ ] #8 Failure paths tested: docker command fails, .env missing or unreadable, disk full on backup, restart fails during revert
+- [x] #1 trk has a Pi helper command that processes request files from the spool and writes one result per request
+- [x] #2 Only the fixed actions exist; unknown, malformed, oversized and replayed requests are rejected with a result and a log line, never executed
+- [x] #3 Regenerating API_TOKEN, setting the Grafana and admin passwords, and setting ports and hosts each write a dated .env backup first and keep mode 600
+- [x] #4 Port or host changes revert automatically after 2 minutes unless confirmed, including across a helper restart; tested with an injected clock
+- [x] #5 The Grafana password change is applied to the running Grafana, not only to .env
+- [x] #6 No secret appears in logs, results or test output; the setup-link file is readable only by the admin container's uid
+- [x] #7 A systemd unit runs the helper; pi:setup installs it and pi:deploy ships the arm64 binary; pi-setup.md documents it
+- [x] #8 Failure paths tested: docker command fails, .env missing or unreadable, disk full on backup, restart fails during revert
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 CAP_MEM=6G capped mise run tools:test passes
-- [ ] #2 CAP_MEM=6G capped mise run tools:lint passes
+- [x] #1 CAP_MEM=6G capped mise run tools:test passes
+- [x] #2 CAP_MEM=6G capped mise run tools:lint passes
 <!-- DOD:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Added 'trk pi agent' (tools/trk/internal/agent): a polling helper (2 s) that reads strict JSON requests from deploy/admin-spool/requests, runs one of 8 fixed actions (status, restart, regen_token, set_grafana_password, set_admin_password, set_ports, confirm, publish_setup_link) and writes one result per request. Dated 0600 .env backups before every change; ports/hosts changes revert after 2 min unless confirmed (state on disk, injected clock); Grafana password also applied via 'grafana cli admin reset-admin-password --password-from-stdin'; admin password stored as a dollar-free pbkdf2 hash; setup-link.json (0600) for the page. Systemd user unit trackky-admin-agent.service installed by pi:setup, restarted by pi:deploy; documented in pi-setup.md section 12. tools:test and tools:lint pass. Commit: 'Add Pi admin helper (TASK-057)' (see git log).
+<!-- SECTION:FINAL_SUMMARY:END -->

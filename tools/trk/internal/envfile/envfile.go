@@ -36,6 +36,7 @@ var Keys = []Key{
 	{Name: "HTTP_PORT", Default: "80", Doc: "Host port for the HTTP to HTTPS redirect."},
 	{Name: "TRACKKY_HTTPS_SUFFIX", Doc: "Appended to the https redirect; only needed with a non-standard HTTPS_PORT, e.g. :1337."},
 	{Name: "BIND_ADDR", Default: "0.0.0.0", Doc: "Address the published ports bind to; use the Pi's LAN IP to restrict them."},
+	{Name: "ADMIN_PASSWORD_HASH", NotCompose: true, Doc: "Login hash of the Pi admin page (pbkdf2, set by the admin helper; never a plain password). Leave empty until an admin password is set. Compose passes it to the admin page once that service exists."},
 	{Name: "LOG_LEVEL", Default: "info", Doc: "Server log level: debug, info, warn, error."},
 	{Name: "TOMBSTONE_RETENTION_DAYS", Default: "30", Doc: "Days deleted trackers/events are kept before the nightly cleanup (1-3650)."},
 	{Name: "BACKUP_KEEP", Default: "14", Doc: "How many database backups `trk backup` keeps.", NotCompose: true},
@@ -240,4 +241,45 @@ func sortStrings(s []string) {
 			s[j], s[j-1] = s[j-1], s[j]
 		}
 	}
+}
+
+// Set returns content with each key in updates set to its value: an existing KEY= line is
+// replaced in place (an `export ` prefix is kept), a missing key is appended at the end.
+// Comments, other lines and their order stay as they were. Values are written verbatim and
+// must be validated by the caller (no newlines).
+func Set(content string, updates map[string]string) string {
+	lines := strings.Split(content, "\n")
+	done := map[string]bool{}
+	for i, line := range lines {
+		t := strings.TrimSpace(line)
+		if t == "" || strings.HasPrefix(t, "#") {
+			continue
+		}
+		prefix := ""
+		if strings.HasPrefix(t, "export ") {
+			prefix = "export "
+			t = strings.TrimPrefix(t, "export ")
+		}
+		k, _, _ := strings.Cut(t, "=")
+		k = strings.TrimSpace(k)
+		if v, ok := updates[k]; ok && !done[k] {
+			lines[i] = prefix + k + "=" + v
+			done[k] = true
+		}
+	}
+	out := strings.Join(lines, "\n")
+	var missing []string
+	for k := range updates {
+		if !done[k] {
+			missing = append(missing, k)
+		}
+	}
+	sortStrings(missing)
+	if len(missing) > 0 && out != "" && !strings.HasSuffix(out, "\n") {
+		out += "\n"
+	}
+	for _, k := range missing {
+		out += k + "=" + updates[k] + "\n"
+	}
+	return out
 }

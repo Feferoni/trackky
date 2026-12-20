@@ -31,11 +31,13 @@ type env struct {
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	repo := t.TempDir()
-	for _, p := range []string{"deploy/docker-compose.yml", "deploy/Caddyfile", "deploy/systemd/trackky-backup.service", "deploy/systemd/trackky-backup.timer"} {
+	for _, p := range []string{"deploy/docker-compose.yml", "deploy/Caddyfile", "deploy/systemd/trackky-backup.service", "deploy/systemd/trackky-backup.timer", "deploy/systemd/trackky-admin-agent.service"} {
 		full := filepath.Join(repo, p)
 		_ = os.MkdirAll(filepath.Dir(full), 0o755)
 		content := "x"
-		if strings.HasSuffix(p, ".service") {
+		if strings.HasSuffix(p, "trackky-admin-agent.service") {
+			content = "[Service]\nExecStart=@STACK_DIR@/trk pi agent --dir @STACK_DIR@\n"
+		} else if strings.HasSuffix(p, ".service") {
 			content = "[Service]\nExecStart=@STACK_DIR@/trk backup --dir @STACK_DIR@\n"
 		}
 		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
@@ -93,6 +95,7 @@ func TestDeployHappyPath(t *testing.T) {
 		"up -d --remove-orphans",
 		"ps -q trackky-server",
 		"port caddy 8443",
+		"systemctl --user restart trackky-admin-agent.service",
 	}
 	last := -1
 	for _, want := range order {
@@ -751,6 +754,16 @@ func TestSetupInstallsBackupTimerPointingAtTheDeployFolder(t *testing.T) {
 	if err := e.cfg.Setup(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	ag, ok := e.fake.Find("cat > ~/.config/systemd/user/trackky-admin-agent.service")
+	if !ok || !strings.Contains(ag.Stdin, "ExecStart=/home/feferoni/git/trackky/deploy/trk pi agent --dir /home/feferoni/git/trackky/deploy") || strings.Contains(ag.Stdin, "@STACK_DIR@") {
+		t.Errorf("admin helper unit not written or not rendered: %q", ag.Stdin)
+	}
+	if !e.fake.Has("systemctl --user enable trackky-admin-agent.service") {
+		t.Error("admin helper not enabled")
+	}
+	if !e.fake.Has("mkdir -p admin-spool/requests admin-spool/results admin-spool/link admin-state env-backups") {
+		t.Error("spool directories not created")
+	}
 	svc, ok := e.fake.Find("cat > ~/.config/systemd/user/trackky-backup.service")
 	if !ok {
 		t.Fatalf("service unit not written: %v", e.sshCalls())
@@ -885,5 +898,29 @@ func TestNoOldStyleHintsLeft(t *testing.T) {
 	})
 	if err != nil || checked < 10 {
 		t.Fatalf("checked %d files: %v", checked, err)
+	}
+}
+
+func TestDeployAdminHelperRestartFailureIsAWarning(t *testing.T) {
+	e := newEnv(t)
+	e.fake.On("ssh -o BatchMode=yes -o ConnectTimeout=10 feferoni@192.168.1.250 cat ~/git/trackky/deploy/release.env", runner.Result{Stdout: "TRACKKY_TAG=old1111\n"})
+	e.fake.Fail("trackky-admin-agent", 5, "Unit not found")
+	if err := e.cfg.Deploy(context.Background(), DeployOpts{}); err != nil {
+		t.Fatalf("deploy failed on a helper problem: %v\n%s", err, e.out)
+	}
+	if !strings.Contains(e.out.String(), "could not restart the admin helper") || !strings.Contains(e.out.String(), "deployed abc1234") {
+		t.Errorf("no warning, or deploy did not finish:\n%s", e.out)
+	}
+}
+
+func TestSetupAdminHelperEnableFailureIsAWarning(t *testing.T) {
+	e := newEnv(t)
+	setupFake(e)
+	e.fake.Fail("enable trackky-admin-agent.service", 1, "Failed to connect to bus")
+	if err := e.cfg.Setup(context.Background()); err != nil {
+		t.Fatalf("setup failed on a helper problem: %v", err)
+	}
+	if !strings.Contains(e.out.String(), "could not enable the admin helper") {
+		t.Errorf("no warning:\n%s", e.out)
 	}
 }
