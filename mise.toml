@@ -111,13 +111,23 @@ description = "logcat for the running release app on the phone"
 depends = ["tools:build"]
 run = "tools/trk/bin/trk android logs --release"
 
+[tasks."security:check"]
+description = "Read-only security report (PASS/WARN/FAIL) for the PC, the Pi and the phone; -- --only pc|pi|phone, --json"
+depends = ["tools:build"]
+run = "tools/trk/bin/trk security check"
+
+[tasks."security:check:pc"]
+description = "The PC section of security:check only (no network); ci runs it"
+depends = ["tools:build"]
+run = "tools/trk/bin/trk security check --only pc"
+
 [tasks."full:deploy:debug"]
-description = "Everything: phone check, pi:deploy, then install the debug app (extra args go to pi:deploy: --dirty, --skip-tests)"
+description = "Everything: phone check, pi:deploy, install the debug app, then a security report (extra args go to pi:deploy: --dirty, --skip-tests)"
 depends = ["tools:build"]
 run = "tools/trk/bin/trk full deploy --variant debug"
 
 [tasks."full:deploy:release"]
-description = "Everything: phone and signing checks, pi:deploy, then install the release app (extra args go to pi:deploy)"
+description = "Everything: phone and signing checks, pi:deploy, install the release app, then a security report (extra args go to pi:deploy)"
 depends = ["tools:build"]
 run = "tools/trk/bin/trk full deploy --variant release"
 
@@ -223,6 +233,6 @@ description = "Lint the server, Android, trk, the e2e tests and the remaining sh
 depends = ["server:lint", "android:lint", "tools:lint", "e2e:lint", "scripts:lint"]
 
 [tasks."ci"]
-description = "lint, test, then the docker tests"
-depends = ["lint", "test", "docker:test"]
+description = "lint, test, the PC security check, then the docker tests"
+depends = ["lint", "test", "security:check:pc", "docker:test"]
 

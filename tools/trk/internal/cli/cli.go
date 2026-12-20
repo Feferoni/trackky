@@ -19,6 +19,7 @@ import (
 	"trackky/tools/trk/internal/envfile"
 	"trackky/tools/trk/internal/pi"
 	"trackky/tools/trk/internal/runner"
+	"trackky/tools/trk/internal/security"
 	"trackky/tools/trk/internal/stack"
 	"trackky/tools/trk/internal/ui"
 )
@@ -33,7 +34,8 @@ type Env struct {
 	Runner runner.Runner
 	Now    func() time.Time
 	Sleep  func(time.Duration)
-	Rand   io.Reader // nil: crypto/rand
+	Rand   io.Reader    // nil: crypto/rand
+	Net    security.Net // nil: the real network (security check)
 }
 
 // Exit codes.
@@ -60,6 +62,7 @@ Where it acts, what it does:
   android keystore [--prompt] [--alg EC|RSA]  create the release keystore + ~/.config/trackky/release.properties
   android setup                       send the setup link to the phone over adb (same data as pi qr)
   full deploy --variant debug|release [--dirty] [--skip-tests]  phone + signing checks, pi deploy, then install the app
+  security check [--only pc|pi|phone] [--json]  read-only PASS/WARN/FAIL report on the PC, the Pi and the phone (exit 1 on a FAIL)
   dev doctor [--offline] | dev deps   check this machine / report outdated dependencies
 
 Settings come from the environment (mise sets them): PI_SSH, PI_REPO (the Pi's git checkout; the stack runs from PI_REPO/deploy), ANDROID_HOME.
@@ -101,7 +104,7 @@ func Run(args []string, env Env) int {
 		fmt.Fprintf(env.Stderr, "trk: %v\n\n%s", ue, usageText)
 		return ExitUsage
 	}
-	if !errors.Is(err, pi.ErrDeployFailed) && !errors.Is(err, dev.ErrChecksFailed) && !errors.Is(err, dev.ErrVulnerabilities) {
+	if !errors.Is(err, pi.ErrDeployFailed) && !errors.Is(err, dev.ErrChecksFailed) && !errors.Is(err, dev.ErrVulnerabilities) && !errors.Is(err, security.ErrFailed) {
 		fmt.Fprintf(env.Stderr, "trk: %v\n", err)
 	}
 	return ExitFailure
@@ -144,6 +147,8 @@ func dispatch(ctx context.Context, args []string, env *Env) error {
 		return runDev(ctx, rest, env)
 	case "full":
 		return runFull(ctx, rest, env)
+	case "security":
+		return runSecurity(ctx, rest, env)
 	}
 	return usagef("unknown command %q", group)
 }

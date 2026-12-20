@@ -83,6 +83,7 @@ After editing it, run `mise run pi:deploy` from the PC so the stack picks the ch
 | see what runs on the Pi | PC | `mise run pi:status`, `mise run pi:logs [service]` |
 | update the app on the phone | PC | `mise run android:install:release` |
 | deploy the Pi **and** update the phone, in one go | PC | `mise run full:deploy:release` (`full:deploy:debug` for the debug app; `-- --dirty --skip-tests` go to `pi:deploy`) |
+| check the security setup (PC, Pi, phone; changes nothing) | PC | `mise run security:check` (`-- --only pc\|pi\|phone`, `-- --json`); exit 1 on a FAIL |
 | read the app's log live | PC | `mise run android:logs:release` |
 | re-pin after the CA changed | PC + phone | `mise run pi:ca` and compare it with Settings → Sync, or re-scan `pi:qr` |
 | run all tests | PC | `mise run test` (unit) or `mise run ci` (adds lint and docker e2e) |

@@ -99,5 +99,6 @@ func runFull(ctx context.Context, args []string, env *Env) error {
 	u.Infof("full deploy (%s) done", *variant)
 	fmt.Fprintf(env.Stdout, "  deployed tag:  %s (Pi %s)\n  health:        healthy (server container and /api/health)\n  installed app: %s versionName %s\n",
 		info.Tag, env.Getenv("PI_SSH"), p.PackageID(), version)
+	securityReport(ctx, env)
 	return nil
 }

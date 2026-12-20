@@ -50,8 +50,9 @@ func newCLI(t *testing.T) *cliEnv {
 		Cwd:    sub, // run from a subdirectory: the root must be found by walking up
 		Stdin:  strings.NewReader(""), Stdout: c.out, Stderr: c.errb, Runner: c.fake,
 		Now: func() time.Time { return c.now }, Sleep: func(d time.Duration) { c.now = c.now.Add(d) },
-		Rand: constReader(9),
+		Rand: constReader(9), Net: downNet{},
 	}
+	c.vars["HOME"] = t.TempDir()
 	return c
 }
 

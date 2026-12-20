@@ -265,3 +265,25 @@ Keep ufw as is and add `sudo ufw allow in on tailscale0 to any port 443 proto tc
 tailnet interface. Keep the tailnet ACL limited to your own devices: anything on the tailnet that is allowed to
 reach the Pi can reach the login page and the API (the token still protects the API). Do not enable Tailscale
 Funnel (it publishes to the internet). Grafana is reachable through either host name and does not redirect to the other.
+
+## 11. Security check
+
+`mise run security:check` (on the PC) reads the whole setup and prints one PASS, WARN or FAIL line per check, with a
+hint saying where to fix it. It changes nothing and never prints a secret (only lengths, modes and yes/no answers).
+`-- --only pc|pi|phone` runs one section, `-- --json` prints JSON. The exit code is 1 if any check FAILs; WARNs don't
+fail it. `mise run ci` runs the PC section; `full:deploy:*` prints the whole report at the end without changing its
+exit code. The Pi section needs ssh to the Pi, the phone section a phone attached over adb (otherwise one WARN).
+
+- **PC:** `pc.git.secrets` (no tracked `.env`, keystore, key or `release.properties`), `pc.git.tokens` (no token-like
+  string in tracked files), `pc.gitignore`, `pc.gradle.verification` (dependency hashes are checked), `pc.keystore`
+  (WARN while there is none; then modes 600/700, EC P-256 or RSA of at least 3072 bits, valid for over 5 years).
+- **Pi:** `pc.ssh.key` (key login works), `pi.env.exists`, `pi.env.mode` (600, owned by the ssh user), `pi.env.keys`
+  (required keys, `API_TOKEN` is 64 hex, Grafana password at least 16 characters and not `admin`), `pi.ssh.password`,
+  `pi.ca.root` (valid over 1 year), `pi.ca.served` (`/trackky-ca.crt` is the root), `pi.tls.chain` (leaf verifies for
+  `TRACKKY_HOST` and `TRACKKY_REMOTE_HOST`, not expiring within 7 days), `pi.tls.version` (TLS 1.0/1.1 refused),
+  `pi.http.redirect`, `pi.api.auth` (no token gives 401; one unauthenticated request only), `pi.containers`
+  (non-root, read-only, `no-new-privileges`, caps dropped, only Caddy publishes ports, Grafana's database mount
+  read-only, images pinned by digest), `pi.backup` (timer enabled, linger on, last run under 48 hours ago),
+  `pi.tailscale.funnel` (off).
+- **Phone:** `phone.release.signer` (the installed release app is signed with the PC's release certificate),
+  `phone.release.debuggable`, `phone.debug.installed` (WARN if the debug app is installed too).
