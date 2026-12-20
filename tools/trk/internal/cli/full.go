@@ -83,4 +83,3 @@ func runFull(ctx context.Context, args []string, env *Env) error {
 		info.Tag, env.Getenv("PI_SSH"), p.PackageID(), version)
 	return nil
 }
-
