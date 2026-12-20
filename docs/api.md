@@ -210,6 +210,33 @@ cursor encodes the highest sequence the client has seen.
 3. Every attempt that passed authentication writes exactly one `sync_log` row (`result`
    `ok` or `error`, `error_code`, counts, duration, `request_id`), including 400/413/422/500.
 
+## `PUT|GET|HEAD /api/icons/{key}`
+
+Uploaded tracker icons (task 028), so every device shows the same image. Fixtures: `contract/icon_192.png`
+and `contract/icon_put_response.json`. All three methods need the bearer token and count towards the auth
+failure limiter like `/api/sync`; request ID and logging rules are the same (the access log has path, status,
+duration and `icon_bytes`; never the body or the token; no `sync_log` row except for rejected auth).
+
+- `key` is `custom_` plus the first 32 lowercase hex characters of the SHA-256 of the **uploaded** bytes
+  (content-addressed). It is also what a tracker's `icon` field holds. Any other key is `422` on PUT and `404`
+  on GET/HEAD.
+- `PUT`: body is the raw PNG (`Content-Type: image/png`), at most 65536 bytes, exactly 192x192 pixels.
+  The server checks the key against the body's hash, the PNG magic and the dimensions (from the header,
+  before decoding), decodes the image and **re-encodes** it, so the stored file has no ancillary chunks and
+  no trailing data. The re-encoded file must still fit in 64 KB. Result: `201` and
+  `{"key", "created": true, "request_id"}` for a new icon, `200` with `"created": false` when the key exists
+  already (idempotent; the body is still validated). Errors: `401`/`429`, `413` (over 64 KB, also for chunked
+  bodies), `422` with `details` field `key` (bad format or hash mismatch) or `body` (not a PNG, wrong size,
+  corrupt), `500`.
+- `GET`: `200`, `Content-Type: image/png`, `Content-Length`, `Cache-Control: private, max-age=31536000,
+  immutable` (the bytes behind a key never change). The bytes are the server's re-encoded PNG, so their hash
+  is not the key. `404 not_found` when no icon has that key. `HEAD` is the same without a body (the app uses
+  it to ask whether the server has an icon).
+- Storage: table `icons` (migration 004), the PNG as a blob in the SQLite file, so backups include it.
+- Cleanup: the nightly cleanup deletes icons that no tracker with `deleted = 0` references and that are older
+  than 24 hours (the app uploads right after the sync that carried the tracker). An icon removed too early is
+  uploaded again by the next sync that finds it missing.
+
 ## `GET /trackky-ca.crt` (served by Caddy, not by the Go server)
 
 Caddy's local root CA certificate, for the app to pin. It is not part of the sync API and the Go
@@ -251,9 +278,9 @@ Every error response has this shape (fixtures `contract/error_*.json`):
 |---|---|---|---|
 | 400 | `bad_request` | Body is not valid JSON for this endpoint, wrong field types, trailing data | Treat as a bug; do not retry unchanged |
 | 401 | `unauthorized` | Missing/invalid `Authorization: Bearer` token | Ask the user to check the token |
-| 404 | `not_found` | Unknown path | - |
+| 404 | `not_found` | Unknown path, or an icon that does not exist | - |
 | 405 | `method_not_allowed` | Wrong HTTP method (see `Allow`) | - |
-| 413 | `payload_too_large` | Body over 1 MiB (1048576 bytes) | Send fewer events per request |
+| 413 | `payload_too_large` | Body over 1 MiB (1048576 bytes); for an icon upload over 64 KB | Send fewer events per request |
 | 422 | `validation_failed` | Field-level problems (see `details`); also an event whose `tracker_id` is unknown | Treat as a bug; fix the data |
 | 429 | `rate_limited` | The client IP caused 5 auth failures within a minute; blocked for the rest of that minute (even with the right token). `Retry-After` gives the seconds. | Back off |
 | 500 | `internal` | Unexpected server error (also panics, database failure) | Retry later with backoff; include `request_id` when reporting |

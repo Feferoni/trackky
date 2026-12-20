@@ -11,6 +11,8 @@ import se.trackky.data.WipedTracker
 import se.trackky.diagnostics.SyncLog
 import se.trackky.diagnostics.SyncOutcome
 import se.trackky.diagnostics.SyncRecord
+import se.trackky.icons.CustomIcons
+import se.trackky.icons.IconFiles
 import timber.log.Timber
 import java.util.UUID
 
@@ -29,6 +31,9 @@ interface SyncLocal {
         trackers: List<Tracker>,
         events: List<Event>,
     ): MergeResult
+
+    /** Called when an icon file arrived, so widget and tiles can redraw their fallback icons. */
+    suspend fun iconsChanged() = Unit
 }
 
 /**
@@ -51,6 +56,8 @@ class RoomSyncLocal(
         for (w in purged) Timber.i("sync: tombstone acknowledged, purged tracker=%s events=%d", w.id, w.events)
         return purged
     }
+
+    override suspend fun iconsChanged() = surfaces.refresh()
 
     override suspend fun merge(
         trackers: List<Tracker>,
@@ -97,6 +104,7 @@ class SyncEngine(
     private val syncLog: SyncLog,
     private val clock: Clock,
     private val localNetwork: LocalNetworkAccess,
+    private val iconFiles: IconFiles? = null,
     private val newRequestId: () -> String = { UUID.randomUUID().toString() },
 ) {
     suspend fun run(): SyncResult {
@@ -152,6 +160,7 @@ class SyncEngine(
                     }
                     // Events written while this pass ran get one more pass (bounded).
                 } while (passes < MAX_PASSES && local.unsyncedEvents().isNotEmpty())
+                syncIcons(api, token)
                 SyncResult.Success(pushed, pulledEvents, pulledTrackers)
             } catch (e: ApiFailure) {
                 lastRequestId = e.requestId ?: lastRequestId
@@ -165,6 +174,18 @@ class SyncEngine(
             }
         finish(started, lastRequestId, result, pushed, pulledEvents, pulledTrackers)
         return result
+    }
+
+    /** Uploads missing icons and fetches the ones live trackers reference; never fails the sync. */
+    private suspend fun syncIcons(
+        api: SyncApi,
+        token: String,
+    ) {
+        val files = iconFiles ?: return
+        val keys = local.trackers().filter { !it.deleted }.map { it.icon }
+        if (keys.none(CustomIcons::isCustomKey)) return
+        val result = IconSync(files).run(api, token, keys, newRequestId)
+        if (result.downloaded > 0) local.iconsChanged()
     }
 
     private fun finish(

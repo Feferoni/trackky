@@ -18,6 +18,7 @@ Last updated 2026-12-19 (after task 010). Task specs are in this folder; project
 | 011 android-diagnostics | 59fb9fe | Timber rolling log, Diagnostics screen, share via FileProvider. |
 | 010 android-sync | a5bdf48 | okhttp 5.5.1, tink-android 1.24.0, kotlinx-serialization 1.13.0. Settings screen pins the LAST cert of the served chain. Open issue: Caddy usually does not send its root, so the app would pin the rotating intermediate (needs a follow-up task). R8 release not run on a device. |
 | 027b go-e2e-tests | (see git log) | `e2e/` (own module, build tag `e2e`, stdlib only) replaces `smoke.sh`/`test-backup.sh`; `mise run docker:test` builds the images once and runs `TestEnvGen`, `TestComposeConfigRequiredVariables`, `TestStack`, `TestBackupRestore` (~1-2 min, one compose project and port set each, `down -v` on cleanup/Ctrl-C/timeout). `e2e:lint` is part of `lint`. |
+| 028 icon-sync | (see git log) | `PUT/GET/HEAD /api/icons/{key}`, key = `custom_` + first 32 hex of SHA-256 of the uploaded PNG; server re-encodes and stores in `icons` (migration 004, schema 4). The app uploads/downloads after each sync (`sync/IconSync.kt`). Icons made before 028 have random keys and are not synced; icons over 64 KB are not uploaded. |
 
 ## Next, in order
 1. Fix root-CA pinning (Caddy does not send its root; see 010 notes). Proposed: 014 pi-install script, 015 android build/install script.

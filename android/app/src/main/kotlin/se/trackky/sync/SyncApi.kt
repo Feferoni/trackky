@@ -161,27 +161,7 @@ class SyncApi(
         requestId: String,
         parse: (String) -> T,
     ): T {
-        val call = client.newCall(request)
-        val response =
-            try {
-                call.await()
-            } catch (e: EndpointRejectedException) {
-                throw ApiFailure(
-                    ErrorKind.CONFIG,
-                    e.problem.name.lowercase(),
-                    "address not allowed",
-                    requestId = requestId,
-                )
-            } catch (e: SSLException) {
-                throw ApiFailure(ErrorKind.TLS, e.javaClass.simpleName, tlsMessage(e), requestId = requestId)
-            } catch (e: IOException) {
-                throw ApiFailure(
-                    ErrorKind.NETWORK,
-                    e.javaClass.simpleName,
-                    e.message ?: "I/O error",
-                    requestId = requestId,
-                )
-            }
+        val response = send(request, requestId)
         response.use { r ->
             val rid = r.header("X-Request-ID") ?: requestId
             val text =
@@ -206,6 +186,125 @@ class SyncApi(
             }
         }
     }
+
+    /** Sends [request] and maps transport failures to [ApiFailure]; the caller must close the response. */
+    private suspend fun send(
+        request: Request,
+        requestId: String,
+    ): Response {
+        val call = client.newCall(request)
+        return try {
+            call.await()
+        } catch (e: EndpointRejectedException) {
+            throw ApiFailure(
+                ErrorKind.CONFIG,
+                e.problem.name.lowercase(),
+                "address not allowed",
+                requestId = requestId,
+            )
+        } catch (e: SSLException) {
+            throw ApiFailure(ErrorKind.TLS, e.javaClass.simpleName, tlsMessage(e), requestId = requestId)
+        } catch (e: IOException) {
+            throw ApiFailure(
+                ErrorKind.NETWORK,
+                e.javaClass.simpleName,
+                e.message ?: "I/O error",
+                requestId = requestId,
+            )
+        }
+    }
+
+    private fun iconRequest(
+        token: String,
+        requestId: String,
+        key: String,
+    ): Request.Builder {
+        require(
+            se.trackky.icons.CustomIcons
+                .isCustomKey(key),
+        ) { "not a custom icon key" }
+        return Request
+            .Builder()
+            .url(baseUrl.resolve("/api/icons/$key")!!)
+            .header("Authorization", "Bearer $token")
+            .header("X-Request-ID", requestId)
+            .header("X-Client-Version", clientVersion)
+    }
+
+    /** `HEAD /api/icons/{key}`: true when the server has the icon, false on 404. */
+    suspend fun hasIcon(
+        token: String,
+        requestId: String,
+        key: String,
+    ): Boolean =
+        send(iconRequest(token, requestId, key).head().build(), requestId).use { r ->
+            when {
+                r.isSuccessful -> true
+                r.code == HTTP_NOT_FOUND -> false
+                else -> throw failure(r.code, "", r.header("X-Request-ID") ?: requestId)
+            }
+        }
+
+    /** `PUT /api/icons/{key}` with the raw PNG. Idempotent: an icon the server has already is a success. */
+    suspend fun putIcon(
+        token: String,
+        requestId: String,
+        key: String,
+        png: ByteArray,
+    ) {
+        val request = iconRequest(token, requestId, key).put(png.toRequestBody(PNG)).build()
+        send(request, requestId).use { r ->
+            if (!r.isSuccessful) throw failure(r.code, boundedText(r), r.header("X-Request-ID") ?: requestId)
+        }
+    }
+
+    /** `GET /api/icons/{key}`: the PNG, or null on 404. At most [maxBytes] are read, more is a failure. */
+    suspend fun getIcon(
+        token: String,
+        requestId: String,
+        key: String,
+        maxBytes: Long,
+    ): ByteArray? =
+        send(iconRequest(token, requestId, key).get().build(), requestId).use { r ->
+            val rid = r.header("X-Request-ID") ?: requestId
+            when {
+                r.code == HTTP_NOT_FOUND -> {
+                    null
+                }
+
+                !r.isSuccessful -> {
+                    throw failure(r.code, boundedText(r), rid)
+                }
+
+                else -> {
+                    try {
+                        val src = r.body.source()
+                        src.request(maxBytes + 1)
+                        if (src.buffer.size > maxBytes) {
+                            throw ApiFailure(ErrorKind.SERVER, "malformed_response", "icon too large", r.code, rid)
+                        }
+                        src.buffer.readByteArray()
+                    } catch (e: IOException) {
+                        throw ApiFailure(
+                            ErrorKind.NETWORK,
+                            e.javaClass.simpleName,
+                            e.message ?: "I/O error",
+                            r.code,
+                            rid,
+                        )
+                    }
+                }
+            }
+        }
+
+    private fun boundedText(r: Response): String =
+        try {
+            val src = r.body.source()
+            src.request(ERROR_BODY_MAX)
+            src.buffer.readUtf8(minOf(src.buffer.size, ERROR_BODY_MAX))
+        } catch (_: IOException) {
+            ""
+        }
 
     private fun failure(
         status: Int,
@@ -258,6 +357,9 @@ class SyncApi(
 
     private companion object {
         val JSON = "application/json; charset=utf-8".toMediaType()
+        val PNG = "image/png".toMediaType()
+        const val ERROR_BODY_MAX = 64L * 1024
+        const val HTTP_NOT_FOUND = 404
         const val MAX_BODY = 32L * 1024 * 1024
         const val HTTP_UNAUTHORIZED = 401
         const val HTTP_FORBIDDEN = 403

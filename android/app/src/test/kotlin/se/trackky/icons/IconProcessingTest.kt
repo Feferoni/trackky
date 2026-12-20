@@ -128,12 +128,25 @@ class IconProcessingTest {
     fun store_writesAFileUnderANewCustomKey() {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
         val files = IconFiles(tmp.newFolder("icons"))
-        val imports = AndroidIconImports(ctx, files, newKey = { "custom_" + "0f".repeat(16) })
+        val imports = AndroidIconImports(ctx, files, newKey = { _ -> "custom_" + "0f".repeat(16) })
         val image = decode(encode(twoColor(64, 64)))
         val saved = kotlinx.coroutines.runBlocking { imports.save(image, CropRect(0, 0, 64)) }
         assertEquals(IconSave.Saved("custom_" + "0f".repeat(16)), saved)
         assertEquals(192, files.bitmap("custom_" + "0f".repeat(16))!!.width)
         imports.discard("custom_" + "0f".repeat(16))
         assertFalse(files.exists("custom_" + "0f".repeat(16)))
+    }
+
+    @Test
+    fun store_defaultKeyIsTheHashOfTheStoredBytes() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val files = IconFiles(tmp.newFolder("icons2"))
+        val imports = AndroidIconImports(ctx, files)
+        val image = decode(encode(twoColor(64, 64)))
+        val saved = kotlinx.coroutines.runBlocking { imports.save(image, CropRect(0, 0, 64)) } as IconSave.Saved
+        assertEquals(CustomIcons.keyFor(files.read(saved.key)!!), saved.key)
+        // The same picture and crop give the same key, so the upload is idempotent.
+        val again = kotlinx.coroutines.runBlocking { imports.save(image, CropRect(0, 0, 64)) }
+        assertEquals(saved, again)
     }
 }

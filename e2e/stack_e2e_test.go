@@ -3,8 +3,11 @@
 package e2e
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
@@ -241,6 +244,40 @@ func TestStack(t *testing.T) {
 		h, err := s.health()
 		if err != nil || h.Counts.Events != 3 {
 			t.Errorf("server events after the attempted delete = %+v (%v), want 3", h.Counts, err)
+		}
+	})
+
+	step("icon upload and download through Caddy", func(t *testing.T) {
+		png := readContract(t, "icon_192.png")
+		sum := sha256.Sum256(png)
+		key := "custom_" + hex.EncodeToString(sum[:16])
+		url := s.base + "/api/icons/" + key
+		auth := map[string]string{"Authorization": "Bearer " + s.token, "Content-Type": "image/png"}
+
+		if r, err := doReq("PUT", url, png, map[string]string{"Content-Type": "image/png"}, "", ""); err != nil || r.Code != 401 {
+			t.Fatalf("upload without a token: %v %s", err, r)
+		}
+		r, err := doReq("PUT", url, png, auth, "", "")
+		if err != nil || r.Code != 201 {
+			t.Fatalf("upload: %v %s", err, r)
+		}
+		if r, err = doReq("PUT", url, png, auth, "", ""); err != nil || r.Code != 200 {
+			t.Fatalf("second upload (idempotent): %v %s", err, r)
+		}
+		r, err = doReq("GET", url, nil, auth, "", "")
+		if err != nil || r.Code != 200 || r.Header.Get("Content-Type") != "image/png" || !bytes.HasPrefix(r.Body, []byte("\x89PNG")) {
+			t.Fatalf("download: %v %s", err, r)
+		}
+		if r, err = doReq("GET", url, nil, map[string]string{}, "", ""); err != nil || r.Code != 401 {
+			t.Fatalf("download without a token: %v %s", err, r)
+		}
+		missing := s.base + "/api/icons/custom_" + strings.Repeat("0", 32)
+		if r, err = doReq("GET", missing, nil, auth, "", ""); err != nil || r.Code != 404 {
+			t.Fatalf("missing icon: %v %s", err, r)
+		}
+		// A body whose hash is not the key is refused, nothing is stored.
+		if r, err = doReq("PUT", missing, png, auth, "", ""); err != nil || r.Code != 422 {
+			t.Fatalf("hash mismatch: %v %s", err, r)
 		}
 	})
 

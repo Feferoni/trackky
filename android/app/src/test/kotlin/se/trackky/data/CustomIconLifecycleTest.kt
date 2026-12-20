@@ -72,6 +72,17 @@ class CustomIconLifecycleTest {
         }
 
     @Test
+    fun twoTrackersSharingOneContentAddressedFile_keepItUntilTheLastOneLetsGo() =
+        runBlocking {
+            val a = (repo.createTracker("A", k1, color) as TrackerResult.Saved).tracker
+            val b = (repo.createTracker("B", k1, color) as TrackerResult.Saved).tracker
+            repo.deleteTracker(a.id)
+            assertTrue(files.exists(k1))
+            repo.updateTracker(b.id, "B", "star", color)
+            assertFalse(files.exists(k1))
+        }
+
+    @Test
     fun refusedUpdate_keepsTheOldFile() =
         runBlocking {
             val t = (repo.createTracker("Mine", k1, color) as TrackerResult.Saved).tracker

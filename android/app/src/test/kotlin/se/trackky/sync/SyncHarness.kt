@@ -77,6 +77,11 @@ class SyncHarness(
     val local = RoomSyncLocal(db.syncDao(), WidgetUpdater { refreshes.incrementAndGet() })
     val network = FakeLocalNetwork()
     val server = MockWebServer()
+    val iconDir: java.io.File =
+        java.nio.file.Files
+            .createTempDirectory("icons-test")
+            .toFile()
+    val iconFiles = se.trackky.icons.IconFiles(iconDir)
     private var ids = 0
     val engine: SyncEngine
 
@@ -94,12 +99,14 @@ class SyncHarness(
                 syncLog,
                 clock,
                 network,
+                iconFiles,
             ) { "00000000-0000-4000-8000-%012d".format(++ids) }
     }
 
     fun close() {
         db.close()
         server.close()
+        iconDir.deleteRecursively()
     }
 
     fun enqueue(

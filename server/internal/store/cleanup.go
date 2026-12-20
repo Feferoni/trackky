@@ -57,6 +57,12 @@ func (s *Store) RunCleanup(ctx context.Context, log *slog.Logger, retention time
 		}
 		log.Info("tombstone cleanup", "retention_days", int(retention/(24*time.Hour)),
 			"trackers_removed", res.Trackers, "events_removed", res.Events)
+		icons, err := s.PurgeIcons(ctx, IconGrace)
+		if err != nil {
+			log.Error("icon cleanup failed", "error", err.Error())
+			return
+		}
+		log.Info("icon cleanup", "icons_removed", icons)
 	}
 	run()
 	for {

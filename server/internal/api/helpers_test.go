@@ -194,3 +194,12 @@ func slogOf(e *env) *slog.Logger {
 }
 
 func readFileBytes(path string) ([]byte, error) { return os.ReadFile(path) }
+
+func decodeBytes[T any](t *testing.T, b []byte) T {
+	t.Helper()
+	var v T
+	if err := json.Unmarshal(b, &v); err != nil {
+		t.Fatalf("decode %q: %v", b, err)
+	}
+	return v
+}

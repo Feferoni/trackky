@@ -96,7 +96,7 @@ interface IconImports {
     /** Reads and decodes the picked image. */
     suspend fun load(uri: Uri): IconLoad
 
-    /** Crops, scales and stores [image]; the new key is `custom_<hex>`. */
+    /** Crops, scales and stores [image]; the new key is `custom_<hex>`, the hash of the PNG. */
     suspend fun save(
         image: Bitmap,
         crop: CropRect,
@@ -112,7 +112,7 @@ interface IconImports {
 class AndroidIconImports(
     context: Context,
     private val files: IconFiles = IconFiles.forContext(context),
-    private val newKey: () -> String = { CustomIcons.newKey() },
+    private val newKey: (ByteArray) -> String = CustomIcons::keyFor,
 ) : IconImports {
     private val resolver = context.applicationContext.contentResolver
 
@@ -143,7 +143,7 @@ class AndroidIconImports(
         withContext(Dispatchers.IO) {
             try {
                 val png = IconProcessing.render(image, crop)
-                val key = newKey()
+                val key = newKey(png)
                 files.write(key, png)
                 Timber.i("icon stored bytes=%d", png.size)
                 IconSave.Saved(key)

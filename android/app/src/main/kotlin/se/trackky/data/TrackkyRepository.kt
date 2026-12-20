@@ -75,7 +75,7 @@ class TrackkyRepository(
         val error = trackerDao.updateChecked(updated)
         if (error != null) return TrackerResult.Invalid(error)
         Timber.i("tracker updated id=%s", id)
-        if (current.icon != icon) iconFiles.delete(current.icon)
+        if (current.icon != icon) deleteIconUnlessShared(current.icon)
         widgets.refresh()
         return TrackerResult.Saved(updated)
     }
@@ -98,9 +98,14 @@ class TrackkyRepository(
             return null
         }
         Timber.i("tracker deleted id=%s", id)
-        iconFiles.delete(tombstone.icon)
+        deleteIconUnlessShared(tombstone.icon)
         widgets.refresh()
         return tombstone
+    }
+
+    /** Icon keys are content hashes now, so two trackers can share one file: keep it while another uses it. */
+    private suspend fun deleteIconUnlessShared(key: String) {
+        if (key !in trackerDao.liveIcons()) iconFiles.delete(key)
     }
 
     /**

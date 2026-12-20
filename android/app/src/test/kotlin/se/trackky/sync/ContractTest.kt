@@ -6,6 +6,7 @@ import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import se.trackky.icons.CustomIcons
 import java.io.File
 
 /** Parses every fixture of `contract/` (read in place, via the `trackky.contractDir` test property). */
@@ -19,7 +20,7 @@ class ContractTest {
     @Test
     fun fixturesExist() {
         assertTrue(dir.isDirectory)
-        assertTrue(dir.listFiles { f -> f.extension == "json" }.orEmpty().size >= 11)
+        assertTrue(dir.listFiles { f -> f.extension == "json" }.orEmpty().size >= 12)
     }
 
     @Test
@@ -45,7 +46,7 @@ class ContractTest {
     fun health_roundTrips() {
         val parsed = Wire.json.decodeFromString(Health.serializer(), fixture("health_response.json"))
         assertEquals("ok", parsed.status)
-        assertEquals(3, parsed.schemaVersion)
+        assertEquals(4, parsed.schemaVersion)
         assertEquals(element("health_response.json"), Wire.json.encodeToJsonElement(Health.serializer(), parsed))
     }
 
@@ -104,5 +105,15 @@ class ContractTest {
     @Test(expected = MalformedResponseException::class)
     fun badColor_isMalformed() {
         Wire.parseColor("green")
+    }
+
+    @Test
+    fun iconFixture_keyIsTheContentHash_andIsAValidIcon() {
+        val png = File(dir, "icon_192.png").readBytes()
+        val response = Json.parseToJsonElement(fixture("icon_put_response.json")).jsonObject
+        assertEquals(CustomIcons.keyFor(png), (response["key"] as kotlinx.serialization.json.JsonPrimitive).content)
+        assertTrue(CustomIcons.isCustomKey(CustomIcons.keyFor(png)))
+        assertTrue(IconSync.looksLikeIcon(png))
+        assertTrue(png.size <= IconSync.MAX_ICON_BYTES)
     }
 }

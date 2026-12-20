@@ -124,6 +124,7 @@ class AppContainer(
                     syncLog,
                     clock,
                     localNetwork,
+                    iconFiles,
                 )
             SyncServices(
                 syncPrefs,

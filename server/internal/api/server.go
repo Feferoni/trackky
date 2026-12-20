@@ -66,6 +66,7 @@ func New(opts Options, st *store.Store, log *slog.Logger, clk clock.Clock) http.
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/health", s.handleHealth)
 	mux.HandleFunc("/api/sync", s.handleSync)
+	mux.HandleFunc("/api/icons/", s.handleIcon)
 	mux.HandleFunc("/", s.handleNotFound)
 	return s.requestID(s.accessLog(s.recoverPanic(mux)))
 }
@@ -84,6 +85,7 @@ type reqInfo struct {
 	inserted   int
 	updated    int
 	clientIP   string
+	iconBytes  int
 }
 
 func infoFrom(ctx context.Context) *reqInfo {
@@ -153,6 +155,9 @@ func (s *Server) accessLog(next http.Handler) http.Handler {
 		if r.URL.Path == "/api/sync" {
 			attrs = append(attrs, "trackers_in", info.trackersIn, "events_in", info.eventsIn,
 				"inserted", info.inserted, "updated", info.updated)
+		}
+		if strings.HasPrefix(r.URL.Path, "/api/icons/") {
+			attrs = append(attrs, "icon_bytes", info.iconBytes)
 		}
 		if info.errCode != "" {
 			attrs = append(attrs, "error_code", info.errCode)
