@@ -43,6 +43,8 @@ data class DiagnosticsSnapshot(
     val lockScreen: LockScreenStatus = LockScreenStatus(false, 0, false),
     /** The stored time-format choice (`phone`, `h24` or `h12`). */
     val timeFormat: String = "phone",
+    /** The stored Settings layout (`tabs` or `list`). */
+    val settingsLayout: String = "tabs",
 )
 
 /** What the Diagnostics screen needs; the real one is [DefaultDiagnostics]. */
@@ -81,6 +83,7 @@ class DefaultDiagnostics(
     private val clock: Clock,
     private val lockScreen: () -> LockScreenStatus = { LockScreenStatus(false, 0, false) },
     private val timeFormat: () -> String = { "phone" },
+    private val settingsLayout: () -> String = { "tabs" },
 ) : DiagnosticsSource {
     override suspend fun snapshot(): DiagnosticsSnapshot =
         withContext(Dispatchers.IO) {
@@ -92,6 +95,7 @@ class DefaultDiagnostics(
                 syncLog.last.value,
                 lockScreen(),
                 timeFormat(),
+                settingsLayout(),
             )
         }
 
@@ -137,6 +141,7 @@ object InfoText {
             appendLine("lock-screen trackers chosen: ${s.lockScreen.trackersChosen}")
             appendLine("notifications granted: ${s.lockScreen.notificationsGranted}")
             appendLine("time format: ${s.timeFormat}")
+            appendLine("settings layout: ${s.settingsLayout}")
             appendLine()
             appendLine("last sync:")
             appendLine(s.lastSync?.toDisplayText() ?: "none yet")

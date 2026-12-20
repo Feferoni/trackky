@@ -1,6 +1,8 @@
 package se.trackky.ui.settings
 
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import kotlinx.coroutines.Dispatchers
@@ -19,8 +21,10 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import se.trackky.display.DisplayServices
 import se.trackky.display.InMemoryTimeFormatStore
+import se.trackky.display.SettingsLayout
 import se.trackky.display.TimeFormat
 import se.trackky.ui.theme.TrackkyTheme
+import timber.log.Timber
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -67,7 +71,7 @@ class DisplaySettingsTest {
     fun screen_listsThreeChoices_withTheCurrentPhoneMode_andClicksChoose() {
         var chosen: TimeFormat? = null
         compose.setContent {
-            TrackkyTheme { DisplaySettingsScreen(DisplayState(phoneIs24 = true)) { chosen = it } }
+            TrackkyTheme { DisplayGeneral(DisplayState(phoneIs24 = true), { chosen = it }, {}) }
         }
         compose.onNodeWithText("Time format").assertExists()
         compose.onNodeWithText("Phone setting (now 24-hour)").assertExists()
@@ -78,7 +82,57 @@ class DisplaySettingsTest {
 
     @Test
     fun screen_saysTwelveHourWhenThePhoneIs() {
-        compose.setContent { TrackkyTheme { DisplaySettingsScreen(DisplayState(phoneIs24 = false)) {} } }
+        compose.setContent { TrackkyTheme { DisplayGeneral(DisplayState(phoneIs24 = false), {}, {}) } }
         compose.onNodeWithText("Phone setting (now 12-hour)").assertExists()
+    }
+
+    @Test
+    fun layout_defaultsToTabs_persistsInTheStore_andNeedsNoRedraw() =
+        runTest(UnconfinedTestDispatcher()) {
+            val vm = DisplaySettingsViewModel(services)
+            backgroundScope.launch { vm.state.collect {} }
+            assertEquals(SettingsLayout.TABS, vm.state.value.layout)
+            vm.onLayout(SettingsLayout.LIST)
+            vm.onLayout(SettingsLayout.LIST)
+            assertEquals(SettingsLayout.LIST, store.layout.value)
+            assertEquals(SettingsLayout.LIST, vm.state.value.layout)
+            assertEquals(0, changes)
+            vm.onLayout(SettingsLayout.TABS)
+            assertEquals(SettingsLayout.TABS, store.layout.value)
+        }
+
+    @Test
+    fun screen_offersTabsAndList_andClicksChoose() {
+        var chosen: SettingsLayout? = null
+        compose.setContent {
+            TrackkyTheme { DisplayGeneral(DisplayState(layout = SettingsLayout.TABS), {}, { chosen = it }) }
+        }
+        compose.onNodeWithText("Settings layout").assertExists()
+        compose.onNodeWithTag("layout_tabs").assertIsSelected()
+        compose.onNodeWithTag("layout_list").performClick()
+        assertEquals(SettingsLayout.LIST, chosen)
+    }
+
+    @Test
+    fun layoutChange_isLogged() {
+        val lines = mutableListOf<String>()
+        val tree =
+            object : Timber.Tree() {
+                override fun log(
+                    priority: Int,
+                    tag: String?,
+                    message: String,
+                    t: Throwable?,
+                ) {
+                    lines += message
+                }
+            }
+        Timber.plant(tree)
+        try {
+            DisplaySettingsViewModel(services).onLayout(SettingsLayout.LIST)
+        } finally {
+            Timber.uproot(tree)
+        }
+        assertEquals(listOf("Settings layout: list"), lines)
     }
 }

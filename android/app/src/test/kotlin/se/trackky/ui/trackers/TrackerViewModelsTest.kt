@@ -200,4 +200,82 @@ class TrackerViewModelsTest {
             vm.dismissError()
             assertNull(vm.state.value.error)
         }
+
+    private fun activeIds() =
+        data.trackerList.value
+            .filter { !it.archived }
+            .sortedBy { it.sortOrder }
+            .map { it.id }
+
+    @Test
+    fun move_reordersThroughTheSharedRules_andIgnoresTheEnds() =
+        runTest(mainRule.dispatcher) {
+            val vm = list()
+            vm.move("a", 1)
+            assertEquals(listOf("b", "a", "c"), activeIds())
+            vm.move("b", -1) // already first: nothing changes
+            assertEquals(listOf("b", "a", "c"), activeIds())
+            vm.move("c", 1) // already last
+            assertEquals(listOf("b", "a", "c"), activeIds())
+            vm.move("ghost", 1)
+            assertEquals(listOf("b", "a", "c"), activeIds())
+            vm.move("c", -2)
+            assertEquals(listOf("c", "b", "a"), activeIds())
+        }
+
+    @Test
+    fun delete_asksFirst_andOnlyConfirmDeletes() =
+        runTest(mainRule.dispatcher) {
+            val vm = list()
+            vm.requestDelete("b")
+            assertEquals(
+                "b",
+                vm.state.value.pendingDelete
+                    ?.id,
+            )
+            assertEquals(
+                "Leaf",
+                vm.state.value.pendingDelete
+                    ?.name,
+            )
+            assertTrue(data.deleteCalls.isEmpty())
+            vm.dismissDelete()
+            assertNull(vm.state.value.pendingDelete)
+            assertTrue(data.deleteCalls.isEmpty())
+            vm.requestDelete("b")
+            vm.confirmDelete()
+            assertEquals(listOf("b"), data.deleteCalls)
+            assertNull(vm.state.value.pendingDelete)
+        }
+
+    @Test
+    fun delete_works_forAHiddenTrackerToo_andIgnoresAnUnknownId() =
+        runTest(mainRule.dispatcher) {
+            val vm = list()
+            vm.archive("a")
+            vm.requestDelete("a")
+            assertEquals(
+                "a",
+                vm.state.value.pendingDelete
+                    ?.id,
+            )
+            vm.confirmDelete()
+            assertEquals(listOf("a"), data.deleteCalls)
+            vm.requestDelete("ghost")
+            assertNull(vm.state.value.pendingDelete)
+            vm.confirmDelete() // nothing pending: nothing happens
+            assertEquals(listOf("a"), data.deleteCalls)
+        }
+
+    @Test
+    fun moved_isPureAndClampsAtTheEnds() {
+        val ids = listOf("a", "b", "c")
+        assertEquals(listOf("b", "a", "c"), TrackerAdmin.moved(ids, "a", 1))
+        assertEquals(listOf("c", "a", "b"), TrackerAdmin.moved(ids, "c", -2))
+        assertEquals(listOf("b", "c", "a"), TrackerAdmin.moved(ids, "a", 99))
+        assertNull(TrackerAdmin.moved(ids, "a", -1))
+        assertNull(TrackerAdmin.moved(ids, "c", 1))
+        assertNull(TrackerAdmin.moved(ids, "x", 1))
+        assertNull(TrackerAdmin.moved(emptyList(), "a", 1))
+    }
 }

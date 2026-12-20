@@ -132,22 +132,25 @@ class TrackerUiTest {
     }
 
     @Test
-    fun trackersTab_listsOnlyHiddenTrackers() {
+    fun trackersArea_listsActiveAndHiddenTrackers_eachWithItsOwnButtons() {
         data.trackerList.value = data.trackerList.value.map { if (it.id == "a") it.copy(archived = true) else it }
         show()
         openTrackers()
         compose.onNodeWithTag("row_a").assertExists()
         compose.onNodeWithTag("restore_a").assertExists()
-        compose.onNodeWithTag("row_b").assertDoesNotExist()
-        compose.onNodeWithTag("add_tracker").assertDoesNotExist()
+        compose.onNodeWithTag("tracker_up_a").assertDoesNotExist()
+        compose.onNodeWithTag("row_b").assertExists()
+        compose.onNodeWithTag("restore_b").assertDoesNotExist()
+        compose.onNodeWithTag("tracker_up_b").assertExists()
+        compose.onNodeWithTag("add_tracker").assertExists()
     }
 
     @Test
-    fun trackersTab_withNothingHidden_saysSo() {
+    fun trackersArea_withNothingHidden_saysSo() {
         show()
         openTrackers()
         compose.onNodeWithText("No hidden trackers", substring = true).assertExists()
-        compose.onNodeWithTag("row_a").assertDoesNotExist()
+        compose.onNodeWithTag("restore_a").assertDoesNotExist()
     }
 
     @Test

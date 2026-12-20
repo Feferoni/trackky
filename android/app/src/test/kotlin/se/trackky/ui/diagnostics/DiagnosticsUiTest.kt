@@ -2,13 +2,11 @@ package se.trackky.ui.diagnostics
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -47,14 +45,17 @@ class DiagnosticsUiTest {
         )
 
     @Test
-    fun showsInfoCountsLastSyncAndLog() {
+    fun showsAppInfoCountsAndLog_underTheirHeadings_andNoLastSyncBlock() {
         compose.setContent { TrackkyTheme { DiagnosticsScreen(state, {}, {}) } }
         compose.onNodeWithText("Version 0.1.0 (1) (debug)").assertIsDisplayed()
         compose.onNodeWithText("Device id dev-1").assertIsDisplayed()
         compose.onNodeWithText("Trackers 2, entries 10, not yet synced 1").assertIsDisplayed()
-        compose.onNodeWithTag("last_sync").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("diagnostics_list").performScrollToNode(hasText("2026-12-19T12:00:00.000Z I/Sync hello"))
-        compose.onNodeWithText("2026-12-19T12:00:00.000Z I/Sync hello").assertIsDisplayed()
+        compose.onNodeWithTag("heading_app_info").assertIsDisplayed()
+        compose.onNodeWithTag("heading_logs").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("2026-12-19T12:00:00.000Z I/Sync hello").performScrollTo().assertIsDisplayed()
+        // The last sync is shown only in Connection → Sync → Status.
+        compose.onNodeWithText("Last sync").assertDoesNotExist()
+        compose.onNodeWithTag("last_sync").assertDoesNotExist()
     }
 
     @Test
@@ -69,5 +70,13 @@ class DiagnosticsUiTest {
     fun shareButton_disabledWhileSharing() {
         compose.setContent { TrackkyTheme { DiagnosticsScreen(state.copy(sharing = true), {}, {}) } }
         compose.onNodeWithTag("share_logs").assertIsNotEnabled()
+    }
+
+    @Test
+    fun aLongBacklog_isCut_andSaysHowManyAreNotShown() {
+        val many = (1..105).map { event("e$it", "a", 1000L + it) }
+        val big = state.copy(snapshot = state.snapshot!!.copy(unsyncedEvents = many))
+        compose.setContent { TrackkyTheme { DiagnosticsScreen(big, {}, {}) } }
+        compose.onNodeWithText("…and 5 more not shown").performScrollTo().assertIsDisplayed()
     }
 }

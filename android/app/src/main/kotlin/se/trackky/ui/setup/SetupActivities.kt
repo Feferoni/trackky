@@ -47,7 +47,7 @@ import se.trackky.MainActivity
 import se.trackky.R
 import se.trackky.TrackkyApp
 import se.trackky.sync.AndroidLocalNetworkAccess
-import se.trackky.ui.settings.SettingsTab
+import se.trackky.ui.settings.SettingsSection
 import se.trackky.ui.theme.TrackkyTheme
 
 /**
@@ -86,7 +86,7 @@ class SetupLinkActivity : ComponentActivity() {
         if (openSync) {
             startActivity(
                 Intent(this, MainActivity::class.java)
-                    .putExtra(MainActivity.EXTRA_ROUTE, SettingsTab.SYNC.key),
+                    .putExtra(MainActivity.EXTRA_ROUTE, SettingsSection.CONNECTION_INFO.key),
             )
         }
         finish()

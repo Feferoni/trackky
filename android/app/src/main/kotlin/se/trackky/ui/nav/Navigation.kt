@@ -46,20 +46,16 @@ import se.trackky.display.TimeFormatter
 import se.trackky.lockscreen.FakeNotificationPermission
 import se.trackky.lockscreen.InMemoryLockScreenStore
 import se.trackky.lockscreen.LockScreenServices
-import se.trackky.lockscreen.LockScreenSettingsRoute
 import se.trackky.sync.SyncServices
 import se.trackky.tile.InMemoryTileSlotStore
-import se.trackky.tile.TileSettingsRoute
 import se.trackky.tile.TileSlotStore
-import se.trackky.ui.diagnostics.DiagnosticsRoute
 import se.trackky.ui.history.HistoryRoute
 import se.trackky.ui.main.MainRoute
-import se.trackky.ui.settings.DisplaySettingsRoute
-import se.trackky.ui.settings.SettingsRoute
-import se.trackky.ui.settings.SettingsTab
-import se.trackky.ui.settings.SettingsTabs
+import se.trackky.ui.settings.SettingsDeps
+import se.trackky.ui.settings.SettingsLinks
+import se.trackky.ui.settings.SettingsRequest
+import se.trackky.ui.settings.SettingsRoot
 import se.trackky.ui.trackers.TrackerEditRoute
-import se.trackky.ui.trackers.TrackerListRoute
 import timber.log.Timber
 
 object Routes {
@@ -71,18 +67,19 @@ object Routes {
     const val ID_ARG = "id"
     const val TAB_ARG = "tab"
 
-    /** Accepted from outside (the tile's "open tile settings"): lands on Settings -> Tiles. */
+    /** Accepted from outside (the tile's "open tile settings"): lands on Settings → Display → Tiles. */
     const val TILES = "tiles"
 
     /** The editor for [trackerId], or for a new tracker when null. */
     fun editTracker(trackerId: String? = null): String =
         if (trackerId == null) "trackers/edit" else "trackers/edit?id=$trackerId"
 
-    fun settings(tab: SettingsTab): String = "settings?tab=${tab.key}"
+    /** Settings opened at [key]: an area, a section or an old tab key (see [SettingsLinks]). */
+    fun settings(key: String): String = "settings?tab=$key"
 }
 
-/** Routes an external caller (a tile) may ask MainActivity to open, and the Settings tab each one lands on. */
-internal val knownRoutes: Map<String, SettingsTab> = mapOf(Routes.TILES to SettingsTab.TILES)
+/** Routes an external caller (a tile, the setup wizard) may ask MainActivity to open: the Settings link keys. */
+internal val knownRoutes: Set<String> = SettingsLinks.keys
 
 /** An entry of the bottom navigation bar. */
 data class BottomDestination(
@@ -168,11 +165,24 @@ private fun TrackkyNavGraph(
     timeFormatter: TimeFormatter,
 ) {
     val nav = rememberNavController()
+    val settingsDeps =
+        remember(data, tileSlots, onTilesChanged, diagnostics, sync, clock, lockScreen, display, timeFormatter) {
+            SettingsDeps(
+                data,
+                tileSlots,
+                onTilesChanged,
+                diagnostics,
+                sync,
+                clock,
+                lockScreen,
+                display,
+                timeFormatter,
+            ) { id -> nav.navigate(Routes.editTracker(id)) }
+        }
     LaunchedEffect(openRoute) {
-        val tab = knownRoutes[openRoute]
-        if (tab != null) {
+        if (openRoute != null && openRoute in knownRoutes) {
             Timber.d("Open route: %s", openRoute)
-            nav.navigate(Routes.settings(tab)) {
+            nav.navigate(Routes.settings(openRoute)) {
                 popUpTo(nav.graph.findStartDestination().id)
                 launchSingleTop = true
             }
@@ -208,41 +218,9 @@ private fun TrackkyNavGraph(
                         },
                     ),
             ) { entry ->
-                val initial = SettingsTab.fromKey(entry.arguments?.getString(Routes.TAB_ARG))
-                SettingsTabs(initial) { tab ->
-                    when (tab) {
-                        SettingsTab.TRACKERS -> {
-                            TrackerListRoute(
-                                data = data,
-                                onEdit = { id -> nav.navigate(Routes.editTracker(id)) },
-                            )
-                        }
-
-                        SettingsTab.TILES -> {
-                            TileSettingsRoute(data, tileSlots, onChanged = onTilesChanged)
-                        }
-
-                        SettingsTab.LOCKSCREEN -> {
-                            LockScreenSettingsRoute(data, lockScreen)
-                        }
-
-                        SettingsTab.DISPLAY -> {
-                            DisplaySettingsRoute(display)
-                        }
-
-                        SettingsTab.SYNC -> {
-                            if (sync != null) {
-                                SettingsRoute(sync, timeFormatter)
-                            } else {
-                                Text(stringResource(R.string.settings_sync_unavailable), Modifier.padding(16.dp))
-                            }
-                        }
-
-                        SettingsTab.DIAGNOSTICS -> {
-                            DiagnosticsRoute(diagnostics)
-                        }
-                    }
-                }
+                val key = entry.arguments?.getString(Routes.TAB_ARG)
+                val request = key?.let { k -> SettingsLinks.resolve(k)?.let { SettingsRequest(k, it) } }
+                SettingsRoot(settingsDeps, request)
             }
             composable(
                 Routes.TRACKER_EDIT,

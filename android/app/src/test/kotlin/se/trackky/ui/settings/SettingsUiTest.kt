@@ -10,6 +10,8 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -331,5 +333,66 @@ class SettingsUiTest {
                 "Use only scheme, host and port, no path, login or query",
             ).performScrollTo()
             .assertIsDisplayed()
+    }
+
+    @Test
+    fun thePermissionNotice_isAtTheTopOfTheConnectionPage_aboveTheFirstHeading() {
+        show(SettingsState(permissionDenied = true))
+        val notice =
+            compose
+                .onNodeWithTag("permission_denied")
+                .fetchSemanticsNode()
+                .positionInRoot.y
+        val heading =
+            compose
+                .onNodeWithTag("heading_connection_info")
+                .fetchSemanticsNode()
+                .positionInRoot.y
+        assertTrue("notice at $notice, heading at $heading", notice < heading)
+    }
+
+    @Test
+    fun saveAndTest_sitInConnectionInfo_andSyncNowAndTheSwitchInSync() {
+        show(SettingsState(enabled = true))
+        for (tag in listOf("save", "test")) {
+            compose.onNodeWithTag(tag).assert(hasAnyAncestor(hasTestTag("section_connection_info")))
+        }
+        for (tag in listOf("sync_on", "sync_now", "interval_manual", "last_success")) {
+            compose.onNodeWithTag(tag).assert(hasAnyAncestor(hasTestTag("section_connection_sync")))
+        }
+        compose.onNodeWithTag("save").assert(!hasAnyAncestor(hasTestTag("section_connection_sync")))
+    }
+
+    @Test
+    fun syncNotices_showInSync_andSaveNotices_inConnectionInfo() {
+        show(SettingsState(notice = Notice.Saved))
+        compose.onNodeWithTag("notice").assert(hasAnyAncestor(hasTestTag("section_connection_info")))
+    }
+
+    @Test
+    fun syncNow_noticeShowsInTheSyncSection() {
+        show(SettingsState(notice = Notice.SyncOk))
+        compose.onNodeWithTag("notice").assert(hasAnyAncestor(hasTestTag("section_connection_sync")))
+    }
+
+    @Test
+    fun switchAndInterval_reportAtOnce_withoutSave() {
+        var enabled: Boolean? = null
+        var interval: SyncInterval? = null
+        var saved = 0
+        show(
+            SettingsState(),
+            actions =
+                SettingsActions(
+                    onEnabled = { enabled = it },
+                    onInterval = { interval = it },
+                    onSave = { saved++ },
+                ),
+        )
+        compose.onNodeWithTag("sync_on").performScrollTo().performClick()
+        compose.onNodeWithTag("interval_manual").performScrollTo().performClick()
+        assertEquals(true, enabled)
+        assertEquals(SyncInterval.MANUAL, interval)
+        assertEquals(0, saved)
     }
 }

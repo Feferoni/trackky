@@ -1,14 +1,16 @@
 package se.trackky.ui.nav
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -18,6 +20,7 @@ import se.trackky.FakeClock
 import se.trackky.ui.main.FakeTrackkyData
 import se.trackky.ui.main.MainDispatcherRule
 import se.trackky.ui.main.testTracker
+import se.trackky.ui.settings.SettingsLinks
 import se.trackky.ui.theme.TrackkyTheme
 import java.time.Instant
 import java.time.ZoneId
@@ -49,7 +52,7 @@ class NavigationTest {
     }
 
     private fun tab(key: String) {
-        compose.onNodeWithTag("settings_tab_$key").performScrollTo().performClick()
+        compose.onNodeWithTag("settings_tab_$key").performClick()
         compose.waitForIdle()
     }
 
@@ -99,27 +102,28 @@ class NavigationTest {
     }
 
     @Test
-    fun settingsTabs_showTheirContent() {
+    fun settingsAreas_showTheirContent() {
         show()
         goTo("settings")
         compose.onNodeWithTag("settings_content_trackers").assertExists()
-        compose.onNodeWithTag("tracker_list").assertExists()
-        tab("tiles")
+        compose.onNodeWithTag("page_trackers").assertExists()
+        tab("display")
+        compose.onNodeWithTag("time_format_phone").assertExists()
         compose.onNodeWithTag("slot_0").assertExists()
-        tab("sync")
+        tab("connection")
         compose.onNodeWithText("Sync is not available.").assertExists() // no sync services in this test
-        tab("diagnostics")
-        compose.onNodeWithTag("diagnostics_list").assertExists()
+        tab("info")
+        compose.onNodeWithTag("page_info").assertExists()
     }
 
     @Test
-    fun settings_keepsItsTab_whenSwitchingAwayAndBack() {
+    fun settings_keepsItsArea_whenSwitchingAwayAndBack() {
         show()
         goTo("settings")
-        tab("diagnostics")
+        tab("info")
         goTo("main")
         goTo("settings")
-        compose.onNodeWithTag("diagnostics_list").assertExists()
+        compose.onNodeWithTag("page_info").assertExists()
     }
 
     @Test
@@ -160,7 +164,8 @@ class NavigationTest {
     fun tileDeepLink_landsOnSettingsTiles() {
         var handled = 0
         show(openRoute = Routes.TILES) { handled++ }
-        compose.onNodeWithTag("settings_content_tiles").assertExists()
+        compose.onNodeWithTag("settings_content_display").assertExists()
+        compose.onNodeWithTag("heading_tiles").assertIsDisplayed()
         compose.onNodeWithTag("nav_settings").assertIsSelected()
         assertEquals(1, handled)
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
@@ -173,12 +178,18 @@ class NavigationTest {
         var handled = 0
         show(openRoute = "diagnostics-evil") { handled++ }
         compose.onNodeWithTag("tracker_a").assertExists()
-        compose.onNodeWithTag("settings_tab_tiles").assertDoesNotExist()
+        compose.onNodeWithTag("settings_tab_display").assertDoesNotExist()
         assertEquals(1, handled)
     }
 
     @Test
-    fun onlyTheTileRouteIsAllowListed() {
-        assertEquals(setOf(Routes.TILES), knownRoutes.keys)
+    fun theAllowList_isTheSettingsLinkKeys_andHoldsTheOldTabKeys() {
+        assertEquals(SettingsLinks.keys, knownRoutes)
+        assertTrue(
+            knownRoutes.containsAll(
+                listOf("trackers", "tiles", "lockscreen", "display", "sync", "diagnostics", Routes.TILES),
+            ),
+        )
+        assertFalse("diagnostics-evil" in knownRoutes)
     }
 }

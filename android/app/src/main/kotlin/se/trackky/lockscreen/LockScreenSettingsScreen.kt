@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
@@ -104,14 +102,7 @@ fun LockScreenSettingsScreen(
     state: LockScreenState,
     actions: LockScreenActions,
 ) {
-    Column(
-        modifier =
-            Modifier
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-                .verticalScroll(rememberScrollState())
-                .testTag("lockscreen_list"),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+    Column(modifier = Modifier.testTag("lockscreen_list"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.lockscreen_explanation), style = MaterialTheme.typography.bodyMedium)
         SwitchRow(R.string.lockscreen_switch, state.enabled, "lockscreen_enabled", actions.onEnabled)
         if (state.permissionDenied) {

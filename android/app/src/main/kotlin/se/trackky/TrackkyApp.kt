@@ -233,6 +233,7 @@ class AppContainer(
             shareDir = ShareLogs.shareDir(app),
             clock = clock,
             timeFormat = { timeFormats.format.value.key },
+            settingsLayout = { timeFormats.layout.value.key },
             lockScreen = {
                 LockScreenStatus(
                     lockScreenStore.settings.value.enabled,

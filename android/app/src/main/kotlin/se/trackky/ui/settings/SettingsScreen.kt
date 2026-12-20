@@ -132,20 +132,28 @@ class SettingsActions(
     val onOpenAppSettings: () -> Unit = {},
 )
 
+/** Settings → Connection: the permission notice, then Connection info and Sync. */
 @Composable
 fun SettingsScreen(
     state: SettingsState,
     token: String,
     actions: SettingsActions,
 ) {
-    Column(
-        modifier =
-            Modifier
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-                .verticalScroll(rememberScrollState())
-                .testTag("settings_list"),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
+    SettingsPage(SettingsArea.CONNECTION) {
+        if (state.permissionDenied) PermissionDenied(actions.onOpenAppSettings)
+        SettingsSectionBlock(SettingsSection.CONNECTION_INFO) { ConnectionInfo(state, token, actions) }
+        SettingsSectionBlock(SettingsSection.SYNC) { SyncSection(state, actions) }
+    }
+    state.pinPrompt?.let { PinDialog(it, actions) }
+}
+
+@Composable
+private fun ConnectionInfo(
+    state: SettingsState,
+    token: String,
+    actions: SettingsActions,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Button(onClick = actions.onScanQr, modifier = Modifier.fillMaxWidth().testTag("scan_qr")) {
             Text(stringResource(R.string.settings_scan_qr))
         }
@@ -235,7 +243,7 @@ fun SettingsScreen(
         SwitchRow(R.string.settings_allow_plain, state.allowPlainHttp, actions.onAllowPlainHttp, "allow_plain")
         // Masked by SecureTextField (no copy, no suggestions). The text lives only in this plain `remember` state
         // (never rememberSaveable, so it is not written to the saved instance state) and the VM draft.
-        val tokenState = remember { TextFieldState() }
+        val tokenState = remember { TextFieldState(token) }
         // Reveal state is local too: it resets when the screen is left and when the app goes to the background.
         var tokenVisible by remember { mutableStateOf(false) }
         LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { tokenVisible = false }
@@ -263,6 +271,51 @@ fun SettingsScreen(
                 Text(stringResource(R.string.settings_token_clear))
             }
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = actions.onSave, enabled = !state.busy, modifier = Modifier.testTag("save")) {
+                Text(stringResource(R.string.settings_save))
+            }
+            OutlinedButton(onClick = actions.onTest, enabled = !state.busy, modifier = Modifier.testTag("test")) {
+                Text(stringResource(R.string.settings_test))
+            }
+        }
+        state.notice?.takeIf { !it.isSyncNotice }?.let { NoticeText(it, actions.onRepin) }
+        state.pinnedFingerprint?.let {
+            Text(stringResource(R.string.settings_pinned), style = MaterialTheme.typography.titleMedium)
+            Text(it, fontFamily = FontFamily.Monospace, fontSize = 12.sp, modifier = Modifier.testTag("pinned"))
+        }
+        when (state.pinStatus) {
+            PinStatus.OUTDATED -> {
+                Column(modifier = Modifier.testTag("pin_outdated"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        stringResource(R.string.settings_pin_outdated),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    OutlinedButton(
+                        onClick = actions.onRepin,
+                        enabled = !state.busy,
+                        modifier = Modifier.testTag("repin_outdated"),
+                    ) { Text(stringResource(R.string.settings_repin)) }
+                }
+            }
+
+            PinStatus.FALLBACK -> {
+                Text(stringResource(R.string.settings_pin_fallback), modifier = Modifier.testTag("pin_fallback"))
+            }
+
+            PinStatus.ROOT, PinStatus.NONE -> {
+                // Nothing to say: a root pin survives renewals.
+            }
+        }
+    }
+}
+
+@Composable
+private fun SyncSection(
+    state: SettingsState,
+    actions: SettingsActions,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SwitchRow(R.string.settings_sync_on, state.enabled, actions.onEnabled, "sync_on")
         Text(stringResource(R.string.settings_interval), style = MaterialTheme.typography.titleSmall)
         SyncInterval.entries.forEach { option ->
@@ -281,21 +334,12 @@ fun SettingsScreen(
                 Text(stringResource(intervalText(option)), modifier = Modifier.padding(start = 8.dp))
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = actions.onSave, enabled = !state.busy, modifier = Modifier.testTag("save")) {
-                Text(stringResource(R.string.settings_save))
-            }
-            OutlinedButton(onClick = actions.onTest, enabled = !state.busy, modifier = Modifier.testTag("test")) {
-                Text(stringResource(R.string.settings_test))
-            }
-            OutlinedButton(
-                onClick = actions.onSyncNow,
-                enabled = !state.busy && state.enabled,
-                modifier = Modifier.testTag("sync_now"),
-            ) { Text(stringResource(R.string.settings_sync_now)) }
-        }
-        if (state.permissionDenied) PermissionDenied(actions.onOpenAppSettings)
-        state.notice?.let { NoticeText(it, actions.onRepin) }
+        OutlinedButton(
+            onClick = actions.onSyncNow,
+            enabled = !state.busy && state.enabled,
+            modifier = Modifier.testTag("sync_now"),
+        ) { Text(stringResource(R.string.settings_sync_now)) }
+        state.notice?.takeIf { it.isSyncNotice }?.let { NoticeText(it, actions.onRepin) }
         Text(stringResource(R.string.settings_status), style = MaterialTheme.typography.titleMedium)
         Text(
             stringResource(
@@ -325,35 +369,7 @@ fun SettingsScreen(
             }
         }
         if (state.blocked) Text(stringResource(R.string.settings_blocked), color = MaterialTheme.colorScheme.error)
-        state.pinnedFingerprint?.let {
-            Text(stringResource(R.string.settings_pinned), style = MaterialTheme.typography.titleMedium)
-            Text(it, fontFamily = FontFamily.Monospace, fontSize = 12.sp, modifier = Modifier.testTag("pinned"))
-        }
-        when (state.pinStatus) {
-            PinStatus.OUTDATED -> {
-                Column(modifier = Modifier.testTag("pin_outdated"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        stringResource(R.string.settings_pin_outdated),
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                    OutlinedButton(
-                        onClick = actions.onRepin,
-                        enabled = !state.busy,
-                        modifier = Modifier.testTag("repin_outdated"),
-                    ) { Text(stringResource(R.string.settings_repin)) }
-                }
-            }
-
-            PinStatus.FALLBACK -> {
-                Text(stringResource(R.string.settings_pin_fallback), modifier = Modifier.testTag("pin_fallback"))
-            }
-
-            PinStatus.ROOT, PinStatus.NONE -> {
-                // Nothing to say: a root pin survives renewals.
-            }
-        }
     }
-    state.pinPrompt?.let { PinDialog(it, actions) }
 }
 
 @Composable
@@ -493,6 +509,10 @@ private fun PinDialog(
         dismissButton = { TextButton(onClick = actions.onDismissPin) { Text(stringResource(R.string.pin_cancel)) } },
     )
 }
+
+/** Notices from the sync switch's buttons show in the Sync section; the others in Connection info. */
+private val Notice.isSyncNotice: Boolean
+    get() = this is Notice.SyncOk || this is Notice.SyncFailed || this is Notice.SyncOff
 
 private fun problemText(problem: AddressProblem): Int =
     when (problem) {
