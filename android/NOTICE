@@ -6,7 +6,12 @@ The vector drawables res/drawable/ic_sym_*.xml (tracker icon allow-list) and res
 (UI glyphs) are Material Symbols (outlined style) from
 https://github.com/google/material-design-icons (symbols/android), Copyright Google LLC, licensed under
 the Apache License, Version 2.0. The files were modified only by removing the theme tint attribute and
-using an explicit black fill so the app can tint them. The full license text follows.
+using an explicit black fill so the app can tint them.
+
+Exceptions: res/drawable/ic_sym_snus*.xml (the snus tin icons) are original drawings made for this project
+(no third-party source), stroked line art with clip paths.
+
+The Apache License text for the Material Symbols follows.
 
 
                                  Apache License
